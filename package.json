@@ -8,6 +8,7 @@
     "lint": "turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\""
   },
+  "packageManager": "pnpm@9.0.0",
   "devDependencies": {
     "turbo": "latest",
     "prettier": "^3.0.0",
