@@ -24,11 +24,6 @@ datasource db {
 ## Enums
 
 ```prisma
-enum OrderChannel {
-  POS          // Venta mostrador (B2C)
-  DISTRIBUTOR  // Venta distribuidora (B2B)
-}
-
 enum OrderStatus {
   PENDING      // Pedido creado, pendiente de confirmación
   CONFIRMED    // Confirmado, listo para entregar
@@ -44,11 +39,12 @@ enum PaymentMethod {
 }
 
 enum MovementType {
-  PURCHASE     // Ingreso por compra a proveedor
-  SALE         // Egreso por venta
-  ADJUSTMENT   // Ajuste manual (inventario, rotura, etc.)
-  RETURN       // Devolución (cancelación de pedido)
-  PRODUCTION   // Ingreso por producción (hielo)
+  PURCHASE         // Ingreso por compra a proveedor
+  SALE             // Egreso por venta
+  ADJUSTMENT       // Ajuste manual (inventario, rotura, etc.)
+  RETURN           // Devolución (cancelación de pedido)
+  PRODUCTION       // Ingreso por producción (hielo)
+  COST_CORRECTION  // Corrección manual del avgCost (quantity=0, unitCost=nuevo valor)
 }
 
 enum TransactionType {
@@ -58,23 +54,25 @@ enum TransactionType {
   ADJUSTMENT   // Ajuste manual de saldo
 }
 
-enum CashSessionStatus {
-  OPEN         // Caja abierta, operando
-  CLOSED       // Caja cerrada, arqueo realizado
-}
-
-enum CashMovementType {
-  SALE         // Ingreso por venta en efectivo
-  WITHDRAWAL   // Retiro de efectivo (pago a proveedor, etc.)
-  DEPOSIT      // Depósito de efectivo
-  ADJUSTMENT   // Ajuste (positivo o negativo)
-}
-
 enum DeliveryRouteStatus {
   PENDING      // Ruta creada, sin salir
   IN_PROGRESS  // En camino
   COMPLETED    // Ruta finalizada
   CANCELLED    // Ruta cancelada
+}
+
+enum ExpenseCategory {
+  FUEL         // Combustible
+  UTILITIES    // Luz, agua, internet
+  RENT         // Alquiler
+  SALARIES     // Sueldos
+  MAINTENANCE  // Mantenimiento (vehículos, freezers)
+  OTHER        // Otros
+}
+
+enum ExpenseStatus {
+  ACTIVE       // Gasto vigente
+  CANCELLED    // Anulado (carga errónea) — no se borra la fila
 }
 ```
 
@@ -115,16 +113,12 @@ model Product {
   description  String?
   categoryId   String    @db.Uuid
   category     Category  @relation(fields: [categoryId], references: [id])
-  isReturnable Boolean   @default(false)
-  isComposite  Boolean   @default(false)
   unitLabel    String    @default("unidad")
   isActive     Boolean   @default(true)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
   prices              ProductPrice[]
-  components          ProductComponent[] @relation("ParentProduct")
-  partOf              ProductComponent[] @relation("ChildProduct")
   inventory           Inventory?
   stockMovements      StockMovement[]
   orderItems          OrderItem[]
@@ -135,26 +129,7 @@ model Product {
 | Campo | Tipo | Notas |
 |-------|------|-------|
 | `sku` | String unique | Código de producto. Inmutable post-creación |
-| `isReturnable` | Boolean | `true` para envases (cajones, botellas retornables) |
-| `isComposite` | Boolean | `true` para packs que se descomponen en componentes |
-| `unitLabel` | String | "unidad", "botella", "cajón", "bolsa", "pack" |
-
-#### ProductComponent
-
-```prisma
-model ProductComponent {
-  id              String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  parentProductId String  @db.Uuid
-  parentProduct   Product @relation("ParentProduct", fields: [parentProductId], references: [id])
-  childProductId  String  @db.Uuid
-  childProduct    Product @relation("ChildProduct", fields: [childProductId], references: [id])
-  quantity        Int
-
-  @@unique([parentProductId, childProductId])
-}
-```
-
-Modela la composición de packs. Ejemplo: "Pack Coca x6" tiene un `ProductComponent` con `childProduct = Coca 500ml` y `quantity = 6`.
+| `unitLabel` | String | "unidad", "botella", "cajón", "bolsa", etc. Solo unidades — sin packs |
 
 #### PriceTier
 
@@ -173,7 +148,7 @@ model PriceTier {
 }
 ```
 
-Listas de precios: "Mostrador", "Kiosco", "Balneario", "Mayorista". Solo una puede ser `isDefault=true`.
+Listas de precios: "Mostrador", "Kiosco", "Balneario", "Mayorista". Solo una puede ser `isDefault=true`. Soft-delete vía `isActive=false` (`DELETE /api/price-tiers/:id`). No se puede desactivar la lista default.
 
 #### ProductPrice
 
@@ -227,7 +202,7 @@ model Client {
 | `businessName` | String? | Razón social (si es empresa) |
 | `cuit` | String? unique | CUIT argentino (XX-XXXXXXXX-X) |
 | `priceTierId` | UUID | Lista de precios por defecto del cliente |
-| `creditLimit` | Decimal | `0` = crédito ilimitado. `> 0` = límite en pesos |
+| `creditLimit` | Decimal | Default `0` = sin tope. Se puede poner límite después en el perfil del cliente (`> 0`) |
 
 #### ClientSpecialPrice
 
@@ -262,6 +237,8 @@ model AccountTransaction {
   orderId     String?         @db.Uuid
   order       Order?          @relation(fields: [orderId], references: [id])
   createdAt   DateTime        @default(now())
+
+  @@index([clientId, createdAt])
 }
 ```
 
@@ -285,6 +262,7 @@ model Inventory {
   productId String   @unique @db.Uuid
   product   Product  @relation(fields: [productId], references: [id])
   quantity  Int      @default(0)
+  avgCost   Decimal  @default(0) @db.Decimal(12, 2)
   version   Int      @default(0)
   updatedAt DateTime @updatedAt
 }
@@ -293,6 +271,7 @@ model Inventory {
 | Campo | Tipo | Notas |
 |-------|------|-------|
 | `productId` | UUID unique | Una fila por producto (no por ubicación — single-location) |
+| `avgCost` | Decimal | **Costo promedio ponderado (WAC).** Se recalcula en cada compra. Ver `feature-inventory.md` |
 | `version` | Int | **Optimistic locking.** Se incrementa en cada update. El UPDATE usa `WHERE version = expected` |
 
 #### StockMovement
@@ -304,12 +283,16 @@ model StockMovement {
   product   Product      @relation(fields: [productId], references: [id])
   type      MovementType
   quantity  Int
+  unitCost  Decimal?     @db.Decimal(12, 2)
   reference String?
   createdAt DateTime     @default(now())
+
+  @@index([productId, createdAt])
+  @@index([type, createdAt])
 }
 ```
 
-Audit trail inmutable. `quantity` positivo = entrada, negativo = salida.
+Audit trail inmutable. `quantity` positivo = entrada, negativo = salida. `unitCost` es el costo unitario pagado (obligatorio en PURCHASE, snapshot del `avgCost` en SALE, null en el resto si no aplica).
 
 ---
 
@@ -321,9 +304,8 @@ Audit trail inmutable. `quantity` positivo = entrada, negativo = salida.
 model Order {
   id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orderNumber     Int          @default(autoincrement())
-  clientId        String?      @db.Uuid
-  client          Client?      @relation(fields: [clientId], references: [id])
-  channel         OrderChannel
+  clientId        String       @db.Uuid
+  client          Client       @relation(fields: [clientId], references: [id])
   status          OrderStatus  @default(PENDING)
   priceTierId     String       @db.Uuid
   priceTier       PriceTier    @relation(fields: [priceTierId], references: [id])
@@ -337,16 +319,17 @@ model Order {
 
   items               OrderItem[]
   payments            Payment[]
-  cashMovements       CashMovement[]
   accountTransactions AccountTransaction[]
+
+  @@index([createdAt, status])
+  @@index([clientId])
 }
 ```
 
 | Campo | Tipo | Notas |
 |-------|------|-------|
-| `orderNumber` | Int autoincrement | Número legible para el ticket. No es el PK |
-| `clientId` | UUID? | `null` para ventas anónimas B2C |
-| `channel` | Enum | POS o DISTRIBUTOR |
+| `orderNumber` | Int autoincrement | Número legible para remito/ticket. No es el PK |
+| `clientId` | UUID | Cliente B2B obligatorio |
 | `subtotal` / `total` | Decimal | Iguales por ahora (sin IVA). Separados para futuro |
 | `deliveryRouteId` | UUID? | Se asigna post-creación al armar la hoja de ruta |
 
@@ -360,12 +343,23 @@ model OrderItem {
   productId String  @db.Uuid
   product   Product @relation(fields: [productId], references: [id])
   quantity  Int
+  listPrice Decimal @db.Decimal(12, 2)
   unitPrice Decimal @db.Decimal(12, 2)
+  unitCost  Decimal @db.Decimal(12, 2)
   subtotal  Decimal @db.Decimal(12, 2)
+
+  @@index([productId])
 }
 ```
 
-`unitPrice` y `subtotal` se **congelan** al momento de la venta. Si el precio cambia después, los pedidos históricos no se afectan.
+| Campo | Notas |
+|-------|-------|
+| `listPrice` | Precio de lista resuelto por la cascada (tier/precio especial), **antes** de cualquier override manual. Permite analizar descuentos: `listPrice - unitPrice` |
+| `unitPrice` | Precio efectivamente cobrado (puede ser override del vendedor) |
+| `unitCost` | Snapshot del `Inventory.avgCost` al momento de la venta. Margen del ítem = `(unitPrice - unitCost) × quantity` |
+| `subtotal` | `unitPrice × quantity` |
+
+Todos se **congelan** al momento de la venta. Si el precio o costo cambia después, los pedidos históricos no se afectan.
 
 #### Payment
 
@@ -384,52 +378,24 @@ Permite **split payments**: mitad efectivo + mitad tarjeta. La suma de todos los
 
 ---
 
-### Operaciones POS
-
-#### CashSession
-
-```prisma
-model CashSession {
-  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  openedAt        DateTime          @default(now())
-  closedAt        DateTime?
-  openingBalance  Decimal           @db.Decimal(12, 2)
-  closingBalance  Decimal?          @db.Decimal(12, 2)
-  expectedBalance Decimal?          @db.Decimal(12, 2)
-  status          CashSessionStatus @default(OPEN)
-  notes           String?
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
-
-  movements CashMovement[]
-}
-```
-
-| Campo | Tipo | Notas |
-|-------|------|-------|
-| `openingBalance` | Decimal | Efectivo contado al abrir la caja |
-| `closingBalance` | Decimal? | Efectivo contado al cerrar (input manual) |
-| `expectedBalance` | Decimal? | Calculado: apertura + ventas + depósitos - retiros |
-
-#### CashMovement
-
-```prisma
-model CashMovement {
-  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  cashSessionId String           @db.Uuid
-  cashSession   CashSession      @relation(fields: [cashSessionId], references: [id])
-  type          CashMovementType
-  amount        Decimal          @db.Decimal(12, 2)
-  description   String?
-  orderId       String?          @db.Uuid
-  order         Order?           @relation(fields: [orderId], references: [id])
-  createdAt     DateTime         @default(now())
-}
-```
-
----
-
 ### Logística
+
+#### Driver
+
+```prisma
+model Driver {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  phone     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  routes DeliveryRoute[]
+}
+```
+
+Entidad mínima: identifica al repartidor para reportes (nada de texto libre). Sin usuarios/login por ahora.
 
 #### DeliveryRoute
 
@@ -437,7 +403,8 @@ model CashMovement {
 model DeliveryRoute {
   id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   date         DateTime
-  driverName   String
+  driverId     String              @db.Uuid
+  driver       Driver              @relation(fields: [driverId], references: [id])
   vehiclePlate String?
   status       DeliveryRouteStatus @default(PENDING)
   notes        String?
@@ -445,8 +412,60 @@ model DeliveryRoute {
   updatedAt    DateTime            @updatedAt
 
   orders Order[]
+
+  @@index([driverId, date])
 }
 ```
+
+---
+
+### Gastos Operativos
+
+#### Expense
+
+```prisma
+model Expense {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  category    ExpenseCategory
+  amount      Decimal         @db.Decimal(12, 2)
+  description String
+  status      ExpenseStatus   @default(ACTIVE)
+  date        DateTime        @default(now())
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([category, date])
+  @@index([date])
+  @@index([status, date])
+}
+```
+
+Registro simple de gastos (todos en efectivo). `date` es la fecha del gasto (puede cargarse retroactivo), `createdAt` cuándo se registró. **Nunca DELETE físico:** anular con `status=CANCELLED`. Reportes solo suman `ACTIVE`. Sin proveedor, sin comprobantes adjuntos, sin cuotas — agregar cuando duela.
+
+---
+
+### Auth
+
+#### User
+
+```prisma
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username     String   @unique
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+```
+
+| Campo | Tipo | Notas |
+|-------|------|-------|
+| `username` | String unique | Login. Case-sensitive |
+| `passwordHash` | String | bcrypt (cost ≥ 10). Nunca guardar plain text |
+| `isActive` | Boolean | Soft disable. Login falla si `false` |
+
+Auth mínima: un solo rol implícito (operador). Sin roles/permisos por ahora. Seed: usuario `admin` con password de env `SEED_ADMIN_PASSWORD`.
 
 ---
 
@@ -454,17 +473,25 @@ model DeliveryRoute {
 
 | Constraint | Tabla | Campos |
 |-----------|-------|--------|
-| `@@unique` | `ProductComponent` | `[parentProductId, childProductId]` |
 | `@@unique` | `ProductPrice` | `[productId, priceTierId]` |
 | `@@unique` | `ClientSpecialPrice` | `[clientId, productId]` |
 | `@unique` | `Product` | `sku` |
 | `@unique` | `PriceTier` | `name` |
 | `@unique` | `Client` | `cuit` |
 | `@unique` | `Inventory` | `productId` |
+| `@unique` | `User` | `username` |
 
 ## Resumen de Tipos Monetarios
 
-Todos los campos monetarios usan `Decimal @db.Decimal(12, 2)`. Esto incluye:
+**Moneda única: pesos argentinos (ARS).** No hay campo `currency` ni multi-moneda.
+
+Todos los campos monetarios usan `Decimal @db.Decimal(12, 2)` y se almacenan **siempre ≥ 0**. Nunca Float ni Number nativo para plata.
+
+- En el ledger (`AccountTransaction`): `amount` siempre positivo; CHARGE sube deuda, PAYMENT/CREDIT_NOTE la baja (vía `type`).
+- En ventas/gastos/precios/costos: montos positivos.
+- `StockMovement.quantity` **no es plata**: es unidades (+ entrada / − salida). `unitCost` sí es ARS ≥ 0.
+
+Campos monetarios:
 
 - `ProductPrice.price`
 - `ClientSpecialPrice.price`
@@ -472,6 +499,8 @@ Todos los campos monetarios usan `Decimal @db.Decimal(12, 2)`. Esto incluye:
 - `Order.subtotal`, `Order.total`
 - `OrderItem.unitPrice`, `OrderItem.subtotal`
 - `Payment.amount`
-- `CashSession.openingBalance`, `closingBalance`, `expectedBalance`
-- `CashMovement.amount`
 - `Client.creditLimit`
+- `Inventory.avgCost`
+- `StockMovement.unitCost`
+- `OrderItem.listPrice`, `OrderItem.unitCost`
+- `Expense.amount`

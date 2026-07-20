@@ -90,7 +90,7 @@ class CreateClientDto {
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  creditLimit?: number; // default 0. 0 = crédito ilimitado
+  creditLimit?: number; // default 0 = sin tope (ilimitado). Se puede subir después en el perfil del cliente
 }
 ```
 
@@ -215,15 +215,10 @@ class ClientService {
   getSpecialPrices(clientId: string): Promise<ClientSpecialPrice[]>;
   setSpecialPrice(clientId: string, dto: SetSpecialPriceDto): Promise<ClientSpecialPrice>;
   removeSpecialPrice(clientId: string, productId: string): Promise<void>;
-
-  /**
-   * Resuelve el precio de un producto para un cliente específico.
-   * Prioridad: ClientSpecialPrice > ProductPrice del tier del cliente.
-   * Usado por SalesModule para armar pedidos.
-   */
-  resolveClientPrice(clientId: string, productId: string): Promise<Decimal | null>;
 }
 ```
+
+> SalesModule resuelve precios especiales / tier dentro de su propia transacción. Client no exporta helpers de precio.
 
 ### LedgerService (EXPORTADO)
 
@@ -316,6 +311,12 @@ El campo `AccountTransaction.balance` almacena el saldo acumulado **después** d
 
 ```typescript
 async charge(tx, clientId, amount, orderId) {
+  // 0. Lock del cliente: serializa todas las escrituras al ledger de este clientId
+  //    (dos cargos concurrentes no pueden leer el mismo balance y pisarse)
+  await tx.$queryRaw`
+    SELECT id FROM "Client" WHERE id = ${clientId}::uuid FOR UPDATE
+  `;
+
   // 1. Obtener el saldo actual (último balance del ledger)
   const lastTransaction = await tx.accountTransaction.findFirst({
     where: { clientId },
@@ -345,19 +346,19 @@ async charge(tx, clientId, amount, orderId) {
 }
 ```
 
-> **Concurrencia:** Las operaciones de escritura al ledger de un mismo cliente deben ser serializadas. El uso de `prisma.$transaction()` con nivel de aislamiento `Serializable` o un lock advisory por cliente garantiza esto.
+> **Concurrencia (obligatorio):** Toda escritura al ledger (`charge`, `payment`, `creditNote`, `adjustment`) empieza con `SELECT … FROM "Client" … FOR UPDATE` dentro del mismo `tx`. Eso espera a que termine otra transacción del mismo cliente antes de leer el running balance. No usar Serializable a ciegas ni advisory locks aparte — `FOR UPDATE` en `Client` alcanza.
 
 ---
 
 ## Reglas de Negocio
 
 1. **CUIT único:** Si se proporciona, no puede repetirse entre clientes → `DuplicateCuitException` (HTTP 409).
-2. **Límite de crédito:** `creditLimit = 0` significa crédito ilimitado. Si `creditLimit > 0`, el `LedgerService.charge()` verifica que la deuda resultante no supere el límite → `CreditLimitExceededException` (HTTP 409).
+2. **Límite de crédito:** Por defecto nadie tiene tope: `creditLimit = 0` = ilimitado al crear el cliente. Después se puede poner un tope en el perfil (`PATCH /clients/:id` con `creditLimit > 0`). Con tope activo, `LedgerService.charge()` verifica que la deuda resultante no lo supere → `CreditLimitExceededException` (HTTP 409).
 3. **Pago no excede deuda:** No se puede registrar un pago mayor al saldo adeudado → `PaymentExceedsDebtException` (HTTP 400).
 4. **Cliente con deuda no se borra:** Un cliente con `balance > 0` no puede ser dado de baja → `ClientHasDebtException` (HTTP 409).
 5. **Ajuste requiere justificación:** El campo `description` es obligatorio en `RegisterAdjustmentDto`.
 6. **Precio especial upsert:** `setSpecialPrice` hace upsert — si ya existe para ese cliente+producto, lo actualiza.
-7. **Serialización del ledger:** No pueden haber dos escrituras concurrentes al ledger del mismo cliente. El `charge()` y `payment()` dentro de una transacción Prisma garantizan esto.
+7. **Serialización del ledger:** Toda escritura (`charge` / `payment` / `creditNote` / `adjustment`) hace `SELECT … FOR UPDATE` sobre la fila `Client` antes de leer/escribir el running balance. Sin eso, cargos concurrentes pueden pisar el saldo.
 
 ---
 

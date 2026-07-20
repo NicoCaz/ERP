@@ -2,7 +2,7 @@
 
 ## Arquitectura
 
-Monorepo gestionado con **pnpm workspaces** y **Turborepo** para un sistema ERP/POS híbrido.
+Monorepo gestionado con **pnpm workspaces** y **Turborepo** para un sistema ERP de distribuidora.
 
 ### Estructura
 
@@ -10,7 +10,6 @@ Monorepo gestionado con **pnpm workspaces** y **Turborepo** para un sistema ERP/
 apps/
   backend/         → API REST con NestJS
   erp-frontend/    → Panel de gestión / Distribuidora (B2B) con SvelteKit
-  pos-frontend/    → Punto de venta (B2C) offline-first con SvelteKit
 packages/
   database/        → Esquema de Prisma y cliente de PostgreSQL (@sede/database)
 ```
@@ -25,7 +24,6 @@ packages/
 
 - **Backend:** NestJS (Node.js), TypeScript strict mode.
 - **Frontend ERP:** SvelteKit, Svelte 5, TypeScript, Tailwind CSS.
-- **Frontend POS:** SvelteKit, Svelte 5, TypeScript, Tailwind CSS. Offline-first.
 - **Base de datos:** PostgreSQL + Prisma ORM. El schema vive en `packages/database/prisma/schema.prisma`.
 - **Monorepo:** pnpm workspaces + Turborepo.
 
@@ -75,8 +73,6 @@ packages/
 - **Carga de datos:** Usar los Loaders de SvelteKit (`+page.ts` / `+page.server.ts`) para lectura y Server Actions (`+page.server.ts`) para escrituras.
 - **Estilos y UI:** Usar Tailwind CSS. Para componentes complejos, priorizar la estructura de `shadcn-svelte`.
 - **Servicios:** Las llamadas a la API deben centralizarse en archivos de servicio (`src/lib/services/`).
-- **POS offline-first:** Aislar la lógica de estado local (RxDB/PGlite) en módulos separados. La UI debe reaccionar al estado local, no esperar la respuesta del servidor en tiempo real.
-- El POS debe optimizarse para pantallas táctiles y rendimiento en dispositivos limitados.
 - Usar la estructura de SvelteKit (`+page.svelte`, `+layout.svelte`, `+server.ts`).
 
 ### Base de datos (PostgreSQL + Prisma)

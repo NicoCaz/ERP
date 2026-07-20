@@ -2,11 +2,8 @@
 
 ## Visión General
 
-Sistema ERP/POS híbrido para distribuidora de bebidas y hielo en Argentina.
-Opera en dos canales:
-
-- **B2C (POS):** Venta al público desde el mostrador. Offline-first.
-- **B2B (ERP):** Distribución mayorista con cuentas corrientes, hojas de ruta y listas de precios diferenciadas.
+Sistema ERP para distribuidora de bebidas y hielo en Argentina.
+Opera el canal **B2B**: distribución mayorista con cuentas corrientes, hojas de ruta y listas de precios diferenciadas.
 
 ---
 
@@ -16,7 +13,6 @@ Opera en dos canales:
 |------|-----------|
 | Backend API | NestJS, TypeScript strict |
 | Frontend ERP | SvelteKit, Svelte 5, Tailwind CSS |
-| Frontend POS | SvelteKit, Svelte 5, Tailwind CSS, offline-first (PGlite) |
 | Base de datos | PostgreSQL + Prisma ORM |
 | Monorepo | pnpm workspaces + Turborepo |
 
@@ -28,7 +24,6 @@ Opera en dos canales:
 apps/
   backend/           → API REST (NestJS)
   erp-frontend/      → Panel de gestión / Distribuidora (SvelteKit)
-  pos-frontend/      → Punto de venta, offline-first (SvelteKit)
 packages/
   database/          → Schema Prisma + PrismaClient (@sede/database)
 docs/
@@ -41,29 +36,33 @@ docs/
 
 | Decisión | Resolución | Justificación |
 |----------|-----------|---------------|
-| Packs vs. unidades | Pack con SKU propio + `ProductComponent` que descompone en unidades al vender | Permite al POS escanear un solo código pero descontar stock unitario |
-| Envases retornables | Son un `Product` con `isReturnable=true`, se cobran como ítem extra si el cliente no devuelve | Simplifica el stock: un envase vacío es un producto más |
+| Solo unidades | Cada SKU = una unidad de stock. Sin packs / BOM | El negocio vende unidades; packs no se usan |
+| Envases retornables | **No se modelan.** El negocio no maneja retornables | Decidido 2026-07: si aparecen, se agregan como producto |
 | Producción de hielo | Ingreso manual/batch del producto final, sin BOM | No justifica la complejidad de un módulo de producción por ahora |
+| Costo de mercadería | Promedio ponderado (WAC) en `Inventory.avgCost`, recalculado en cada compra. Snapshot congelado en `OrderItem.unitCost` | Margen real por venta sin trackear lotes (FIFO se descartó por complejidad) |
+| Descuentos visibles | `OrderItem.listPrice` (precio de cascada) se congela siempre, además del `unitPrice` cobrado | Análisis de descuentos: cuánto se regala, a quién |
+| Gastos operativos | Modelo `Expense` plano con categorías (combustible, luz, alquiler, sueldos, mantenimiento) | Ganancia real = ventas − COGS − gastos. Todo en efectivo |
+| Repartidores | Entidad `Driver` mínima (nombre, teléfono) referenciada por `DeliveryRoute` | Reportes por repartidor sin texto libre. Sin login/usuarios |
 | Estructura de precios | Múltiples `PriceTier` + `ClientSpecialPrice` por excepción | Cubre Mostrador, Kiosco, Balneario, Mayorista y excepciones individuales |
 | Cuentas corrientes | Ledger con `AccountTransaction` y running balance | Lectura O(1) del saldo; escrituras serializadas por cliente |
-| Arqueo de caja | `CashSession` + `CashMovement` | Modelo completo: apertura, cierre, retiros, depósitos |
 | Rutas de reparto | `DeliveryRoute` agrupa `Order` por chofer/vehículo/fecha | Permite trackear mercadería en la calle |
-| Claves primarias | UUID v4 vía `gen_random_uuid()` de PostgreSQL | Compatibilidad offline-first: el POS genera IDs sin servidor |
-| Soft deletes | `isActive` para catálogo, `status=CANCELLED` para transacciones | Nunca DELETE físico en datos transaccionales |
-| Dinero | `Decimal(12,2)` de Prisma en todo campo monetario | Nunca Float ni Number para operaciones financieras |
-| Optimistic locking | Campo `version` en `Inventory` | Previene sobreventa bajo concurrencia |
+| Claves primarias | UUID v4 vía `gen_random_uuid()` de PostgreSQL | IDs estables sin depender de secuencias compartidas |
+| Soft deletes | `isActive` catálogo; `status=CANCELLED` pedidos y gastos | Nunca DELETE físico en datos transaccionales |
+| Dinero | `Decimal(12,2)` en pesos argentinos (ARS). Sin multi-moneda | Todo monto monetario ≥ 0. El sentido (debe/haber) lo da el `type` del ledger, no un signo negativo |
+| Optimistic locking | Campo `version` en `Inventory` | Previene sobreventa / WAC corrupto bajo concurrencia |
+| Auth | `User` + JWT Bearer (user/pass bcrypt) | Un operador; sin roles. Spec: `feature-auth.md` |
 
 ---
 
 ## Bounded Contexts (Módulos NestJS)
 
-El backend se divide en 4 módulos de dominio, cada uno con responsabilidades estrictas:
+El backend se divide en módulos de dominio, cada uno con responsabilidades estrictas:
 
 ### 1. CatalogModule — El Catálogo
 - **Spec:** [`docs/specs/feature-catalog.md`](docs/specs/feature-catalog.md)
-- **Modelos:** `Category`, `Product`, `ProductComponent`, `PriceTier`, `ProductPrice`
-- **Rol:** ABM de productos, categorías y listas de precios. Módulo "tonto", sin lógica de negocio compleja.
-- **Dependencias:** Ninguna. Es consumido por los demás.
+- **Modelos:** `Category`, `Product`, `PriceTier`, `ProductPrice`
+- **Rol:** ABM de productos, categorías y listas de precios. Solo unidades (sin packs). Soft-delete de listas vía `isActive`.
+- **Dependencias:** Ninguna.
 
 ### 2. ClientModule — Los Clientes
 - **Spec:** [`docs/specs/feature-client.md`](docs/specs/feature-client.md)
@@ -79,9 +78,21 @@ El backend se divide en 4 módulos de dominio, cada uno con responsabilidades es
 
 ### 4. SalesModule — Las Ventas
 - **Spec:** [`docs/specs/feature-sales.md`](docs/specs/feature-sales.md)
-- **Modelos:** `Order`, `OrderItem`, `Payment`, `CashSession`, `CashMovement`, `DeliveryRoute`
-- **Rol:** Orquestador. Coordina transacciones distribuidas entre módulos.
-- **Importa:** `InventoryModule`, `ClientModule`, `CatalogModule`
+- **Modelos:** `Order`, `OrderItem`, `Payment`, `DeliveryRoute`, `Driver`, `Expense`
+- **Rol:** Orquestador. Coordina transacciones distribuidas entre módulos. También ABM de repartidores y gastos.
+- **Importa:** `InventoryModule`, `ClientModule`
+
+### 5. ReportsModule — Las Analíticas
+- **Spec:** [`docs/specs/feature-reports.md`](docs/specs/feature-reports.md)
+- **Modelos:** Ninguno. Solo lectura sobre las tablas de los demás módulos.
+- **Rol:** Ventas por producto/cliente/día, márgenes, descuentos, P&L (ganancia real), desempeño de repartidores, valorización de stock.
+- **Importa:** Solo `@sede/database`. No muta datos.
+
+### 6. AuthModule — Acceso
+- **Spec:** [`docs/specs/feature-auth.md`](docs/specs/feature-auth.md)
+- **Modelos:** `User`
+- **Rol:** Login JWT. Guard global sobre el resto de módulos.
+- **Importa:** Solo `@sede/database`.
 
 ### Grafo de Dependencias
 
@@ -91,19 +102,27 @@ graph TD
     Inventory["InventoryModule<br/>(Stock)"]
     Client["ClientModule<br/>(Cuentas)"]
     Catalog["CatalogModule<br/>(Catálogo)"]
+    Auth["AuthModule<br/>(JWT)"]
     DB["@sede/database<br/>(PrismaClient)"]
+
+    Reports["ReportsModule<br/>(Analíticas, read-only)"]
 
     Sales -->|importa| Inventory
     Sales -->|importa| Client
-    Sales -->|importa| Catalog
-    Inventory -->|importa| Catalog
     Sales --> DB
     Inventory --> DB
     Client --> DB
     Catalog --> DB
+    Reports -->|solo lectura| DB
+    Auth --> DB
+    Auth -.->|guarda| Sales
+    Auth -.->|guarda| Inventory
+    Auth -.->|guarda| Client
+    Auth -.->|guarda| Catalog
+    Auth -.->|guarda| Reports
 ```
 
-> **Regla:** `SalesModule` importa a los otros 3. Ningún otro módulo importa a `SalesModule`. Es hoja del grafo.
+> **Regla:** `SalesModule` importa Inventory + Client. Ningún módulo importa a `SalesModule` ni a `ReportsModule`. Catálogo e Inventory son independientes (solo unidades). `AuthModule` no importa dominio; el resto exige JWT.
 
 ---
 
@@ -118,7 +137,7 @@ El desafío técnico principal: crear un pedido B2B toca múltiples tablas atóm
 │  1. Crear Order + OrderItems (tx)                       │
 │  2. InventoryService.decrementStock(tx, items)          │
 │  3. LedgerService.charge(tx, clientId, total)           │
-│  4. Crear Payments + CashMovements (tx)                 │
+│  4. Crear Payments (tx)                                 │
 │                                                         │
 │  ROLLBACK automático si cualquier paso falla            │
 └─────────────────────────────────────────────────────────┘
@@ -130,12 +149,12 @@ El desafío técnico principal: crear un pedido B2B toca múltiples tablas atóm
 
 ## Resolución de Precios (Cascada de Prioridad)
 
-Cuando se crea un pedido, el precio de cada ítem se resuelve así:
+Al crear un pedido, `listPrice` se resuelve siempre por cascada. `unitPrice` puede ser override del vendedor:
 
-1. **`unitPrice` en el DTO** → override manual del vendedor (máxima prioridad)
-2. **`ClientSpecialPrice`** → precio negociado para ese cliente + producto
-3. **`ProductPrice` del PriceTier del cliente** → lista asignada al cliente
-4. **`ProductPrice` del PriceTier default** → lista "Mostrador" (fallback)
+1. **`ClientSpecialPrice`** → precio negociado para ese cliente + producto
+2. **`ProductPrice` del PriceTier del cliente** → lista asignada al cliente
+3. **`ProductPrice` del PriceTier default** → lista fallback
+4. **`unitPrice` en el DTO** (si viene) → override manual; si no, `unitPrice = listPrice`
 
 ---
 
@@ -144,11 +163,18 @@ Cuando se crea un pedido, el precio de cada ítem se resuelve así:
 ```
 apps/backend/src/
 ├── main.ts
-├── app.module.ts                      ← Importa los 4 módulos de dominio
+├── app.module.ts                      ← Importa Auth + 5 módulos de dominio
 ├── common/
 │   ├── exceptions/                    ← Excepciones de negocio personalizadas
 │   ├── filters/                       ← BusinessExceptionFilter
 │   └── types/                         ← Tipos compartidos (PrismaTransaction, etc.)
+├── auth/
+│   ├── auth.module.ts
+│   ├── auth.controller.ts
+│   ├── auth.service.ts
+│   ├── jwt.strategy.ts
+│   ├── auth.guard.ts                  ← Global / Bearer
+│   └── dto/
 ├── catalog/
 │   ├── catalog.module.ts
 │   ├── catalog.controller.ts
@@ -165,15 +191,21 @@ apps/backend/src/
 │   ├── inventory.controller.ts
 │   ├── inventory.service.ts           ← Exportado para SalesModule
 │   └── dto/
-└── sales/
-    ├── sales.module.ts
-    ├── order.controller.ts
-    ├── order.service.ts               ← Orquestador transaccional
-    ├── cash-session.controller.ts
-    ├── cash-session.service.ts
-    ├── delivery-route.controller.ts
-    ├── delivery-route.service.ts
-    └── dto/
+├── sales/
+│   ├── sales.module.ts
+│   ├── order.controller.ts
+│   ├── order.service.ts               ← Orquestador transaccional
+│   ├── delivery-route.controller.ts
+│   ├── delivery-route.service.ts
+│   ├── driver.controller.ts
+│   ├── driver.service.ts
+│   ├── expense.controller.ts
+│   ├── expense.service.ts
+│   └── dto/
+└── reports/
+    ├── reports.module.ts
+    ├── reports.controller.ts
+    └── reports.service.ts             ← Solo lectura, queries agregadas
 ```
 
 ---
@@ -190,6 +222,8 @@ apps/backend/src/
 
 ## Pendientes de Definición
 
-- [ ] Modelo `User` / `Employee` (autenticación, auditoría)
+- [x] Auth básica `User` + password (JWT) — ver `feature-auth.md`
+- [ ] Roles / permisos por usuario
 - [ ] Integración con AFIP (IVA, facturación electrónica)
 - [ ] Estrategia multi-sucursal (si aplica)
+- [ ] Tipar interfaces response de Reports (diferido)
