@@ -17,6 +17,20 @@
 	});
 
 	const { form: formData, enhance } = form;
+
+	let lastProductId = $state("");
+
+	$effect(() => {
+		if ($formData.productId && $formData.productId !== lastProductId) {
+			lastProductId = $formData.productId;
+			const selectedProd = data.products.find((p: any) => p.id === $formData.productId);
+			if (selectedProd) {
+				$formData.avgCost = selectedProd.inventory ? Number(selectedProd.inventory.avgCost) : 0;
+			} else {
+				$formData.avgCost = 0;
+			}
+		}
+	});
 </script>
 
 <div class="flex items-center space-x-4 mb-6">
@@ -67,6 +81,21 @@
 							</Form.Description>
 						</div>
 						<Input type="number" {...props} bind:value={$formData.quantity} placeholder="Ej: -5" />
+					{/snippet}
+				</Form.Control>
+				<Form.FieldErrors />
+			</Form.Field>
+
+			<Form.Field {form} name="avgCost">
+				<Form.Control>
+					{#snippet children({ props })}
+						<div class="space-y-1">
+							<Form.Label>Costo Promedio (WAC) ($)</Form.Label>
+							<Form.Description class="text-xs">
+								Modificá este valor si deseás corregir el costo promedio ponderado actual del producto.
+							</Form.Description>
+						</div>
+						<Input type="number" step="0.01" {...props} bind:value={$formData.avgCost} placeholder="Ej: 1200.00" />
 					{/snippet}
 				</Form.Control>
 				<Form.FieldErrors />

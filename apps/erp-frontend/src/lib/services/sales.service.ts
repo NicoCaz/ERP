@@ -15,7 +15,8 @@ export interface Payment {
 export interface Order {
 	id: string;
 	status: 'DRAFT' | 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
-	totalAmount: number;
+	subtotal: number;
+	total: number;
 	createdAt: string;
 	client: {
 		id: string;
@@ -35,6 +36,10 @@ export const salesService = {
 	async getOrders(options?: FetchOptions): Promise<Order[]> {
 		const res = await api.get<{ data: Order[] }>('/orders', options);
 		return res.data;
+	},
+
+	async getOrderById(id: string, options?: FetchOptions): Promise<any> {
+		return api.get<any>(`/orders/${id}`, options);
 	},
 
 	async createOrder(data: CreateOrderDto, options?: FetchOptions): Promise<Order> {

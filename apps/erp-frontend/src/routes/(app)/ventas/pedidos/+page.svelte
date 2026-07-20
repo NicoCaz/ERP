@@ -54,6 +54,7 @@
 				<Table.Head>Fecha</Table.Head>
 				<Table.Head class="text-right">Total ($)</Table.Head>
 				<Table.Head class="text-right">Estado</Table.Head>
+				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
@@ -65,7 +66,7 @@
 					</Table.Cell>
 					<Table.Cell class="text-muted-foreground">{formatDate(order.createdAt)}</Table.Cell>
 					<Table.Cell class="text-right font-bold">
-						${Number(order.totalAmount).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+						${Number(order.total).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
 					</Table.Cell>
 					<Table.Cell class="text-right">
 						{#if order.status === 'CONFIRMED'}
@@ -78,10 +79,15 @@
 							<Badge variant="secondary">Borrador</Badge>
 						{/if}
 					</Table.Cell>
+					<Table.Cell class="text-right">
+						<Button variant="ghost" size="sm" href="/ventas/pedidos/{order.id}">
+							Ver / Imprimir
+						</Button>
+					</Table.Cell>
 				</Table.Row>
 			{:else}
 				<Table.Row>
-					<Table.Cell colspan={5} class="h-24 text-center">
+					<Table.Cell colspan={6} class="h-24 text-center">
 						No se encontraron pedidos.
 					</Table.Cell>
 				</Table.Row>

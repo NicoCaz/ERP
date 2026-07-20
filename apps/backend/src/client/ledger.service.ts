@@ -35,11 +35,6 @@ export class LedgerService {
     const currentBalance = lastTransaction?.balance ?? new Prisma.Decimal(0);
     const newBalance = currentBalance.add(amount);
 
-    // 3. Verificar límite de crédito
-    if (!client.unlimitedCredit && newBalance.gt(client.creditLimit)) {
-      throw new CreditLimitExceededException(clientId, client.creditLimit, newBalance);
-    }
-
     // 4. Crear transacción
     return tx.accountTransaction.create({
       data: {
@@ -72,10 +67,6 @@ export class LedgerService {
     });
     const currentBalance = lastTransaction?.balance ?? new Prisma.Decimal(0);
     const newBalance = currentBalance.sub(amount);
-
-    if (newBalance.lt(0) && !client.unlimitedCredit && client.creditLimit.equals(0)) {
-      throw new ClientHasNoCreditException();
-    }
 
     return tx.accountTransaction.create({
       data: {
@@ -140,14 +131,6 @@ export class LedgerService {
     });
     const currentBalance = lastTransaction?.balance ?? new Prisma.Decimal(0);
     const newBalance = currentBalance.add(amount);
-
-    if (newBalance.lt(0) && !client.unlimitedCredit && client.creditLimit.equals(0)) {
-      throw new ClientHasNoCreditException();
-    }
-    
-    if (amount.gt(0) && !client.unlimitedCredit && newBalance.gt(client.creditLimit)) {
-        throw new CreditLimitExceededException(clientId, client.creditLimit, newBalance);
-    }
 
     return tx.accountTransaction.create({
       data: {

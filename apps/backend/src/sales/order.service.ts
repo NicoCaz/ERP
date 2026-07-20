@@ -228,6 +228,9 @@ export class OrderService {
     const [data, total] = await Promise.all([
       this.db.order.findMany({
         where,
+        include: {
+          client: true,
+        },
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
@@ -242,7 +245,11 @@ export class OrderService {
     const order = await this.db.order.findUnique({
       where: { id },
       include: {
-        items: true,
+        items: {
+          include: {
+            product: true,
+          },
+        },
         payments: true,
         client: true,
       },

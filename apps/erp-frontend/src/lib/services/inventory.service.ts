@@ -43,6 +43,10 @@ export const inventoryService = {
 		return api.post('/inventory/adjust', data, options);
 	},
 
+	async setAvgCost(productId: string, data: { avgCost: number; reason: string }, options?: FetchOptions): Promise<any> {
+		return api.patch(`/inventory/products/${productId}/cost`, data, options);
+	},
+
 	async purchaseStock(data: PurchaseStockDto, options?: FetchOptions): Promise<any> {
 		return api.post('/inventory/purchase', data, options);
 	}

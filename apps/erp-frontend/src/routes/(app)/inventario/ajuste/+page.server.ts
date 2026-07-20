@@ -4,6 +4,7 @@ import { zod } from 'sveltekit-superforms/adapters';
 import { z } from 'zod';
 import { inventoryService } from '$lib/services/inventory.service';
 import { catalogService } from '$lib/services/catalog.service';
+import { api } from '$lib/services/api';
 import type { PageServerLoad, Actions } from './$types';
 
 import { adjustStockSchema } from './schema';
@@ -36,7 +37,24 @@ export const actions: Actions = {
 		}
 
 		try {
-			await inventoryService.adjustStock(form.data, options);
+			const data = form.data as any;
+			const { avgCost, ...adjustData } = data;
+
+			// 1. Process adjustment
+			await inventoryService.adjustStock(adjustData, options);
+
+			// 2. If avgCost is specified and differs from current, update it
+			if (avgCost !== undefined && avgCost !== null) {
+				const currentInventory = await api.get<any>(`/inventory/products/${adjustData.productId}`, options).catch(() => null);
+				const currentAvgCost = currentInventory ? Number(currentInventory.avgCost) : 0;
+				
+				if (Number(avgCost) !== currentAvgCost) {
+					await inventoryService.setAvgCost(adjustData.productId, {
+						avgCost: Number(avgCost),
+						reason: adjustData.reference
+					}, options);
+				}
+			}
 		} catch (err: any) {
 			return fail(400, {
 				form,

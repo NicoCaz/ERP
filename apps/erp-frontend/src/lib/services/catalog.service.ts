@@ -22,6 +22,14 @@ export interface Product {
 	categoryId: string;
 	category?: Category;
 	isActive: boolean;
+	prices?: any[];
+	inventory?: {
+		id: string;
+		productId: string;
+		quantity: number;
+		avgCost: string | number;
+		version: number;
+	};
 }
 
 export const catalogService = {

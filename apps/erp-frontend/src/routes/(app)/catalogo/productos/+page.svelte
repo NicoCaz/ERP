@@ -50,6 +50,7 @@
 				<Table.Head>Nombre</Table.Head>
 				<Table.Head>Categoría</Table.Head>
 				<Table.Head>Precio Base</Table.Head>
+				<Table.Head class="text-right">Stock Actual</Table.Head>
 				<Table.Head>Estado</Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
@@ -69,6 +70,10 @@
 					<Table.Cell class="font-medium">
 						{getDefaultPrice(product)}
 					</Table.Cell>
+					<Table.Cell class="text-right font-semibold">
+						{product.inventory?.quantity ?? 0}
+						<span class="text-xs font-normal text-muted-foreground ml-1">{product.unitLabel}</span>
+					</Table.Cell>
 					<Table.Cell>
 						{#if product.isActive}
 							<Badge variant="default" class="bg-green-600 hover:bg-green-700">Activo</Badge>
@@ -84,7 +89,7 @@
 				</Table.Row>
 			{:else}
 				<Table.Row>
-					<Table.Cell colspan={6} class="h-24 text-center">
+					<Table.Cell colspan={7} class="h-24 text-center">
 						No se encontraron productos.
 					</Table.Cell>
 				</Table.Row>

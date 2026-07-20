@@ -99,7 +99,8 @@ export class CatalogService {
             include: {
               priceTier: true
             }
-          }
+          },
+          inventory: true
         },
         skip,
         take: limit,
