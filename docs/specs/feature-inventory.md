@@ -159,6 +159,11 @@ class ProductionItemDto {
   @IsInt()
   @Min(1)
   quantity: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  unitCost?: number; // Costo de producir la unidad (ej. hielo ≈ $200/bolsa). Si viene, recalcula WAC. El front lo pregunta y sugiere el último costo conocido.
 }
 ```
 
@@ -209,6 +214,8 @@ class InventoryService {
    * Setea Inventory.avgCost al valor dado y registra un StockMovement
    * tipo COST_CORRECTION (quantity=0, unitCost=nuevo valor, reference=reason).
    * No toca la cantidad de stock.
+   * Corre en su propia transacción con optimistic locking: lee `version`,
+   * UPDATE ... WHERE version = expected, `StockConflictException` si count = 0.
    */
   setAvgCost(productId: string, dto: SetAvgCostDto): Promise<Inventory>;
 
@@ -219,11 +226,14 @@ class InventoryService {
 
   /**
    * Corrige el unitCost de una compra ya registrada (error de tipeo).
+   * Corre en su propia transacción con optimistic locking sobre Inventory
+   * (lee `version`, UPDATE ... WHERE version = expected, `StockConflictException` si count = 0).
    * - Actualiza el unitCost del StockMovement original.
-   * - Recalcula el avgCost actual revirtiendo el aporte del costo viejo y
-   *   aplicando el nuevo:
-   *     avgCost += (nuevoCost - viejoCost) × qtyCompra / stockActual
+   * - Recalcula el avgCost aplicando el delta de costo, acotado a las unidades
+   *   que siguen en stock (evita saltos cuando qtyCompra > stockActual):
+   *     avgCost += (nuevoCost - viejoCost) × min(qtyCompra, stockActual) / stockActual
    *   (si stockActual <= 0, avgCost = nuevoCost).
+   *   El cambio nunca supera |nuevoCost - viejoCost| por unidad.
    * - Registra un StockMovement COST_CORRECTION con el reason.
    * NO recalcula los unitCost ya congelados en ventas pasadas — los márgenes
    * históricos entre la compra errónea y la corrección quedan como estaban.
@@ -402,7 +412,7 @@ async incrementStock(tx, items, type, reference) {
 1. **Stock insuficiente:** No se puede vender si el stock es menor al solicitado → `InsufficientStockException` (HTTP 409). La excepción incluye `productId`, `available`, `requested`.
 2. **Conflicto de versión:** Si el optimistic lock falla (otro proceso modificó el stock entre lectura y escritura) → `StockConflictException` (HTTP 409). El cliente debe reintentar.
 3. **Audit trail obligatorio:** Toda mutación de stock genera un `StockMovement`. Sin excepciones.
-4. **Stock nunca negativo:** La validación en `decrementStock` previene que el stock baje de 0.
+4. **Stock no negativo en ventas:** `decrementStock` impide que una venta baje el stock de 0. Los ajustes manuales (`adjustStock`) SÍ pueden dejar stock negativo a propósito (corrección de inventario); el WAC contempla `stockActual <= 0`.
 5. **Solo unidades:** Cada producto tiene su propia fila en `Inventory`. No hay packs ni stock derivado.
 6. **Ajuste requiere referencia:** Todo ajuste manual requiere una justificación en el campo `reference`.
 7. **Ingreso crea inventory:** Si un producto no tiene registro en `Inventory`, el `incrementStock` lo crea.
@@ -410,6 +420,8 @@ async incrementStock(tx, items, type, reference) {
 9. **avgCost corregible:** El usuario puede pisar `avgCost` manualmente (`PATCH /inventory/products/:productId/cost`) con justificación obligatoria. Queda `StockMovement` tipo `COST_CORRECTION` como auditoría. Caso típico: el stock del sistema estaba inflado (decía 10, había 0) y el WAC de la última compra quedó contaminado por el promedio con unidades fantasma.
 10. **Compra corregible:** El `unitCost` de una compra pasada se puede corregir (`PATCH /inventory/purchases/:movementId`). Ajusta el `avgCost` actual proporcionalmente y deja auditoría. Los costos ya congelados en ventas (`OrderItem.unitCost`) NO se reescriben.
 11. **Corregir stock + costo juntos:** Para el escenario "stock dice 10, hay 0": primero ajustar stock a la realidad (`POST /inventory/adjust` con -10), después comprar — con stock en 0 el WAC toma directamente el costo nuevo y no hace falta corrección manual.
+12. **Costo de producción (hielo):** El ingreso por producción registra `unitCost` por unidad (hoy ≈ $200/bolsa de hielo, editable en cada batch). El front **debe pedir el costo antes de confirmar** la producción y sugerir el último conocido. Sin `unitCost`, el WAC no se actualiza y la venta mostraría margen inflado (COGS 0). Si el costo cambia, se ingresa el nuevo valor en el próximo batch o se corrige con `PATCH /inventory/products/:productId/cost`.
+13. **Corrección de costos con lock:** `setAvgCost` y `correctPurchaseCost` mutan `Inventory`, así que usan optimistic locking (leen `version`, `UPDATE ... WHERE version = expected`, `StockConflictException` si count = 0), igual que `decrementStock` / `incrementStock`. Ninguna mutación de `Inventory` escapa al lock.
 
 ---
 

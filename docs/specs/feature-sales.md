@@ -436,8 +436,11 @@ async createOrder(dto: CreateOrderDto): Promise<Order> {
 │     → ledgerService.creditNote(tx, clientId, amount, orderId)    │
 │                                                                  │
 │  4. Marcar Order.status = CANCELLED                              │
+│     → y desasignar de la ruta: deliveryRouteId = null            │
 │  })                                                              │
 └──────────────────────────────────────────────────────────────────┘
+
+> Al cancelar, si el pedido estaba en una hoja de ruta se lo **desasigna** (`deliveryRouteId = null`) dentro de la misma transacción, para no dejar un pedido CANCELLED colgado de una ruta.
 ```
 
 ---
@@ -449,9 +452,8 @@ private async resolveItemPrices(
   tx: PrismaTransaction,
   dto: CreateOrderDto,
 ): Promise<ResolvedItem[]> {
-  // Determinar el PriceTier a usar
+  // Tier del pedido: el del DTO, sino el del cliente (obligatorio en Client).
   let priceTierId = dto.priceTierId;
-
   if (!priceTierId) {
     const client = await tx.client.findUniqueOrThrow({
       where: { id: dto.clientId },
@@ -459,12 +461,8 @@ private async resolveItemPrices(
     priceTierId = client.priceTierId;
   }
 
-  if (!priceTierId) {
-    const defaultTier = await tx.priceTier.findFirstOrThrow({
-      where: { isDefault: true },
-    });
-    priceTierId = defaultTier.id;
-  }
+  // Tier default: fallback por-producto cuando el tier del pedido no tiene precio.
+  const defaultTier = await tx.priceTier.findFirst({ where: { isDefault: true } });
 
   const resolved: ResolvedItem[] = [];
 
@@ -481,16 +479,26 @@ private async resolveItemPrices(
     if (special) listPrice = special.price;
 
     if (!listPrice) {
-      // 2. Precio del tier (del cliente o default)
+      // 2. Precio en el tier del pedido
       const tierPrice = await tx.productPrice.findUnique({
         where: {
           productId_priceTierId: { productId: item.productId, priceTierId },
         },
       });
-      if (!tierPrice) {
+      if (tierPrice) {
+        listPrice = tierPrice.price;
+      } else if (defaultTier && defaultTier.id !== priceTierId) {
+        // 3. Fallback: precio en el tier default
+        const defaultPrice = await tx.productPrice.findUnique({
+          where: {
+            productId_priceTierId: { productId: item.productId, priceTierId: defaultTier.id },
+          },
+        });
+        if (defaultPrice) listPrice = defaultPrice.price;
+      }
+      if (!listPrice) {
         throw new PriceNotFoundException(item.productId, priceTierId);
       }
-      listPrice = tierPrice.price;
     }
 
     // ── unitPrice: override manual del vendedor, sino el de lista ──
@@ -528,13 +536,13 @@ private async resolveItemPrices(
 5. **Status inicial PENDING (draft):** Los pedidos se crean en `PENDING`. Pasan a `CONFIRMED` / `DELIVERED` vía `updateStatus` (sin efectos secundarios de stock/ledger).
 6. **Stock al crear el draft (decisión explícita):** El stock se descuenta en el momento de `POST /api/orders` (creación del draft `PENDING`), no al confirmar ni al entregar. Es una **reserva**: la mercadería sale del disponible apenas se arma el pedido. Si se cancela (`PENDING`/`CONFIRMED`), el stock vuelve con `RETURN`.
 7. **Descuentos siempre visibles:** `OrderItem.listPrice` se resuelve y congela SIEMPRE por la cascada, incluso cuando el vendedor pisa el precio con `unitPrice`. El descuento aplicado = `listPrice - unitPrice`.
-8. **Costo congelado:** `OrderItem.unitCost` es snapshot del `avgCost` al momento de la venta. El margen histórico nunca cambia retroactivamente.
+8. **Costo congelado:** `OrderItem.unitCost` es snapshot del `avgCost` al momento de la venta (paso 2, resolución de precios) y es la **fuente autoritativa** del margen en reportes. El `unitCost` del `StockMovement` tipo SALE es solo auditoría y, bajo una compra concurrente entre el paso 2 y el 4, podría diferir por centavos; no se usa para márgenes. El margen histórico nunca cambia retroactivamente.
 
 ### Hojas de Ruta
 
 9. **Solo CONFIRMED:** Solo pedidos con `status=CONFIRMED` pueden asignarse a una ruta.
 10. **Ruta terminada es inmutable:** Una ruta en `COMPLETED` o `CANCELLED` no admite cambios → `RouteNotModifiableException` (HTTP 409).
-11. **Un pedido, una ruta:** Un pedido solo puede estar en una ruta a la vez.
+11. **Un pedido, una ruta:** Un pedido solo puede estar en una ruta a la vez. Al cancelar un pedido asignado, se lo desasigna de la ruta (`deliveryRouteId = null`) en la misma transacción.
 
 ### Gastos
 

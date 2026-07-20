@@ -124,6 +124,7 @@ interface ReceivablesReport {
     clientName: string;
     balance: Decimal;      // deuda actual
     creditLimit: Decimal;
+    unlimitedCredit: boolean;
   }[];
 }
 ```

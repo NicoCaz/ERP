@@ -41,11 +41,13 @@ Administra los clientes B2B (distribuidora) y su cuenta corriente. Es el **únic
 
 | Método | Ruta | Descripción | DTO Request | Response |
 |--------|------|-------------|-------------|----------|
-| `GET` | `/api/clients/:id/account` | Saldo actual y resumen | — | `{ balance, creditLimit, creditAvailable }` |
+| `GET` | `/api/clients/:id/account` | Saldo actual y resumen | — | `{ balance, creditLimit, unlimitedCredit, creditAvailable }` |
 | `GET` | `/api/clients/:id/account/transactions` | Historial de transacciones (paginado) | Query: `?page, ?limit, ?from, ?to, ?type` | `{ data: AccountTransaction[], total }` |
 | `POST` | `/api/clients/:id/account/payment` | Registrar pago del cliente | `RegisterPaymentDto` | `AccountTransaction` |
 | `POST` | `/api/clients/:id/account/credit-note` | Registrar nota de crédito | `RegisterCreditNoteDto` | `AccountTransaction` |
 | `POST` | `/api/clients/:id/account/adjustment` | Ajuste manual de saldo | `RegisterAdjustmentDto` | `AccountTransaction` |
+
+> `creditAvailable = unlimitedCredit ? null : creditLimit − balance` (`null` = ilimitado). Con `creditLimit = 0` y `unlimitedCredit = false`, `creditAvailable = 0` (sin crédito).
 
 ---
 
@@ -90,7 +92,11 @@ class CreateClientDto {
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  creditLimit?: number; // default 0 = sin tope (ilimitado). Se puede subir después en el perfil del cliente
+  creditLimit?: number; // default 0 = SIN crédito (paga al contado). > 0 = tope en ARS
+
+  @IsOptional()
+  @IsBoolean()
+  unlimitedCredit?: boolean; // default false. true = crédito ilimitado (ignora creditLimit)
 }
 ```
 
@@ -136,6 +142,10 @@ class UpdateClientDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   creditLimit?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  unlimitedCredit?: boolean;
 }
 ```
 
@@ -243,7 +253,9 @@ class LedgerService {
   /**
    * Registra un pago del cliente (reduce la deuda).
    * Calcula el running balance restando al balance anterior.
-   * @throws PaymentExceedsDebtException si el pago es mayor al saldo adeudado
+   * Permite que el balance sea menor a 0 (saldo a favor) únicamente si el cliente
+   * tiene cuenta corriente habilitada (creditLimit > 0 o unlimitedCredit = true).
+   * @throws ClientHasNoCreditException si el balance resultante es negativo y el cliente no tiene crédito habilitado
    */
   payment(
     tx: PrismaTransaction,
@@ -277,14 +289,15 @@ class LedgerService {
 
   /**
    * Obtiene el saldo actual del cliente.
-   * Lee el `balance` de la última `AccountTransaction` del cliente.
+   * Lee el `balance` de la `AccountTransaction` con mayor `seq` (orden monotónico, no `createdAt`).
    * Si no hay transacciones, el saldo es 0.
    */
   getBalance(clientId: string): Promise<Decimal>;
 
   /**
    * Verifica si el cliente tiene crédito disponible para un monto dado.
-   * creditLimit === 0 significa crédito ilimitado → siempre true.
+   * unlimitedCredit=true → siempre true. Si no, true si (deuda + amount) <= creditLimit.
+   * creditLimit=0 (default) = sin crédito → cualquier cargo a cuenta corriente es false.
    */
   checkCreditLimit(clientId: string, amount: Decimal): Promise<boolean>;
 
@@ -304,7 +317,7 @@ class LedgerService {
 
 El campo `AccountTransaction.balance` almacena el saldo acumulado **después** de cada transacción. Esto permite:
 
-- **Lectura O(1):** El saldo actual es el `balance` del último registro.
+- **Lectura O(1):** El saldo actual es el `balance` del registro con mayor `seq` (secuencia monotónica, no `createdAt` que puede empatar).
 - **Historial con contexto:** Cada transacción muestra "después de esto, el cliente debía $X".
 
 ### Pseudocódigo
@@ -317,18 +330,20 @@ async charge(tx, clientId, amount, orderId) {
     SELECT id FROM "Client" WHERE id = ${clientId}::uuid FOR UPDATE
   `;
 
-  // 1. Obtener el saldo actual (último balance del ledger)
+  // 1. Obtener el saldo actual (balance del registro con mayor seq)
   const lastTransaction = await tx.accountTransaction.findFirst({
     where: { clientId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { seq: 'desc' },
   });
 
   const currentBalance = lastTransaction?.balance ?? new Decimal(0);
   const newBalance = currentBalance.add(amount);
 
   // 2. Verificar límite de crédito
+  //    unlimitedCredit=true → sin tope. Si no, la deuda resultante no puede superar
+  //    creditLimit (creditLimit=0 = sin crédito → cualquier cargo a cuenta corriente falla).
   const client = await tx.client.findUniqueOrThrow({ where: { id: clientId } });
-  if (client.creditLimit.gt(0) && newBalance.gt(client.creditLimit)) {
+  if (!client.unlimitedCredit && newBalance.gt(client.creditLimit)) {
     throw new CreditLimitExceededException(clientId, client.creditLimit, newBalance);
   }
 
@@ -353,8 +368,8 @@ async charge(tx, clientId, amount, orderId) {
 ## Reglas de Negocio
 
 1. **CUIT único:** Si se proporciona, no puede repetirse entre clientes → `DuplicateCuitException` (HTTP 409).
-2. **Límite de crédito:** Por defecto nadie tiene tope: `creditLimit = 0` = ilimitado al crear el cliente. Después se puede poner un tope en el perfil (`PATCH /clients/:id` con `creditLimit > 0`). Con tope activo, `LedgerService.charge()` verifica que la deuda resultante no lo supere → `CreditLimitExceededException` (HTTP 409).
-3. **Pago no excede deuda:** No se puede registrar un pago mayor al saldo adeudado → `PaymentExceedsDebtException` (HTTP 400).
+2. **Límite de crédito:** Por defecto el cliente **no tiene crédito**: `creditLimit = 0` + `unlimitedCredit = false` → cualquier cargo a cuenta corriente falla (paga al contado). Para habilitar crédito: poner `creditLimit > 0` (tope) o `unlimitedCredit = true` (sin tope) vía `PATCH /clients/:id`. Con tope, `LedgerService.charge()` verifica que la deuda resultante no lo supere → `CreditLimitExceededException` (HTTP 409).
+3. **Saldo a favor condicional:** El balance del cliente puede quedar en negativo (saldo a favor) mediante un pago únicamente si el cliente tiene cuenta corriente habilitada (`creditLimit > 0` o `unlimitedCredit = true`). Si no tiene cuenta corriente habilitada, registrar un pago que resulte en un balance negativo lanzará `ClientHasNoCreditException` (HTTP 400).
 4. **Cliente con deuda no se borra:** Un cliente con `balance > 0` no puede ser dado de baja → `ClientHasDebtException` (HTTP 409).
 5. **Ajuste requiere justificación:** El campo `description` es obligatorio en `RegisterAdjustmentDto`.
 6. **Precio especial upsert:** `setSpecialPrice` hace upsert — si ya existe para ese cliente+producto, lo actualiza.
@@ -369,7 +384,7 @@ async charge(tx, clientId, amount, orderId) {
 | `ClientNotFoundException` | 404 | Cliente no encontrado |
 | `DuplicateCuitException` | 409 | CUIT ya registrado por otro cliente |
 | `CreditLimitExceededException` | 409 | Cargo supera límite de crédito. Incluye: `clientId`, `creditLimit`, `resultingDebt` |
-| `PaymentExceedsDebtException` | 400 | Pago mayor al saldo adeudado. Incluye: `currentBalance`, `paymentAmount` |
+| `ClientHasNoCreditException` | 400 | El pago resulta en saldo a favor (balance < 0) pero el cliente no tiene cuenta corriente habilitada |
 | `ClientHasDebtException` | 409 | Intento de soft delete con saldo pendiente |
 
 ---

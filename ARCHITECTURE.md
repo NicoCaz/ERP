@@ -38,7 +38,7 @@ docs/
 |----------|-----------|---------------|
 | Solo unidades | Cada SKU = una unidad de stock. Sin packs / BOM | El negocio vende unidades; packs no se usan |
 | Envases retornables | **No se modelan.** El negocio no maneja retornables | Decidido 2026-07: si aparecen, se agregan como producto |
-| Producción de hielo | Ingreso manual/batch del producto final, sin BOM | No justifica la complejidad de un módulo de producción por ahora |
+| Producción de hielo | Ingreso manual/batch del producto final, sin BOM. El batch registra `unitCost` (hoy ≈ $200/bolsa, editable) para alimentar el WAC | No justifica un módulo de producción; el costo se carga por batch |
 | Costo de mercadería | Promedio ponderado (WAC) en `Inventory.avgCost`, recalculado en cada compra. Snapshot congelado en `OrderItem.unitCost` | Margen real por venta sin trackear lotes (FIFO se descartó por complejidad) |
 | Descuentos visibles | `OrderItem.listPrice` (precio de cascada) se congela siempre, además del `unitPrice` cobrado | Análisis de descuentos: cuánto se regala, a quién |
 | Gastos operativos | Modelo `Expense` plano con categorías (combustible, luz, alquiler, sueldos, mantenimiento) | Ganancia real = ventas − COGS − gastos. Todo en efectivo |
@@ -48,7 +48,7 @@ docs/
 | Rutas de reparto | `DeliveryRoute` agrupa `Order` por chofer/vehículo/fecha | Permite trackear mercadería en la calle |
 | Claves primarias | UUID v4 vía `gen_random_uuid()` de PostgreSQL | IDs estables sin depender de secuencias compartidas |
 | Soft deletes | `isActive` catálogo; `status=CANCELLED` pedidos y gastos | Nunca DELETE físico en datos transaccionales |
-| Dinero | `Decimal(12,2)` en pesos argentinos (ARS). Sin multi-moneda | Todo monto monetario ≥ 0. El sentido (debe/haber) lo da el `type` del ledger, no un signo negativo |
+| Dinero | `Decimal(12,2)` en pesos argentinos (ARS). Sin multi-moneda | Todo monto monetario ≥ 0, salvo `AccountTransaction.balance` (puede ser negativo = saldo a favor del cliente; raro). El sentido debe/haber lo da el `type` del ledger, no un signo en `amount` |
 | Optimistic locking | Campo `version` en `Inventory` | Previene sobreventa / WAC corrupto bajo concurrencia |
 | Auth | `User` + JWT Bearer (user/pass bcrypt) | Un operador; sin roles. Spec: `feature-auth.md` |
 
@@ -153,7 +153,7 @@ Al crear un pedido, `listPrice` se resuelve siempre por cascada. `unitPrice` pue
 
 1. **`ClientSpecialPrice`** → precio negociado para ese cliente + producto
 2. **`ProductPrice` del PriceTier del cliente** → lista asignada al cliente
-3. **`ProductPrice` del PriceTier default** → lista fallback
+3. **`ProductPrice` del PriceTier default** → fallback si el tier del cliente no tiene precio para ese producto
 4. **`unitPrice` en el DTO** (si viene) → override manual; si no, `unitPrice = listPrice`
 
 ---
