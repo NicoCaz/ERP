@@ -15,6 +15,7 @@
 
 	let { data, form: pageForm } = $props();
 
+	// svelte-ignore state_referenced_locally
 	const form = superForm<z.infer<typeof categorySchema>>(data.form as any, {
 		// @ts-expect-error Zod version mismatch
 		validators: zodClient(categorySchema)
