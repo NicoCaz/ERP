@@ -23,6 +23,7 @@ export interface Order {
 		name: string;
 		businessName?: string;
 	};
+	payments?: Payment[];
 }
 
 export interface CreateOrderDto {
@@ -30,6 +31,7 @@ export interface CreateOrderDto {
 	items: OrderItem[];
 	payments: Payment[];
 	notes?: string;
+	status?: string;
 }
 
 export const salesService = {

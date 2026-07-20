@@ -40,14 +40,27 @@
 		);
 	});
 
-	function handleProductSelect() {
+	$effect(() => {
+		if (!selectedProductId) {
+			selectedPrice = 0;
+			return;
+		}
 		const prod = data.products.find((p: any) => p.id === selectedProductId);
 		if (prod) {
-			// En un sistema real, buscaríamos el precio según la lista del cliente.
-			// Por ahora, simulamos 100 por defecto para evitar bloqueos.
-			selectedPrice = 100;
+			const client = data.clients.find((c: any) => c.id === $formData.clientId);
+			let matchedPrice = null;
+			
+			if (client?.priceTierId) {
+				matchedPrice = prod.prices?.find((p: any) => p.priceTierId === client.priceTierId);
+			}
+			
+			if (!matchedPrice) {
+				matchedPrice = prod.prices?.find((p: any) => p.priceTier?.isDefault);
+			}
+			
+			selectedPrice = matchedPrice ? Number(matchedPrice.price) : (prod.prices?.[0]?.price ? Number(prod.prices[0].price) : 0);
 		}
-	}
+	});
 
 	function addToCart() {
 		if (!selectedProductId || selectedQuantity <= 0) return;
@@ -131,10 +144,52 @@
 					<Form.FieldErrors />
 				</Form.Field>
 			</div>
+
+			<div class="border rounded-md p-6 bg-card mb-6">
+				<h3 class="font-bold text-lg border-b pb-2">3. Cobranza y Estado</h3>
+				<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+					<Form.Field {form} name="paymentMethod">
+						<Form.Control>
+							{#snippet children({ props })}
+								<Form.Label>Medio de Pago *</Form.Label>
+								<select 
+									class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+									{...props} 
+									bind:value={$formData.paymentMethod}
+								>
+									<option value="CASH">Efectivo (Pago al Contado)</option>
+									<option value="TRANSFER">Transferencia Bancaria</option>
+									<option value="CARD">Tarjeta de Débito/Crédito</option>
+									<option value="ACCOUNT">Cuenta Corriente (A Plazo)</option>
+								</select>
+							{/snippet}
+						</Form.Control>
+						<Form.FieldErrors />
+					</Form.Field>
+
+					<Form.Field {form} name="status">
+						<Form.Control>
+							{#snippet children({ props })}
+								<Form.Label>Estado del Pedido *</Form.Label>
+								<select 
+									class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+									{...props} 
+									bind:value={$formData.status}
+								>
+									<option value="CONFIRMED">Confirmado (Listo para Despacho)</option>
+									<option value="PENDING">Borrador (Pendiente)</option>
+									<option value="DELIVERED">Entregado</option>
+								</select>
+							{/snippet}
+						</Form.Control>
+						<Form.FieldErrors />
+					</Form.Field>
+				</div>
+			</div>
 		</form>
 
 		<div class="border rounded-md p-6 space-y-4 bg-card">
-			<h3 class="font-bold text-lg border-b pb-2">3. Agregar Productos</h3>
+			<h3 class="font-bold text-lg border-b pb-2">4. Agregar Productos</h3>
 			<div class="flex items-end gap-2">
 				<div class="flex-1 space-y-1">
 					<label for="product-select" class="text-sm font-medium">Producto</label>
@@ -142,7 +197,6 @@
 						id="product-select" 
 						class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm"
 						bind:value={selectedProductId}
-						onchange={handleProductSelect}
 					>
 						<option value="" disabled selected>Buscar...</option>
 						{#each data.products as product}
@@ -209,10 +263,18 @@
 			
 			<!-- Relacionamos este botón con el form mediante el atributo form -->
 			<Button type="submit" form="order-form" class="w-full text-lg h-12" disabled={cart.length === 0}>
-				Confirmar Pedido (Cta. Cte)
+				{#if $formData.paymentMethod === 'ACCOUNT'}
+					Confirmar Pedido (Cta. Cte)
+				{:else}
+					Registrar Venta (Pago Contado)
+				{/if}
 			</Button>
 			<p class="text-xs text-center text-muted-foreground mt-2">
-				El monto se imputará a la cuenta del cliente.
+				{#if $formData.paymentMethod === 'ACCOUNT'}
+					El monto se imputará a la cuenta del cliente.
+				{:else}
+					El pedido se registrará como pago al contado ({$formData.paymentMethod === 'CASH' ? 'Efectivo' : $formData.paymentMethod === 'TRANSFER' ? 'Transferencia' : 'Tarjeta'}).
+				{/if}
 			</p>
 		</div>
 	</div>

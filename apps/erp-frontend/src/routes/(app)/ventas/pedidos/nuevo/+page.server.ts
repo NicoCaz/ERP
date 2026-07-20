@@ -53,9 +53,10 @@ export const actions: Actions = {
 				clientId: form.data.clientId,
 				items: items,
 				notes: form.data.notes,
+				status: form.data.status,
 				payments: [
 					{
-						method: 'ACCOUNT',
+						method: form.data.paymentMethod,
 						amount: total
 					}
 				]

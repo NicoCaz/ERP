@@ -1,7 +1,7 @@
 import { IsUUID, IsOptional, IsArray, ValidateNested, ArrayMinSize, IsString, MaxLength, IsInt, Min, IsNumber, IsPositive, IsEnum } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
-import { PaymentMethod } from '@sede/database';
+import { PaymentMethod, OrderStatus } from '@sede/database';
 
 export class CreateOrderItemDto {
   @ApiProperty()
@@ -60,4 +60,9 @@ export class CreateOrderDto {
   @IsString()
   @MaxLength(1000)
   notes?: string;
+
+  @ApiProperty({ required: false, enum: OrderStatus })
+  @IsOptional()
+  @IsEnum(OrderStatus)
+  status?: 'PENDING' | 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
 }

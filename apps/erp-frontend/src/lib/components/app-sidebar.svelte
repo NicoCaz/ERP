@@ -72,11 +72,11 @@
 			},
 			{
 				title: "Logística",
-				url: "#",
+				url: "/logistica",
 				items: [
 					{
 						title: "Hojas de Ruta",
-						url: "#",
+						url: "/logistica",
 					},
 				],
 			}

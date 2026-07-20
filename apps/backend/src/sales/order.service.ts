@@ -105,7 +105,7 @@ export class OrderService {
           priceTierId,
           subtotal: total,
           total: total,
-          status: OrderStatus.PENDING,
+          status: (dto.status as any) || OrderStatus.PENDING,
           notes: dto.notes,
           items: {
             createMany: {
@@ -230,6 +230,7 @@ export class OrderService {
         where,
         include: {
           client: true,
+          payments: true,
         },
         skip,
         take: limit,

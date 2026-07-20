@@ -46,5 +46,9 @@ export const clientService = {
 
 	async update(id: string, data: Partial<Client>, options?: FetchOptions): Promise<Client> {
 		return api.patch<Client>(`/clients/${id}`, data, options);
+	},
+
+	async registerPayment(id: string, amount: number, description?: string, options?: FetchOptions): Promise<any> {
+		return api.post<any>(`/clients/${id}/account/payment`, { amount, description }, options);
 	}
 };

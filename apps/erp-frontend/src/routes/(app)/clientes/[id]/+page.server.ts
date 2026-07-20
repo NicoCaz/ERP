@@ -38,7 +38,7 @@ export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ params, request, cookies, fetch }) => {
+	updateClient: async ({ params, request, cookies, fetch }) => {
 		const token = cookies.get('jwt');
 		const options = { token, fetch };
 		const { id } = params;
@@ -60,5 +60,26 @@ export const actions: Actions = {
 		}
 
 		redirect(303, '/clientes');
+	},
+
+	registerPayment: async ({ params, request, cookies, fetch }) => {
+		const token = cookies.get('jwt');
+		const options = { token, fetch };
+		const { id } = params;
+
+		const data = await request.formData();
+		const amountStr = data.get('amount')?.toString();
+		const description = data.get('description')?.toString() || undefined;
+
+		if (!amountStr || isNaN(Number(amountStr)) || Number(amountStr) <= 0) {
+			return fail(400, { error: 'Importe de pago inválido.' });
+		}
+
+		try {
+			await clientService.registerPayment(id, Number(amountStr), description, options);
+			return { success: true, message: 'Pago registrado exitosamente.' };
+		} catch (err: any) {
+			return fail(400, { error: err.message || 'Error al registrar el pago.' });
+		}
 	}
 };
