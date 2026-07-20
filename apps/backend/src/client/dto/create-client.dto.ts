@@ -37,9 +37,10 @@ export class CreateClientDto {
   @MaxLength(500)
   address?: string;
 
-  @ApiProperty()
+  @ApiProperty({ required: false })
+  @IsOptional()
   @IsUUID()
-  priceTierId!: string;
+  priceTierId?: string;
 
   @ApiProperty({ required: false, default: 0 })
   @IsOptional()

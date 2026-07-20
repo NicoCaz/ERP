@@ -112,10 +112,12 @@
 								{...props} 
 								bind:value={$formData.priceTierId}
 							>
-								<option value="" disabled>Seleccione una lista...</option>
-								{#each data.priceTiers as tier}
-									<option value={tier.id}>{tier.name} {tier.isDefault ? '(Por Defecto)' : ''}</option>
-								{/each}
+									{#if !data.priceTiers.some(t => t.isDefault)}
+										<option value="">General (Por Defecto)</option>
+									{/if}
+									{#each data.priceTiers as tier}
+										<option value={tier.id}>{tier.name} {tier.isDefault ? '(Por Defecto)' : ''}</option>
+									{/each}
 							</select>
 						{/snippet}
 					</Form.Control>

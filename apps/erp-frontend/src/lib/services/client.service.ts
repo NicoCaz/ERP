@@ -12,15 +12,15 @@ export interface Client {
 	creditLimit: string | number;
 	unlimitedCredit: boolean;
 	isActive: boolean;
+	balance?: string | number;
 	createdAt: string;
 }
 
 export interface ClientLedger {
-	clientId: string;
-	currentBalance: number;
-	creditLimit: number;
+	balance: number | string;
+	creditLimit: number | string;
 	unlimitedCredit: boolean;
-	availableCredit: number | null;
+	creditAvailable: number | string | null;
 }
 
 export const clientService = {
@@ -28,7 +28,8 @@ export const clientService = {
 		const query = new URLSearchParams();
 		if (params?.active !== undefined) query.append('active', String(params.active));
 		
-		return api.get<Client[]>(`/clients?${query.toString()}`, options);
+		const res = await api.get<{ data: Client[] }>(`/clients?${query.toString()}`, options);
+		return res.data;
 	},
 
 	async findById(id: string, options?: FetchOptions): Promise<Client> {
@@ -36,7 +37,7 @@ export const clientService = {
 	},
 
 	async getLedger(id: string, options?: FetchOptions): Promise<ClientLedger> {
-		return api.get<ClientLedger>(`/clients/${id}/ledger`, options);
+		return api.get<ClientLedger>(`/clients/${id}/account`, options);
 	},
 
 	async create(data: Partial<Client>, options?: FetchOptions): Promise<Client> {

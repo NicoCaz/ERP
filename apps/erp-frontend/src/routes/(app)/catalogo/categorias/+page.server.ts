@@ -22,7 +22,7 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, fetch }) => {
+	create: async ({ request, cookies, fetch }) => {
 		const token = cookies.get('jwt');
 		const options = { token, fetch };
 
@@ -42,7 +42,27 @@ export const actions: Actions = {
 			});
 		}
 
-		// Recargar la misma página limpia
+		redirect(303, '/catalogo/categorias');
+	},
+	delete: async ({ request, cookies, fetch }) => {
+		const token = cookies.get('jwt');
+		const options = { token, fetch };
+
+		const data = await request.formData();
+		const id = data.get('id')?.toString();
+
+		if (!id) {
+			return fail(400, { error: 'ID de categoría no especificado' });
+		}
+
+		try {
+			await catalogService.deleteCategory(id, options);
+		} catch (err: any) {
+			return fail(400, {
+				error: err.message || 'Error al eliminar la categoría'
+			});
+		}
+
 		redirect(303, '/catalogo/categorias');
 	}
 };

@@ -14,6 +14,11 @@
 			p.sku.toLowerCase().includes(searchQuery.toLowerCase())
 		)
 	);
+
+	function getDefaultPrice(product: any) {
+		const priceItem = product.prices?.find((p: any) => p.priceTier?.isDefault);
+		return priceItem ? `$${Number(priceItem.price).toLocaleString('es-AR')}` : '-';
+	}
 </script>
 
 <div class="flex items-center justify-between space-y-2 mb-4">
@@ -44,7 +49,9 @@
 				<Table.Head>SKU</Table.Head>
 				<Table.Head>Nombre</Table.Head>
 				<Table.Head>Categoría</Table.Head>
-				<Table.Head class="text-right">Estado</Table.Head>
+				<Table.Head>Precio Base</Table.Head>
+				<Table.Head>Estado</Table.Head>
+				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
@@ -59,17 +66,25 @@
 							<span class="text-muted-foreground">-</span>
 						{/if}
 					</Table.Cell>
-					<Table.Cell class="text-right">
+					<Table.Cell class="font-medium">
+						{getDefaultPrice(product)}
+					</Table.Cell>
+					<Table.Cell>
 						{#if product.isActive}
 							<Badge variant="default" class="bg-green-600 hover:bg-green-700">Activo</Badge>
 						{:else}
 							<Badge variant="secondary">Inactivo</Badge>
 						{/if}
 					</Table.Cell>
+					<Table.Cell class="text-right">
+						<Button variant="ghost" size="sm" href="/catalogo/productos/{product.id}">
+							Ver / Editar
+						</Button>
+					</Table.Cell>
 				</Table.Row>
 			{:else}
 				<Table.Row>
-					<Table.Cell colspan={4} class="h-24 text-center">
+					<Table.Cell colspan={6} class="h-24 text-center">
 						No se encontraron productos.
 					</Table.Cell>
 				</Table.Row>

@@ -27,6 +27,10 @@
 			<PackageIcon class="mr-2 h-4 w-4" />
 			Ajuste Manual
 		</Button>
+		<Button href="/inventario/compras/nuevo" variant="default">
+			<PlusIcon class="mr-2 h-4 w-4" />
+			Registrar Compra
+		</Button>
 	</div>
 </div>
 

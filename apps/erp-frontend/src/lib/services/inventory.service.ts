@@ -20,6 +20,17 @@ export interface AdjustStockDto {
 	reference: string;
 }
 
+export interface PurchaseItemDto {
+	productId: string;
+	quantity: number;
+	unitCost: number;
+}
+
+export interface PurchaseStockDto {
+	items: PurchaseItemDto[];
+	reference?: string;
+}
+
 export const inventoryService = {
 	async findAll(options?: FetchOptions): Promise<InventoryItem[]> {
 		// En la API el endpoint GET /inventory devuelve la lista paginada { data, meta }
@@ -30,5 +41,9 @@ export const inventoryService = {
 
 	async adjustStock(data: AdjustStockDto, options?: FetchOptions): Promise<any> {
 		return api.post('/inventory/adjust', data, options);
+	},
+
+	async purchaseStock(data: PurchaseStockDto, options?: FetchOptions): Promise<any> {
+		return api.post('/inventory/purchase', data, options);
 	}
 };

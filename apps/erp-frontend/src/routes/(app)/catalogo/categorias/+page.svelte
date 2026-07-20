@@ -8,6 +8,8 @@
 	import { superForm } from "sveltekit-superforms";
 	import { zodClient } from "sveltekit-superforms/adapters";
 	import PlusIcon from "@lucide/svelte/icons/plus";
+	import Trash2Icon from "@lucide/svelte/icons/trash-2";
+	import { enhance as kEnhance } from "$app/forms";
 
 	import type { z } from "zod";
 
@@ -34,24 +36,35 @@
 			<Table.Header>
 				<Table.Row>
 					<Table.Head>Nombre</Table.Head>
-					<Table.Head class="text-right">Estado</Table.Head>
+					<Table.Head class="text-center">Estado</Table.Head>
+					<Table.Head class="text-right">Acciones</Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
 				{#each data.categories as category}
 					<Table.Row>
 						<Table.Cell class="font-medium">{category.name}</Table.Cell>
-						<Table.Cell class="text-right">
+						<Table.Cell class="text-center">
 							{#if category.isActive}
 								<Badge variant="default" class="bg-green-600">Activo</Badge>
 							{:else}
 								<Badge variant="secondary">Inactivo</Badge>
 							{/if}
 						</Table.Cell>
+						<Table.Cell class="text-right">
+							{#if category.isActive}
+								<form method="POST" action="?/delete" use:kEnhance class="inline">
+									<input type="hidden" name="id" value={category.id} />
+									<Button type="submit" variant="ghost" size="icon" class="text-destructive hover:text-destructive hover:bg-destructive/10">
+										<Trash2Icon class="h-4 w-4" />
+									</Button>
+								</form>
+							{/if}
+						</Table.Cell>
 					</Table.Row>
 				{:else}
 					<Table.Row>
-						<Table.Cell colspan={2} class="h-24 text-center">
+						<Table.Cell colspan={3} class="h-24 text-center">
 							No hay categorías creadas.
 						</Table.Cell>
 					</Table.Row>
@@ -62,7 +75,7 @@
 
 	<div class="rounded-md border p-4 bg-card h-fit">
 		<h3 class="font-bold text-lg mb-4">Nueva Categoría</h3>
-		<form method="POST" use:enhance class="space-y-4">
+		<form method="POST" action="?/create" use:enhance class="space-y-4">
 			{#if (pageForm as any)?.error}
 				<div class="p-3 rounded bg-destructive/10 text-destructive text-sm font-medium">
 					{(pageForm as any).error}

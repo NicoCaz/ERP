@@ -90,6 +90,18 @@
 					<Form.FieldErrors />
 				</Form.Field>
 			</div>
+
+			<div class="grid grid-cols-2 gap-4">
+				<Form.Field {form} name="price">
+					<Form.Control>
+						{#snippet children({ props })}
+							<Form.Label>Precio Base (General) ($) *</Form.Label>
+							<Input type="number" step="0.01" {...props} bind:value={$formData.price} placeholder="Ej. 1500.00" />
+						{/snippet}
+					</Form.Control>
+					<Form.FieldErrors />
+				</Form.Field>
+			</div>
 		</div>
 
 		<div class="flex justify-end gap-4">

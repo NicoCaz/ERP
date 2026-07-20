@@ -20,6 +20,14 @@ export const api = {
 		});
 	},
 
+	async put<T>(path: string, body: any, options?: FetchOptions): Promise<T> {
+		return request<T>(path, {
+			...options,
+			method: 'PUT',
+			body: JSON.stringify(body)
+		});
+	},
+
 	async patch<T>(path: string, body: any, options?: FetchOptions): Promise<T> {
 		return request<T>(path, {
 			...options,

@@ -4,5 +4,6 @@ export const productSchema = z.object({
 	sku: z.string().min(3, 'El SKU debe tener al menos 3 caracteres'),
 	name: z.string().min(3, 'El nombre debe tener al menos 3 caracteres'),
 	categoryId: z.string().uuid('Debe seleccionar una categoría válida'),
-	unitLabel: z.string().min(1, 'Definí la unidad (ej. unidad, caja, kg)').default('unidad')
+	unitLabel: z.string().min(1, 'Definí la unidad (ej. unidad, caja, kg)').default('unidad'),
+	price: z.coerce.number().min(0, 'El precio no puede ser negativo').default(0)
 });

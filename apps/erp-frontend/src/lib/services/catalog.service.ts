@@ -30,12 +30,15 @@ export const catalogService = {
 	},
 
 	async getCategories(options?: FetchOptions): Promise<Category[]> {
-		const res = await api.get<{ data: Category[] }>('/categories', options);
-		return res.data;
+		return api.get<Category[]>('/categories', options);
 	},
 
 	async createCategory(data: Partial<Category>, options?: FetchOptions): Promise<Category> {
 		return api.post<Category>('/categories', data, options);
+	},
+
+	async deleteCategory(id: string, options?: FetchOptions): Promise<void> {
+		return api.delete<void>(`/categories/${id}`, options);
 	},
 
 	async getProducts(options?: FetchOptions): Promise<Product[]> {
@@ -43,7 +46,19 @@ export const catalogService = {
 		return res.data;
 	},
 
+	async getProductById(id: string, options?: FetchOptions): Promise<Product & { prices: any[] }> {
+		return api.get<Product & { prices: any[] }>(`/products/${id}`, options);
+	},
+
 	async createProduct(data: Partial<Product>, options?: FetchOptions): Promise<Product> {
 		return api.post<Product>('/products', data, options);
+	},
+
+	async updateProduct(id: string, data: Partial<Product>, options?: FetchOptions): Promise<Product> {
+		return api.patch<Product>(`/products/${id}`, data, options);
+	},
+
+	async setProductPrice(productId: string, data: { priceTierId: string; price: number }, options?: FetchOptions): Promise<any> {
+		return api.put(`/products/${productId}/prices`, data, options);
 	}
 };

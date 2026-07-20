@@ -93,6 +93,14 @@ export class CatalogService {
     const [data, total] = await Promise.all([
       this.db.product.findMany({
         where,
+        include: { 
+          category: true,
+          prices: {
+            include: {
+              priceTier: true
+            }
+          }
+        },
         skip,
         take: limit,
         orderBy: { name: 'asc' },

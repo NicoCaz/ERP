@@ -58,7 +58,38 @@ export class ClientService {
       const existing = await this.db.client.findFirst({ where: { cuit: dto.cuit } });
       if (existing) throw new DuplicateCuitException();
     }
-    return this.db.client.create({ data: dto });
+
+    let priceTierId = dto.priceTierId;
+    if (!priceTierId) {
+      let defaultTier = await this.db.priceTier.findFirst({ where: { isDefault: true, isActive: true } });
+      if (!defaultTier) {
+        defaultTier = await this.db.priceTier.findFirst({ where: { isActive: true } });
+      }
+      if (!defaultTier) {
+        defaultTier = await this.db.priceTier.create({
+          data: {
+            name: 'General',
+            isDefault: true,
+            isActive: true,
+          },
+        });
+      }
+      priceTierId = defaultTier.id;
+    }
+
+    return this.db.client.create({
+      data: {
+        name: dto.name,
+        businessName: dto.businessName,
+        cuit: dto.cuit,
+        phone: dto.phone,
+        email: dto.email,
+        address: dto.address,
+        creditLimit: dto.creditLimit,
+        unlimitedCredit: dto.unlimitedCredit,
+        priceTierId,
+      },
+    });
   }
 
   async update(id: string, dto: UpdateClientDto) {

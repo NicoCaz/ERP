@@ -7,7 +7,7 @@ export const clientSchema = z.object({
 	phone: z.string().optional(),
 	email: z.string().email('Debe ser un email válido').optional().or(z.literal('')),
 	address: z.string().optional(),
-	priceTierId: z.string().uuid('Debes seleccionar una lista de precios válida'),
+	priceTierId: z.string().uuid('Debes seleccionar una lista de precios válida').optional().or(z.literal('')),
 	creditLimit: z.number().min(0, 'El límite no puede ser negativo').default(0),
 	unlimitedCredit: z.boolean().default(false)
 });
