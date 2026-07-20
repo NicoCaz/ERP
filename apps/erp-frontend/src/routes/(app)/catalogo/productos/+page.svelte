@@ -1,0 +1,79 @@
+<script lang="ts">
+	import * as Table from "$lib/components/ui/table/index.js";
+	import { Badge } from "$lib/components/ui/badge/index.js";
+	import { Button } from "$lib/components/ui/button/index.js";
+	import { Input } from "$lib/components/ui/input/index.js";
+	import PlusIcon from "@lucide/svelte/icons/plus";
+
+	let { data } = $props();
+	let searchQuery = $state("");
+
+	let filteredProducts = $derived(
+		data.products.filter((p: any) =>
+			p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+			p.sku.toLowerCase().includes(searchQuery.toLowerCase())
+		)
+	);
+</script>
+
+<div class="flex items-center justify-between space-y-2 mb-4">
+	<div>
+		<h2 class="text-3xl font-bold tracking-tight">Productos</h2>
+		<p class="text-muted-foreground">Administrá el catálogo de productos disponibles para la venta.</p>
+	</div>
+	<div class="flex items-center space-x-2">
+		<Button href="/catalogo/productos/nuevo">
+			<PlusIcon class="mr-2 h-4 w-4" />
+			Nuevo Producto
+		</Button>
+	</div>
+</div>
+
+<div class="flex items-center py-4">
+	<Input
+		placeholder="Buscar por SKU o Nombre..."
+		class="max-w-sm"
+		bind:value={searchQuery}
+	/>
+</div>
+
+<div class="rounded-md border bg-card">
+	<Table.Root>
+		<Table.Header>
+			<Table.Row>
+				<Table.Head>SKU</Table.Head>
+				<Table.Head>Nombre</Table.Head>
+				<Table.Head>Categoría</Table.Head>
+				<Table.Head class="text-right">Estado</Table.Head>
+			</Table.Row>
+		</Table.Header>
+		<Table.Body>
+			{#each filteredProducts as product}
+				<Table.Row>
+					<Table.Cell class="font-medium font-mono text-sm">{product.sku}</Table.Cell>
+					<Table.Cell>{product.name}</Table.Cell>
+					<Table.Cell>
+						{#if product.category}
+							<Badge variant="outline">{product.category.name}</Badge>
+						{:else}
+							<span class="text-muted-foreground">-</span>
+						{/if}
+					</Table.Cell>
+					<Table.Cell class="text-right">
+						{#if product.isActive}
+							<Badge variant="default" class="bg-green-600 hover:bg-green-700">Activo</Badge>
+						{:else}
+							<Badge variant="secondary">Inactivo</Badge>
+						{/if}
+					</Table.Cell>
+				</Table.Row>
+			{:else}
+				<Table.Row>
+					<Table.Cell colspan={4} class="h-24 text-center">
+						No se encontraron productos.
+					</Table.Cell>
+				</Table.Row>
+			{/each}
+		</Table.Body>
+	</Table.Root>
+</div>
