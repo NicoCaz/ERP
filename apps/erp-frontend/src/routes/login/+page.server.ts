@@ -1,12 +1,19 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { api } from '$lib/services/api';
+import { jwtDecode } from 'jwt-decode';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
-	// Si ya está logueado, redirigir al dashboard
+const ADMIN_ROLES = ['PROPIETARIO', 'ADMIN'];
+
+export const load: PageServerLoad = async ({ locals, url }) => {
 	if (locals.user) {
 		redirect(303, '/');
 	}
+
+	const error = url.searchParams.get('error');
+	return {
+		urlError: error === 'no_access' ? 'Esta pantalla es solo para administradores.' : null
+	};
 };
 
 export const actions = {
@@ -22,27 +29,36 @@ export const actions = {
 			});
 		}
 
+		let accessToken: string;
 		try {
 			const res = await api.post<{ accessToken: string }>('/auth/login', {
 				username,
 				password
 			});
-
-			// Guardar el JWT en una cookie HttpOnly
-			cookies.set('jwt', res.accessToken, {
-				path: '/',
-				httpOnly: true,
-				sameSite: 'lax',
-				maxAge: 60 * 60 * 24 * 7 // 1 semana
-			});
-		} catch (err: any) {
+			accessToken = res.accessToken;
+		} catch (err) {
+			const message = err instanceof Error ? err.message : 'Credenciales inválidas.';
 			return fail(401, {
 				username,
-				error: err.message || 'Credenciales inválidas.'
+				error: message
 			});
 		}
 
-		// Si el login fue exitoso, redirigimos al dashboard
+		const decoded = jwtDecode<{ role: string }>(accessToken);
+		if (!ADMIN_ROLES.includes(decoded.role)) {
+			return fail(403, {
+				username,
+				error: 'Tu usuario no tiene acceso al panel de administración. Usá la app de Caja.'
+			});
+		}
+
+		cookies.set('jwt', accessToken, {
+			path: '/',
+			httpOnly: true,
+			sameSite: 'lax',
+			maxAge: 60 * 60 * 24 * 7
+		});
+
 		redirect(303, '/');
 	}
 } satisfies Actions;

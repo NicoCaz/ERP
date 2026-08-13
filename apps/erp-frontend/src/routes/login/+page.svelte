@@ -1,9 +1,9 @@
 <script lang="ts">
 	import LoginForm from "$lib/components/login-form.svelte";
 	import GalleryVerticalEndIcon from "@lucide/svelte/icons/gallery-vertical-end";
-	import type { ActionData } from './$types';
+	import type { ActionData, PageData } from './$types';
 
-	let { form }: { form: ActionData } = $props();
+	let { form, data }: { form: ActionData; data: PageData } = $props();
 </script>
 
 <div class="bg-muted flex min-h-svh flex-col items-center justify-center gap-6 p-6 md:p-10">
@@ -14,8 +14,13 @@
 			>
 				<GalleryVerticalEndIcon class="size-4" />
 			</div>
-			Acme Inc.
+			Sede de Bebidas
 		</a>
+		{#if data.urlError}
+			<div class="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800 text-center">
+				{data.urlError}
+			</div>
+		{/if}
 		<LoginForm {form} />
 	</div>
 </div>

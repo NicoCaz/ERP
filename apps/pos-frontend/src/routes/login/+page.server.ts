@@ -1,7 +1,10 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { api } from '$lib/services/api';
-import type { Actions, PageServerLoad } from './$types';
 import { jwtDecode } from 'jwt-decode';
+import type { Actions, PageServerLoad } from './$types';
+
+const CAJA_LOCAL_ROLES = ['PROPIETARIO', 'ADMIN', 'CAJERO_LOCAL'];
+const CAJA_DISTRIB_ROLES = ['PROPIETARIO', 'ADMIN', 'CAJERO_DISTRIBUIDORA'];
 
 export const load: PageServerLoad = async ({ locals }) => {
 	if (locals.user) {
@@ -25,29 +28,39 @@ export const actions = {
 			});
 		}
 
+		let accessToken: string;
 		try {
 			const res = await api.post<{ accessToken: string }>('/auth/login', {
 				username,
 				password
 			});
-
-			cookies.set('jwt', res.accessToken, {
-				path: '/',
-				httpOnly: true,
-				sameSite: 'lax',
-				maxAge: 60 * 60 * 24 * 7
-			});
-
-			const decoded = jwtDecode<{ role: string }>(res.accessToken);
-			if (decoded.role === 'CAJERO_DISTRIBUIDORA') {
-				redirect(303, '/distribuidora');
-			}
+			accessToken = res.accessToken;
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'Credenciales inválidas.';
 			return fail(401, {
 				username,
 				error: message
 			});
+		}
+
+		const decoded = jwtDecode<{ role: string }>(accessToken);
+
+		if (![...CAJA_LOCAL_ROLES, ...CAJA_DISTRIB_ROLES].includes(decoded.role)) {
+			return fail(403, {
+				username,
+				error: 'Tu usuario no tiene acceso a la caja.'
+			});
+		}
+
+		cookies.set('jwt', accessToken, {
+			path: '/',
+			httpOnly: true,
+			sameSite: 'lax',
+			maxAge: 60 * 60 * 24 * 7
+		});
+
+		if (decoded.role === 'CAJERO_DISTRIBUIDORA') {
+			redirect(303, '/distribuidora');
 		}
 
 		redirect(303, '/');
