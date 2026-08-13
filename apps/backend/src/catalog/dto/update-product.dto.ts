@@ -15,6 +15,12 @@ export class UpdateProductDto {
   @MaxLength(500)
   description?: string;
 
+  @ApiProperty({ required: false, example: '7790895000782' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  barcode?: string;
+
   @ApiProperty({ required: false })
   @IsOptional()
   @IsUUID()
