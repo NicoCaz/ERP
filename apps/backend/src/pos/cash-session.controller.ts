@@ -35,6 +35,13 @@ export class CashSessionController {
     return this.cashSessionService.getActive(req.user.id);
   }
 
+  @Get('summary')
+  @ApiOperation({ summary: 'Resumen de la sesión activa (ventas, efectivo esperado)' })
+  @ApiResponse({ status: 200, description: 'Resumen o null si no hay sesión' })
+  async getSummary(@Request() req: { user: User }) {
+    return this.cashSessionService.getSessionSummary(req.user.id);
+  }
+
   @Get(':id')
   @Roles(UserRole.PROPIETARIO, UserRole.ADMIN)
   @ApiOperation({ summary: 'Detalle de sesión de caja' })

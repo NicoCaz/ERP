@@ -1,7 +1,11 @@
 <script lang="ts">
 	import type { PageData } from './$types';
-	import type { PosProduct } from '$lib/services/pos.service';
-	import { posService } from '$lib/services/pos.service';
+	import {
+		posService,
+		type PosProduct,
+		type SaleResponse,
+		type SessionSummary
+	} from '$lib/services/pos.service';
 
 	let { data }: { data: PageData } = $props();
 
@@ -13,61 +17,147 @@
 	const token = data.token ?? undefined;
 	const opts = { token };
 
+	// --- Estado ---
 	let session = $state(data.session);
 	let openingCashInput = $state('');
-	let closingCashInput = $state('');
+	let openError = $state('');
 
 	let searchQuery = $state('');
 	let searchResults = $state<PosProduct[]>([]);
 	let cart = $state<CartItem[]>([]);
-	let showPayment = $state(false);
-	let paymentMethod = $state<'CASH' | 'CARD'>('CASH');
-	let cashGiven = $state('');
-	let saleSuccess = $state(false);
-	let saleError = $state('');
 	let isSearching = $state(false);
 	let searchTimeout: ReturnType<typeof setTimeout> | null = null;
+	let searchInputEl = $state<HTMLInputElement | null>(null);
 
+	// Cobrar modal
+	let showPayModal = $state(false);
+	let payMode = $state<'CASH' | 'CARD' | 'SPLIT'>('CASH');
+	let cashReceived = $state('');
+	let splitCash = $state('');
+	let splitCard = $state('');
+	let emitFactura = $state(false);
+	let saleError = $state('');
+	let isSaving = $state(false);
+
+	// Ticket post-venta
+	let lastSale = $state<SaleResponse | null>(null);
+	let showTicket = $state(false);
+
+	// Cerrar caja
+	let showCloseModal = $state(false);
+	let closeSummary = $state<SessionSummary | null>(null);
+	let closingCashInput = $state('');
+	let closeError = $state('');
+	let isLoadingSummary = $state(false);
+
+	// Shortcuts overlay
+	let showShortcuts = $state(false);
+
+	// Sale counter for header
+	let saleCount = $state(0);
+
+	// --- Derivados ---
 	const cartTotal = $derived(
 		cart.reduce((sum, item) => sum + Number(item.product.price ?? 0) * item.quantity, 0)
 	);
 
-	const changeAmount = $derived(
-		paymentMethod === 'CASH' && cashGiven ? Number(cashGiven) - cartTotal : 0
-	);
+	const cartItemCount = $derived(cart.reduce((sum, item) => sum + item.quantity, 0));
 
+	const cashChange = $derived(() => {
+		if (payMode === 'CASH') {
+			const received = parseFloat(cashReceived);
+			return isNaN(received) ? 0 : received - cartTotal;
+		}
+		return 0;
+	});
+
+	const splitRemaining = $derived(() => {
+		const c = parseFloat(splitCash) || 0;
+		const d = parseFloat(splitCard) || 0;
+		return cartTotal - c - d;
+	});
+
+	const canConfirmSale = $derived(() => {
+		if (cart.length === 0) return false;
+		if (payMode === 'CASH') {
+			const received = parseFloat(cashReceived);
+			return !isNaN(received) && received >= cartTotal;
+		}
+		if (payMode === 'CARD') return true;
+		if (payMode === 'SPLIT') {
+			const c = parseFloat(splitCash) || 0;
+			const d = parseFloat(splitCard) || 0;
+			return Math.abs(c + d - cartTotal) < 0.01 && c >= 0 && d >= 0;
+		}
+		return false;
+	});
+
+	// --- Sesión de caja ---
 	async function openSession() {
 		const amount = parseFloat(openingCashInput);
-		if (isNaN(amount) || amount < 0) return;
-
+		if (isNaN(amount) || amount < 0) {
+			openError = 'Ingresá un monto válido.';
+			return;
+		}
+		openError = '';
 		try {
-			session = await posService.openCashSession({ openingCash: amount, channel: 'LOCAL' }, opts);
+			session = await posService.openCashSession(
+				{ openingCash: amount, channel: 'LOCAL' },
+				opts
+			);
+			saleCount = 0;
 		} catch (err) {
-			console.error('Error al abrir sesión:', err);
+			openError = err instanceof Error ? err.message : 'Error al abrir la caja.';
+		}
+	}
+
+	async function openCloseModal() {
+		closeError = '';
+		closingCashInput = '';
+		isLoadingSummary = true;
+		showCloseModal = true;
+		try {
+			closeSummary = await posService.getSessionSummary(opts);
+		} catch {
+			closeSummary = null;
+		} finally {
+			isLoadingSummary = false;
 		}
 	}
 
 	async function closeSession() {
 		const amount = parseFloat(closingCashInput);
-		if (isNaN(amount) || amount < 0) return;
-
+		if (isNaN(amount) || amount < 0) {
+			closeError = 'Ingresá un monto válido.';
+			return;
+		}
+		closeError = '';
 		try {
 			await posService.closeCashSession({ closingCash: amount }, opts);
 			session = null;
-			closingCashInput = '';
+			showCloseModal = false;
+			saleCount = 0;
 		} catch (err) {
-			console.error('Error al cerrar sesión:', err);
+			closeError = err instanceof Error ? err.message : 'Error al cerrar la caja.';
 		}
 	}
 
+	// --- Búsqueda ---
 	async function doSearch(query: string) {
-		if (query.length < 2) {
+		if (query.length < 1) {
 			searchResults = [];
 			return;
 		}
 		isSearching = true;
 		try {
 			searchResults = await posService.searchProducts(query, opts);
+
+			// Auto-add si barcode exacto y 1 resultado
+			const isBarcode = /^\d{8,13}$/.test(query);
+			if (isBarcode && searchResults.length === 1) {
+				addToCart(searchResults[0]);
+				return;
+			}
 		} catch {
 			searchResults = [];
 		} finally {
@@ -77,7 +167,9 @@
 
 	function onSearchInput() {
 		if (searchTimeout) clearTimeout(searchTimeout);
-		searchTimeout = setTimeout(() => doSearch(searchQuery), 250);
+		const query = searchQuery.trim();
+		const isBarcode = /^\d{8,13}$/.test(query);
+		searchTimeout = setTimeout(() => doSearch(query), isBarcode ? 50 : 200);
 	}
 
 	function addToCart(product: PosProduct) {
@@ -90,6 +182,7 @@
 		}
 		searchQuery = '';
 		searchResults = [];
+		focusSearch();
 	}
 
 	function removeFromCart(index: number) {
@@ -105,306 +198,712 @@
 		cart = [...cart];
 	}
 
+	function clearCart() {
+		cart = [];
+		focusSearch();
+	}
+
+	function focusSearch() {
+		setTimeout(() => searchInputEl?.focus(), 50);
+	}
+
+	// --- Cobrar ---
 	function startPayment() {
 		if (cart.length === 0) return;
-		showPayment = true;
 		saleError = '';
-		cashGiven = String(cartTotal);
+		payMode = 'CASH';
+		cashReceived = String(cartTotal);
+		splitCash = '';
+		splitCard = '';
+		emitFactura = false;
+		showPayModal = true;
+		setTimeout(() => {
+			const el = document.getElementById('pay-cash-input');
+			if (el) {
+				(el as HTMLInputElement).select();
+				el.focus();
+			}
+		}, 100);
 	}
 
 	async function confirmSale() {
+		if (isSaving || !canConfirmSale()) return;
+		isSaving = true;
 		saleError = '';
+
 		const items = cart.map((item) => ({
 			productId: item.product.id,
 			quantity: item.quantity
 		}));
-		const payments = [{ method: paymentMethod, amount: cartTotal }];
+
+		type PayEntry = { method: 'CASH' | 'CARD'; amount: number };
+		const payments: PayEntry[] = [];
+		if (payMode === 'CASH') {
+			payments.push({ method: 'CASH', amount: cartTotal });
+		} else if (payMode === 'CARD') {
+			payments.push({ method: 'CARD', amount: cartTotal });
+		} else {
+			const c = parseFloat(splitCash) || 0;
+			const d = parseFloat(splitCard) || 0;
+			if (c > 0) payments.push({ method: 'CASH', amount: c });
+			if (d > 0) payments.push({ method: 'CARD', amount: d });
+		}
 
 		try {
-			await posService.createSale({ items, payments }, opts);
-			saleSuccess = true;
+			lastSale = await posService.createSale(
+				{ items, payments, emitInvoice: emitFactura },
+				opts
+			);
+			showPayModal = false;
+			showTicket = true;
 			cart = [];
-			showPayment = false;
-			setTimeout(() => {
-				saleSuccess = false;
-			}, 2000);
+			saleCount += 1;
 		} catch (err) {
-			saleError = err instanceof Error ? err.message : 'Error al registrar la venta';
+			saleError = err instanceof Error ? err.message : 'Error al registrar la venta.';
+		} finally {
+			isSaving = false;
+		}
+	}
+
+	function printTicket() {
+		window.print();
+	}
+
+	function closeTicketAndReset() {
+		showTicket = false;
+		lastSale = null;
+		focusSearch();
+	}
+
+	// --- Keyboard shortcuts ---
+	function handleGlobalKeydown(e: KeyboardEvent) {
+		// No capturar si hay dialog/modal que no sea el de pago
+		if (showCloseModal || showShortcuts) {
+			if (e.key === 'Escape') {
+				showCloseModal = false;
+				showShortcuts = false;
+			}
+			return;
+		}
+
+		if (showTicket) {
+			if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') {
+				e.preventDefault();
+				closeTicketAndReset();
+			}
+			return;
+		}
+
+		if (showPayModal) {
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				showPayModal = false;
+				focusSearch();
+			}
+			if (e.key === 'Enter') {
+				const target = e.target as HTMLElement;
+				if (target.tagName === 'INPUT') {
+					e.preventDefault();
+					confirmSale();
+				}
+			}
+			return;
+		}
+
+		if (e.key === 'F1') {
+			e.preventDefault();
+			showShortcuts = !showShortcuts;
+		}
+		if (e.key === 'F2') {
+			e.preventDefault();
+			startPayment();
+		}
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			if (searchQuery) {
+				searchQuery = '';
+				searchResults = [];
+			}
+		}
+		if (e.key === 'F8') {
+			e.preventDefault();
+			clearCart();
 		}
 	}
 
 	function handleSearchKeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter') {
 			e.preventDefault();
-			if (searchResults.length === 1) {
-				addToCart(searchResults[0]);
-			} else if (searchQuery === '' && cart.length > 0) {
+			if (searchQuery.trim() === '' && cart.length > 0) {
 				startPayment();
+			} else if (searchResults.length === 1) {
+				addToCart(searchResults[0]);
+			} else if (searchResults.length > 1) {
+				addToCart(searchResults[0]);
 			}
 		}
 	}
+
+	function formatMoney(value: string | number | null | undefined): string {
+		return Number(value ?? 0).toLocaleString('es-AR', {
+			minimumFractionDigits: 2,
+			maximumFractionDigits: 2
+		});
+	}
+
+	function formatTime(iso: string): string {
+		return new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+	}
 </script>
 
+<svelte:window onkeydown={handleGlobalKeydown} />
+
 {#if !session}
-	<!-- Apertura de caja -->
-	<div class="flex flex-1 items-center justify-center">
-		<div class="w-full max-w-sm space-y-4 rounded-xl border bg-white p-8 shadow-sm">
-			<h2 class="text-lg font-bold text-gray-900">Abrir Caja</h2>
-			<p class="text-sm text-gray-500">Ingresá el efectivo inicial para comenzar tu turno.</p>
+	<!-- ===================== APERTURA DE CAJA ===================== -->
+	<div class="flex flex-1 items-center justify-center bg-gray-50">
+		<div class="w-full max-w-md space-y-5 rounded-2xl border bg-white p-10 shadow-lg">
+			<div class="text-center">
+				<div class="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-blue-100">
+					<svg class="h-8 w-8 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+					</svg>
+				</div>
+				<h2 class="text-xl font-bold text-gray-900">Abrir Caja</h2>
+				<p class="mt-1 text-sm text-gray-500">Contá el efectivo inicial para comenzar tu turno.</p>
+			</div>
+
+			{#if openError}
+				<div class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{openError}</div>
+			{/if}
+
 			<div>
 				<label for="opening" class="mb-1 block text-sm font-medium text-gray-700">
-					Efectivo inicial ($)
+					Efectivo inicial
 				</label>
-				<input
-					id="opening"
-					type="number"
-					step="0.01"
-					min="0"
-					bind:value={openingCashInput}
-					class="w-full rounded-lg border px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-					onkeydown={(e) => e.key === 'Enter' && openSession()}
-				/>
+				<div class="relative">
+					<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+					<input
+						id="opening"
+						type="number"
+						step="0.01"
+						min="0"
+						bind:value={openingCashInput}
+						class="w-full rounded-lg border py-3 pl-8 pr-4 text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+						placeholder="0.00"
+						onkeydown={(e) => e.key === 'Enter' && openSession()}
+						autofocus
+					/>
+				</div>
 			</div>
 			<button
 				onclick={openSession}
-				class="w-full rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-800"
+				class="w-full rounded-lg bg-blue-700 py-3 text-base font-semibold text-white hover:bg-blue-800 active:bg-blue-900 transition-colors"
 			>
-				Abrir Sesión
+				Abrir Caja
 			</button>
 		</div>
 	</div>
+
+{:else if showTicket && lastSale}
+	<!-- ===================== TICKET POST-VENTA ===================== -->
+	<div class="flex flex-1 items-center justify-center bg-gray-100">
+		<div class="w-full max-w-sm">
+			<!-- Ticket imprimible -->
+			<div id="ticket-print" class="rounded-xl border bg-white p-6 shadow-lg print:shadow-none print:border-none print:p-2 print:rounded-none">
+				<div class="text-center mb-4">
+					<h3 class="text-lg font-bold">Sede de Bebidas</h3>
+					<p class="text-xs text-gray-500">Mar del Plata</p>
+					<p class="mt-1 text-xs text-gray-400">
+						{new Date(lastSale.createdAt).toLocaleDateString('es-AR')} {formatTime(lastSale.createdAt)}
+					</p>
+				</div>
+
+				<div class="border-t border-dashed pt-3">
+					<p class="mb-2 text-xs font-bold text-gray-600">Ticket #{lastSale.orderNumber}</p>
+					<table class="w-full text-xs">
+						<thead>
+							<tr class="border-b text-left text-gray-500">
+								<th class="pb-1 font-medium">Producto</th>
+								<th class="pb-1 text-center font-medium">Cant.</th>
+								<th class="pb-1 text-right font-medium">Precio</th>
+								<th class="pb-1 text-right font-medium">Subt.</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each lastSale.items as item (item.id)}
+								<tr class="border-b border-dotted">
+									<td class="py-1">{item.product.name}</td>
+									<td class="py-1 text-center">{item.quantity}</td>
+									<td class="py-1 text-right">${formatMoney(item.unitPrice)}</td>
+									<td class="py-1 text-right">${formatMoney(item.subtotal)}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+
+				<div class="mt-3 border-t border-dashed pt-3">
+					<div class="flex justify-between text-base font-bold">
+						<span>TOTAL</span>
+						<span>${formatMoney(lastSale.total)}</span>
+					</div>
+					{#each lastSale.payments as pay (pay.id)}
+						<div class="flex justify-between text-xs text-gray-600 mt-1">
+							<span>{pay.method === 'CASH' ? 'Efectivo' : 'Tarjeta'}</span>
+							<span>${formatMoney(pay.amount)}</span>
+						</div>
+					{/each}
+					{#if payMode === 'CASH' && cashChange() > 0}
+						<div class="flex justify-between text-xs font-bold text-green-700 mt-1">
+							<span>Vuelto</span>
+							<span>${formatMoney(cashChange())}</span>
+						</div>
+					{/if}
+				</div>
+
+				<p class="mt-4 text-center text-[10px] text-gray-400">
+					{emitFactura ? 'Factura C — Documento fiscal' : 'Documento no fiscal'}
+				</p>
+			</div>
+
+			<!-- Botones (no se imprimen) -->
+			<div class="mt-4 flex gap-2 print:hidden">
+				<button
+					onclick={printTicket}
+					class="flex-1 rounded-lg bg-gray-200 py-3 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors"
+				>
+					Imprimir
+				</button>
+				<button
+					onclick={closeTicketAndReset}
+					class="flex-1 rounded-lg bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 transition-colors"
+				>
+					Siguiente cliente (Enter)
+				</button>
+			</div>
+		</div>
+	</div>
+
 {:else}
-	<!-- POS principal -->
-	<div class="flex flex-1">
+	<!-- ===================== POS PRINCIPAL ===================== -->
+	<div class="flex flex-1 print:hidden">
 		<!-- Panel izquierdo: búsqueda y resultados -->
-		<div class="flex w-1/2 flex-col border-r">
-			<div class="border-b p-3">
-				<input
-					type="text"
-					placeholder="Escaneá código de barras o buscá por nombre..."
-					bind:value={searchQuery}
-					oninput={onSearchInput}
-					onkeydown={handleSearchKeydown}
-					class="w-full rounded-lg border px-3 py-2.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-					autofocus
-				/>
+		<div class="flex w-[55%] flex-col border-r bg-gray-50">
+			<div class="border-b bg-white p-3">
+				<div class="relative">
+					<svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+					</svg>
+					<input
+						bind:this={searchInputEl}
+						type="text"
+						placeholder="Escaneá código de barras o buscá por nombre..."
+						bind:value={searchQuery}
+						oninput={onSearchInput}
+						onkeydown={handleSearchKeydown}
+						class="w-full rounded-lg border bg-gray-50 py-3 pl-10 pr-4 text-sm focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-200 focus:outline-none"
+						autofocus
+					/>
+				</div>
+				<p class="mt-1.5 text-[11px] text-gray-400">
+					Enter = agregar · Enter vacío = cobrar · F2 = cobrar · F1 = atajos · F8 = limpiar
+				</p>
 			</div>
 
 			<div class="flex-1 overflow-y-auto p-3">
 				{#if isSearching}
-					<p class="text-center text-sm text-gray-400">Buscando...</p>
+					<p class="mt-8 text-center text-sm text-gray-400">Buscando...</p>
 				{:else if searchResults.length > 0}
 					<div class="space-y-1">
-						{#each searchResults as product (product.id)}
+						{#each searchResults as product, pi (product.id)}
 							<button
 								onclick={() => addToCart(product)}
-								class="flex w-full items-center justify-between rounded-lg p-3 text-left hover:bg-gray-50"
+								class="flex w-full items-center justify-between rounded-lg bg-white p-3 text-left shadow-sm hover:bg-blue-50 hover:shadow transition-all {pi === 0 ? 'ring-2 ring-blue-200' : ''}"
 							>
-								<div>
-									<p class="text-sm font-medium text-gray-900">{product.name}</p>
+								<div class="min-w-0 flex-1">
+									<p class="truncate text-sm font-medium text-gray-900">{product.name}</p>
 									<p class="text-xs text-gray-500">
 										{product.sku}
-										{#if product.barcode}· {product.barcode}{/if}
-										· Stock: {product.stock}
+										{#if product.barcode}<span class="text-gray-400"> · {product.barcode}</span>{/if}
 									</p>
 								</div>
-								<span class="text-sm font-bold text-gray-900">
-									${Number(product.price ?? 0).toFixed(2)}
-								</span>
+								<div class="ml-3 text-right">
+									<p class="text-sm font-bold text-gray-900">${formatMoney(product.price)}</p>
+									<p class="text-[11px] {product.stock > 0 ? 'text-green-600' : 'text-red-500'}">
+										{product.stock > 0 ? `${product.stock} en stock` : 'Sin stock'}
+									</p>
+								</div>
 							</button>
 						{/each}
 					</div>
 				{:else if searchQuery.length >= 2}
-					<p class="text-center text-sm text-gray-400">Sin resultados</p>
+					<p class="mt-8 text-center text-sm text-gray-400">No se encontraron productos</p>
 				{:else}
-					<div class="flex h-full items-center justify-center">
-						<p class="text-sm text-gray-400">
-							Escaneá un producto o escribí para buscar
-						</p>
+					<div class="flex h-full flex-col items-center justify-center text-gray-300">
+						<svg class="mb-3 h-16 w-16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+						</svg>
+						<p class="text-sm">Escaneá un producto o escribí para buscar</p>
 					</div>
 				{/if}
 			</div>
 		</div>
 
 		<!-- Panel derecho: carrito -->
-		<div class="flex w-1/2 flex-col">
-			<div class="border-b p-3">
-				<h3 class="text-sm font-bold text-gray-900">Ticket</h3>
+		<div class="flex w-[45%] flex-col bg-white">
+			<div class="flex items-center justify-between border-b px-4 py-3">
+				<h3 class="text-sm font-bold text-gray-900">
+					Ticket
+					{#if cart.length > 0}
+						<span class="ml-1 text-xs font-normal text-gray-400">({cartItemCount} items)</span>
+					{/if}
+				</h3>
+				{#if cart.length > 0}
+					<button
+						onclick={clearCart}
+						class="text-xs text-red-500 hover:text-red-700"
+					>
+						Limpiar (F8)
+					</button>
+				{/if}
 			</div>
 
-			<div class="flex-1 overflow-y-auto p-3">
+			<div class="flex-1 overflow-y-auto">
 				{#if cart.length === 0}
-					<p class="mt-8 text-center text-sm text-gray-400">
-						Agregá productos al ticket
-					</p>
+					<div class="flex h-full items-center justify-center">
+						<p class="text-sm text-gray-300">Agregá productos al ticket</p>
+					</div>
 				{:else}
-					<div class="space-y-2">
+					<div class="divide-y">
 						{#each cart as item, i (item.product.id)}
-							<div class="flex items-center justify-between rounded-lg bg-gray-50 p-3">
-								<div class="flex-1">
-									<p class="text-sm font-medium">{item.product.name}</p>
-									<p class="text-xs text-gray-500">
-										${Number(item.product.price ?? 0).toFixed(2)} × {item.quantity}
-									</p>
+							<div class="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50">
+								<div class="min-w-0 flex-1">
+									<p class="truncate text-sm font-medium text-gray-900">{item.product.name}</p>
+									<p class="text-xs text-gray-400">${formatMoney(item.product.price)} c/u</p>
 								</div>
-								<div class="flex items-center gap-2">
+								<div class="flex items-center gap-1.5">
 									<button
 										onclick={() => updateQuantity(i, item.quantity - 1)}
-										class="flex h-7 w-7 items-center justify-center rounded bg-gray-200 text-sm font-bold hover:bg-gray-300"
-									>
-										−
-									</button>
-									<span class="w-6 text-center text-sm font-medium">{item.quantity}</span>
+										class="flex h-7 w-7 items-center justify-center rounded-md border text-sm font-bold text-gray-600 hover:bg-gray-100 active:bg-gray-200"
+									>−</button>
+									<input
+										type="number"
+										value={item.quantity}
+										min="1"
+										class="w-10 rounded border py-1 text-center text-sm focus:border-blue-400 focus:outline-none"
+										onchange={(e) => {
+											const v = parseInt((e.target as HTMLInputElement).value, 10);
+											if (!isNaN(v)) updateQuantity(i, v);
+										}}
+									/>
 									<button
 										onclick={() => updateQuantity(i, item.quantity + 1)}
-										class="flex h-7 w-7 items-center justify-center rounded bg-gray-200 text-sm font-bold hover:bg-gray-300"
-									>
-										+
-									</button>
-									<span class="ml-2 w-20 text-right text-sm font-bold">
-										${(Number(item.product.price ?? 0) * item.quantity).toFixed(2)}
-									</span>
+										class="flex h-7 w-7 items-center justify-center rounded-md border text-sm font-bold text-gray-600 hover:bg-gray-100 active:bg-gray-200"
+									>+</button>
 								</div>
+								<span class="w-20 text-right text-sm font-bold text-gray-900">
+									${formatMoney(Number(item.product.price ?? 0) * item.quantity)}
+								</span>
+								<button
+									onclick={() => removeFromCart(i)}
+									class="ml-1 flex h-6 w-6 items-center justify-center rounded text-gray-300 hover:bg-red-50 hover:text-red-500"
+									title="Quitar"
+								>
+									<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+									</svg>
+								</button>
 							</div>
 						{/each}
 					</div>
 				{/if}
 			</div>
 
-			{#if saleSuccess}
-				<div class="border-t bg-green-50 p-4 text-center">
-					<p class="text-lg font-bold text-green-700">Venta registrada</p>
-				</div>
-			{/if}
-
-			<div class="border-t bg-white p-4">
-				<div class="mb-3 flex items-center justify-between">
+			<!-- Totales y botones de acción -->
+			<div class="border-t">
+				<div class="flex items-center justify-between bg-gray-900 px-5 py-4 text-white">
 					<span class="text-lg font-bold">TOTAL</span>
-					<span class="text-2xl font-bold">${cartTotal.toFixed(2)}</span>
+					<span class="text-3xl font-black tabular-nums">${formatMoney(cartTotal)}</span>
 				</div>
 
-				{#if showPayment}
-					<div class="space-y-3">
-						<div class="flex gap-2">
-							<button
-								onclick={() => (paymentMethod = 'CASH')}
-								class="flex-1 rounded-lg px-3 py-2 text-sm font-medium {paymentMethod === 'CASH'
-									? 'bg-blue-700 text-white'
-									: 'bg-gray-100 text-gray-700'}"
-							>
-								Efectivo
-							</button>
-							<button
-								onclick={() => (paymentMethod = 'CARD')}
-								class="flex-1 rounded-lg px-3 py-2 text-sm font-medium {paymentMethod === 'CARD'
-									? 'bg-blue-700 text-white'
-									: 'bg-gray-100 text-gray-700'}"
-							>
-								Tarjeta
-							</button>
-						</div>
-
-						{#if paymentMethod === 'CASH'}
-							<div>
-								<label for="cash" class="mb-1 block text-xs text-gray-500">
-									Efectivo recibido
-								</label>
-								<input
-									id="cash"
-									type="number"
-									step="0.01"
-									bind:value={cashGiven}
-									class="w-full rounded-lg border px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-									onkeydown={(e) => e.key === 'Enter' && confirmSale()}
-								/>
-								{#if changeAmount > 0}
-									<p class="mt-1 text-sm font-bold text-green-700">
-										Vuelto: ${changeAmount.toFixed(2)}
-									</p>
-								{/if}
-							</div>
-						{/if}
-
-						{#if saleError}
-							<p class="text-sm text-red-600">{saleError}</p>
-						{/if}
-
-						<div class="flex gap-2">
-							<button
-								onclick={() => (showPayment = false)}
-								class="flex-1 rounded-lg bg-gray-100 px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-200"
-							>
-								Cancelar
-							</button>
-							<button
-								onclick={confirmSale}
-								class="flex-1 rounded-lg bg-green-600 px-3 py-2.5 text-sm font-medium text-white hover:bg-green-700"
-							>
-								Confirmar Venta
-							</button>
-						</div>
-					</div>
-				{:else}
-					<div class="flex gap-2">
-						<button
-							onclick={startPayment}
-							disabled={cart.length === 0}
-							class="flex-1 rounded-lg bg-green-600 px-4 py-3 text-sm font-bold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
-						>
-							Cobrar
-						</button>
-						<button
-							onclick={() => {
-								closingCashInput = '';
-								const dialog = document.getElementById('close-dialog');
-								if (dialog instanceof HTMLDialogElement) dialog.showModal();
-							}}
-							class="rounded-lg bg-gray-100 px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-200"
-						>
-							Cerrar Caja
-						</button>
-					</div>
-				{/if}
+				<div class="flex gap-2 p-3">
+					<button
+						onclick={startPayment}
+						disabled={cart.length === 0}
+						class="flex-1 rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 active:bg-green-800 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
+					>
+						Cobrar (F2)
+					</button>
+					<button
+						onclick={openCloseModal}
+						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50 active:bg-gray-100 transition-colors"
+						title="Cerrar caja"
+						aria-label="Cerrar caja"
+					>
+						<svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+						</svg>
+					</button>
+				</div>
 			</div>
 		</div>
 	</div>
 
-	<!-- Dialog para cerrar caja -->
-	<dialog id="close-dialog" class="rounded-xl p-0 shadow-xl backdrop:bg-black/50">
-		<div class="w-80 p-6">
-			<h3 class="mb-4 text-lg font-bold">Cerrar Caja</h3>
-			<label for="closing" class="mb-1 block text-sm text-gray-600">
-				Efectivo contado ($)
-			</label>
-			<input
-				id="closing"
-				type="number"
-				step="0.01"
-				min="0"
-				bind:value={closingCashInput}
-				class="mb-4 w-full rounded-lg border px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-			/>
-			<div class="flex gap-2">
+	<!-- ===================== MODAL COBRAR ===================== -->
+	{#if showPayModal}
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" onclick={(e) => { if (e.target === e.currentTarget) showPayModal = false; }} onkeydown={(e) => { if (e.key === 'Escape') showPayModal = false; }}>
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" onclick={(e) => e.stopPropagation()}>
+				<div class="mb-4 flex items-center justify-between">
+					<h3 class="text-lg font-bold">Cobrar</h3>
+					<button onclick={() => { showPayModal = false; focusSearch(); }} class="text-gray-400 hover:text-gray-600">
+						<svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+					</button>
+				</div>
+
+				<div class="mb-4 rounded-lg bg-gray-900 px-4 py-3 text-center">
+					<p class="text-xs text-gray-400">Total a cobrar</p>
+					<p class="text-3xl font-black text-white tabular-nums">${formatMoney(cartTotal)}</p>
+				</div>
+
+				<!-- Método de pago -->
+				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
+					<button
+						onclick={() => { payMode = 'CASH'; cashReceived = String(cartTotal); }}
+						class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}"
+					>Efectivo</button>
+					<button
+						onclick={() => { payMode = 'CARD'; }}
+						class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}"
+					>Tarjeta</button>
+					<button
+						onclick={() => { payMode = 'SPLIT'; splitCash = ''; splitCard = ''; }}
+						class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}"
+					>Mixto</button>
+				</div>
+
+				{#if payMode === 'CASH'}
+					<div class="space-y-3">
+						<div>
+							<label for="pay-cash-input" class="mb-1 block text-xs font-medium text-gray-500">Efectivo recibido</label>
+							<div class="relative">
+								<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+								<input
+									id="pay-cash-input"
+									type="number"
+									step="0.01"
+									bind:value={cashReceived}
+									class="w-full rounded-lg border py-3 pl-8 pr-4 text-lg font-bold focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+									onkeydown={(e) => e.key === 'Enter' && confirmSale()}
+								/>
+							</div>
+						</div>
+						{#if cashChange() > 0}
+							<div class="rounded-lg bg-green-50 p-3 text-center">
+								<p class="text-xs text-green-600">Vuelto</p>
+								<p class="text-2xl font-black text-green-700">${formatMoney(cashChange())}</p>
+							</div>
+						{:else if cashChange() < 0}
+							<p class="text-center text-sm text-red-600">Falta ${formatMoney(Math.abs(cashChange()))}</p>
+						{/if}
+					</div>
+				{:else if payMode === 'CARD'}
+					<div class="rounded-lg bg-blue-50 p-4 text-center">
+						<p class="text-sm text-blue-700">Se cobrará <span class="font-bold">${formatMoney(cartTotal)}</span> con tarjeta.</p>
+					</div>
+				{:else}
+					<div class="space-y-3">
+						<div>
+							<label for="split-cash" class="mb-1 block text-xs font-medium text-gray-500">Efectivo</label>
+							<div class="relative">
+								<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+								<input
+									id="split-cash"
+									type="number"
+									step="0.01"
+									bind:value={splitCash}
+									placeholder="0.00"
+									class="w-full rounded-lg border py-2.5 pl-8 pr-4 text-sm focus:border-blue-500 focus:outline-none"
+									oninput={() => { splitCard = String(Math.max(0, cartTotal - (parseFloat(splitCash) || 0))); }}
+								/>
+							</div>
+						</div>
+						<div>
+							<label for="split-card" class="mb-1 block text-xs font-medium text-gray-500">Tarjeta</label>
+							<div class="relative">
+								<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+								<input
+									id="split-card"
+									type="number"
+									step="0.01"
+									bind:value={splitCard}
+									placeholder="0.00"
+									class="w-full rounded-lg border py-2.5 pl-8 pr-4 text-sm focus:border-blue-500 focus:outline-none"
+									oninput={() => { splitCash = String(Math.max(0, cartTotal - (parseFloat(splitCard) || 0))); }}
+								/>
+							</div>
+						</div>
+						{#if Math.abs(splitRemaining()) > 0.01}
+							<p class="text-center text-xs text-red-500">
+								{splitRemaining() > 0 ? `Faltan $${formatMoney(splitRemaining())}` : `Sobran $${formatMoney(Math.abs(splitRemaining()))}`}
+							</p>
+						{/if}
+					</div>
+				{/if}
+
+				<!-- Factura C toggle -->
+				<label class="mt-4 flex cursor-pointer items-center gap-2 rounded-lg border p-3 hover:bg-gray-50">
+					<input type="checkbox" bind:checked={emitFactura} class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+					<span class="text-sm text-gray-700">Emitir Factura C</span>
+					<span class="ml-auto text-[10px] text-gray-400">Opcional</span>
+				</label>
+
+				{#if saleError}
+					<div class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{saleError}</div>
+				{/if}
+
 				<button
-					onclick={() => {
-						const dialog = document.getElementById('close-dialog');
-						if (dialog instanceof HTMLDialogElement) dialog.close();
-					}}
-					class="flex-1 rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium text-gray-700"
+					onclick={confirmSale}
+					disabled={!canConfirmSale() || isSaving}
+					class="mt-4 w-full rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 active:bg-green-800 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
 				>
-					Cancelar
-				</button>
-				<button
-					onclick={() => {
-						closeSession();
-						const dialog = document.getElementById('close-dialog');
-						if (dialog instanceof HTMLDialogElement) dialog.close();
-					}}
-					class="flex-1 rounded-lg bg-red-600 px-3 py-2 text-sm font-medium text-white"
-				>
-					Cerrar
+					{isSaving ? 'Registrando...' : 'Confirmar Venta (Enter)'}
 				</button>
 			</div>
 		</div>
-	</dialog>
+	{/if}
+
+	<!-- ===================== MODAL CERRAR CAJA ===================== -->
+	{#if showCloseModal}
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" onclick={(e) => { if (e.target === e.currentTarget) showCloseModal = false; }} onkeydown={(e) => { if (e.key === 'Escape') showCloseModal = false; }}>
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" onclick={(e) => e.stopPropagation()}>
+				<div class="mb-4 flex items-center justify-between">
+					<h3 class="text-lg font-bold">Cerrar Caja</h3>
+					<button onclick={() => { showCloseModal = false; }} class="text-gray-400 hover:text-gray-600">
+						<svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+					</button>
+				</div>
+
+				{#if isLoadingSummary}
+					<p class="py-4 text-center text-sm text-gray-400">Cargando resumen...</p>
+				{:else if closeSummary}
+					<div class="mb-4 space-y-2 rounded-lg bg-gray-50 p-4 text-sm">
+						<div class="flex justify-between">
+							<span class="text-gray-500">Apertura</span>
+							<span>{formatTime(closeSummary.openedAt)}</span>
+						</div>
+						<div class="flex justify-between">
+							<span class="text-gray-500">Ventas realizadas</span>
+							<span class="font-medium">{closeSummary.salesCount}</span>
+						</div>
+						<div class="flex justify-between">
+							<span class="text-gray-500">Total vendido</span>
+							<span class="font-medium">${formatMoney(closeSummary.salesTotal)}</span>
+						</div>
+						<div class="border-t pt-2"></div>
+						<div class="flex justify-between">
+							<span class="text-gray-500">Efectivo inicial</span>
+							<span>${formatMoney(closeSummary.openingCash)}</span>
+						</div>
+						<div class="flex justify-between">
+							<span class="text-gray-500">Cobros en efectivo</span>
+							<span>${formatMoney(closeSummary.totalCash)}</span>
+						</div>
+						<div class="flex justify-between">
+							<span class="text-gray-500">Cobros con tarjeta</span>
+							<span>${formatMoney(closeSummary.totalCard)}</span>
+						</div>
+						<div class="border-t pt-2"></div>
+						<div class="flex justify-between text-base font-bold">
+							<span>Efectivo esperado</span>
+							<span>${formatMoney(closeSummary.expectedCash)}</span>
+						</div>
+					</div>
+				{/if}
+
+				<div>
+					<label for="close-cash" class="mb-1 block text-xs font-medium text-gray-500">Efectivo contado</label>
+					<div class="relative">
+						<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+						<input
+							id="close-cash"
+							type="number"
+							step="0.01"
+							min="0"
+							bind:value={closingCashInput}
+							class="w-full rounded-lg border py-3 pl-8 pr-4 text-lg font-bold focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+							placeholder="0.00"
+							onkeydown={(e) => e.key === 'Enter' && closeSession()}
+						/>
+					</div>
+					{#if closeSummary && closingCashInput}
+						{@const diff = parseFloat(closingCashInput) - closeSummary.expectedCash}
+						{#if Math.abs(diff) > 0.01}
+							<p class="mt-2 text-sm font-medium {diff > 0 ? 'text-blue-600' : 'text-red-600'}">
+								{diff > 0 ? `Sobrante: $${formatMoney(diff)}` : `Faltante: $${formatMoney(Math.abs(diff))}`}
+							</p>
+						{:else}
+							<p class="mt-2 text-sm font-medium text-green-600">Cuadra perfecto</p>
+						{/if}
+					{/if}
+				</div>
+
+				{#if closeError}
+					<div class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{closeError}</div>
+				{/if}
+
+				<div class="mt-4 flex gap-2">
+					<button
+						onclick={() => { showCloseModal = false; }}
+						class="flex-1 rounded-lg bg-gray-100 py-3 text-sm font-medium text-gray-700 hover:bg-gray-200 transition-colors"
+					>
+						Cancelar
+					</button>
+					<button
+						onclick={closeSession}
+						class="flex-1 rounded-lg bg-red-600 py-3 text-sm font-semibold text-white hover:bg-red-700 transition-colors"
+					>
+						Cerrar Caja
+					</button>
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	<!-- ===================== SHORTCUTS OVERLAY ===================== -->
+	{#if showShortcuts}
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" onclick={() => { showShortcuts = false; }} onkeydown={(e) => { if (e.key === 'Escape') showShortcuts = false; }}>
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl" onclick={(e) => e.stopPropagation()}>
+				<h3 class="mb-4 text-lg font-bold">Atajos de teclado</h3>
+				<div class="space-y-2 text-sm">
+					<div class="flex justify-between"><span class="text-gray-600">Agregar producto</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">Enter</kbd></div>
+					<div class="flex justify-between"><span class="text-gray-600">Cobrar</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">F2</kbd> <span class="text-gray-400 text-xs">o Enter vacío</span></div>
+					<div class="flex justify-between"><span class="text-gray-600">Confirmar venta</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">Enter</kbd> <span class="text-gray-400 text-xs">(en modal)</span></div>
+					<div class="flex justify-between"><span class="text-gray-600">Cancelar / cerrar modal</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">Esc</kbd></div>
+					<div class="flex justify-between"><span class="text-gray-600">Limpiar carrito</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">F8</kbd></div>
+					<div class="flex justify-between"><span class="text-gray-600">Siguiente cliente</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">Enter</kbd> <span class="text-gray-400 text-xs">(en ticket)</span></div>
+					<div class="flex justify-between"><span class="text-gray-600">Atajos</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">F1</kbd></div>
+				</div>
+				<button onclick={() => { showShortcuts = false; }} class="mt-4 w-full rounded-lg bg-gray-100 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-200 transition-colors">
+					Cerrar (Esc)
+				</button>
+			</div>
+		</div>
+	{/if}
 {/if}
+
+<style>
+	@media print {
+		:global(body) {
+			background: white !important;
+		}
+		:global(header), .print\:hidden {
+			display: none !important;
+		}
+	}
+</style>

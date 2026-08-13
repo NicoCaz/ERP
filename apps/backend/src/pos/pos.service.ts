@@ -129,7 +129,10 @@ export class PosService {
 
       return tx.order.findUnique({
         where: { id: order.id },
-        include: { items: true, payments: true },
+        include: {
+          items: { include: { product: { select: { name: true, sku: true, barcode: true } } } },
+          payments: true,
+        },
       });
     });
   }
