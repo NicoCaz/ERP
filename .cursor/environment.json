@@ -1,0 +1,16 @@
+{
+  "name": "Sede de Bebidas OS",
+  "user": "ubuntu",
+  "install": "bash .cursor/install.sh",
+  "start": "bash .cursor/start.sh",
+  "terminals": [
+    {
+      "name": "backend",
+      "command": "DATABASE_URL=\"postgresql://postgres:password@localhost:5432/erp?schema=public\" JWT_SECRET=\"dev-secret-key\" pnpm --filter backend run start:dev"
+    },
+    {
+      "name": "frontend",
+      "command": "PUBLIC_API_URL=\"http://127.0.0.1:3000/api\" pnpm --filter erp-frontend dev --host"
+    }
+  ]
+}
