@@ -38,8 +38,8 @@ export const actions: Actions = {
 		console.log("Create product form data received:", form.data);
 
 		try {
-			const { price, ...productData } = form.data;
-			const product = await catalogService.createProduct(productData, options);
+			const { price, imageUrl, minStock, ...productData } = form.data;
+			const product = await catalogService.createProduct({ ...productData, imageUrl: imageUrl || undefined, minStock }, options);
 
 			if (price !== undefined && price >= 0) {
 				let priceTiers = await catalogService.getPriceTiers(options).catch(() => []);

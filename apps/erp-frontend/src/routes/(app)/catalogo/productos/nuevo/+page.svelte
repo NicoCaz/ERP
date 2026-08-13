@@ -102,7 +102,27 @@
 					</Form.Control>
 					<Form.FieldErrors />
 				</Form.Field>
+
+				<Form.Field {form} name="minStock">
+					<Form.Control>
+						{#snippet children({ props })}
+							<Form.Label>Stock Mínimo</Form.Label>
+							<Input type="number" step="1" {...props} bind:value={$formData.minStock} placeholder="0" />
+						{/snippet}
+					</Form.Control>
+					<Form.FieldErrors />
+				</Form.Field>
 			</div>
+
+			<Form.Field {form} name="imageUrl">
+				<Form.Control>
+					{#snippet children({ props })}
+						<Form.Label>URL de Imagen</Form.Label>
+						<Input {...props} bind:value={$formData.imageUrl} placeholder="https://ejemplo.com/imagen.jpg" />
+					{/snippet}
+				</Form.Control>
+				<Form.FieldErrors />
+			</Form.Field>
 		</div>
 
 		<div class="flex justify-end gap-4">

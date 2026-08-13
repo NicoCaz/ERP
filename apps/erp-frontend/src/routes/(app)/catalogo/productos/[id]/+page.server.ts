@@ -32,7 +32,9 @@ export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
 			name: product.name,
 			categoryId: product.categoryId,
 			unitLabel: product.unitLabel,
-			price
+			price,
+			imageUrl: product.imageUrl ?? '',
+			minStock: product.minStock ?? 0,
 		};
 
 		// @ts-expect-error Zod version mismatch
@@ -66,8 +68,8 @@ export const actions: Actions = {
 
 		try {
 			const data = form.data as any;
-			const { price, ...productData } = data;
-			await catalogService.updateProduct(id, productData, options);
+			const { price, imageUrl, minStock, ...productData } = data;
+			await catalogService.updateProduct(id, { ...productData, imageUrl: imageUrl || undefined, minStock }, options);
 
 			if (price !== undefined && price !== null && price >= 0) {
 				let priceTiers = await catalogService.getPriceTiers(options).catch(() => []);
