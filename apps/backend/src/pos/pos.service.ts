@@ -41,31 +41,68 @@ export class PosService {
         unitPrice: Prisma.Decimal;
         unitCost: Prisma.Decimal;
         subtotal: Prisma.Decimal;
+        description?: string;
+        isStockManaged: boolean;
       }> = [];
 
       for (const item of dto.items) {
+        let resolvedProductId = item.productId;
+
+        // Monto suelto: buscar producto "Monto Ajuste"
+        if (!resolvedProductId) {
+          const montoAjuste = await tx.product.findUnique({ where: { sku: 'MONTO-AJUSTE' } });
+          if (!montoAjuste) {
+            throw new PriceNotFoundException('MONTO-AJUSTE', defaultTier.id);
+          }
+          resolvedProductId = montoAjuste.id;
+
+          const price = new Prisma.Decimal(item.unitPrice ?? 0);
+          resolvedItems.push({
+            productId: resolvedProductId,
+            quantity: item.quantity,
+            listPrice: price,
+            unitPrice: price,
+            unitCost: new Prisma.Decimal(0),
+            subtotal: price.mul(item.quantity),
+            description: item.description,
+            isStockManaged: false,
+          });
+          continue;
+        }
+
+        const product = await tx.product.findUnique({
+          where: { id: resolvedProductId },
+          select: { isStockManaged: true },
+        });
+
         const tierPrice = await tx.productPrice.findUnique({
           where: {
             productId_priceTierId: {
-              productId: item.productId,
+              productId: resolvedProductId,
               priceTierId: defaultTier.id,
             },
           },
         });
 
         if (!tierPrice) {
-          throw new PriceNotFoundException(item.productId, defaultTier.id);
+          throw new PriceNotFoundException(resolvedProductId, defaultTier.id);
         }
 
-        const unitCost = await this.inventoryService.getAvgCost(tx, item.productId);
+        const finalPrice = item.unitPrice !== undefined
+          ? new Prisma.Decimal(item.unitPrice)
+          : tierPrice.price;
+
+        const unitCost = await this.inventoryService.getAvgCost(tx, resolvedProductId);
 
         resolvedItems.push({
-          productId: item.productId,
+          productId: resolvedProductId,
           quantity: item.quantity,
           listPrice: tierPrice.price,
-          unitPrice: tierPrice.price,
+          unitPrice: finalPrice,
           unitCost,
-          subtotal: tierPrice.price.mul(item.quantity),
+          subtotal: finalPrice.mul(item.quantity),
+          description: item.description,
+          isStockManaged: product?.isStockManaged ?? true,
         });
       }
 
@@ -93,6 +130,7 @@ export class PosService {
                 unitPrice: item.unitPrice,
                 unitCost: item.unitCost,
                 subtotal: item.subtotal,
+                description: item.description,
               })),
             },
           },
@@ -100,12 +138,14 @@ export class PosService {
         include: { items: true },
       });
 
-      // 6. Descontar stock
-      await this.inventoryService.decrementStock(
-        tx,
-        order.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-        `pos-sale:${order.id}`,
-      );
+      // 6. Descontar stock (solo productos con gestión de stock)
+      const stockItems = resolvedItems
+        .filter((i) => i.isStockManaged)
+        .map((i) => ({ productId: i.productId, quantity: i.quantity }));
+
+      if (stockItems.length > 0) {
+        await this.inventoryService.decrementStock(tx, stockItems, `pos-sale:${order.id}`);
+      }
 
       // 7. Procesar pagos
       const paymentTotal = dto.payments.reduce(
@@ -165,15 +205,21 @@ export class PosService {
       },
     });
 
-    return products.map((p) => ({
-      id: p.id,
-      name: p.name,
-      sku: p.sku,
-      barcode: p.barcode,
-      unitLabel: p.unitLabel,
-      stock: p.inventory?.quantity ?? 0,
-      price: p.prices[0]?.price ?? null,
-    }));
+    return products.map((p) => {
+      const stock = p.inventory?.quantity ?? 0;
+      return {
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        barcode: p.barcode,
+        unitLabel: p.unitLabel,
+        imageUrl: p.imageUrl,
+        stock,
+        minStock: p.minStock,
+        isLowStock: p.minStock > 0 && stock < p.minStock,
+        price: p.prices[0]?.price ?? null,
+      };
+    });
   }
 
   async findSalesBySession(sessionId: string, filters: { page?: number; limit?: number }) {

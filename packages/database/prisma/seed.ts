@@ -45,33 +45,105 @@ async function main() {
   });
   console.log(`Cajero seeded: ${cajero.username} (role: ${cajero.role})`);
 
-  // --- PriceTier default (Mostrador) ---
-  const defaultTier = await prisma.priceTier.upsert({
-    where: { name: 'Mostrador' },
+  // --- Listas de precios: solo Local (default/POS) y Mayorista (B2B) ---
+  const localTier = await prisma.priceTier.upsert({
+    where: { name: 'Local' },
+    update: { isDefault: true },
+    create: { name: 'Local', isDefault: true, isActive: true },
+  });
+
+  // Migrar "Mostrador" viejo a "Local" si existe
+  const mostradorTier = await prisma.priceTier.findUnique({ where: { name: 'Mostrador' } });
+  if (mostradorTier && mostradorTier.id !== localTier.id) {
+    await prisma.productPrice.updateMany({
+      where: { priceTierId: mostradorTier.id },
+      data: { priceTierId: localTier.id },
+    });
+    await prisma.client.updateMany({
+      where: { priceTierId: mostradorTier.id },
+      data: { priceTierId: localTier.id },
+    });
+    await prisma.order.updateMany({
+      where: { priceTierId: mostradorTier.id },
+      data: { priceTierId: localTier.id },
+    });
+    await prisma.priceTier.update({
+      where: { id: mostradorTier.id },
+      data: { isActive: false, isDefault: false },
+    });
+    console.log('PriceTier "Mostrador" migrado a "Local"');
+  }
+
+  const mayoristaTier = await prisma.priceTier.upsert({
+    where: { name: 'Mayorista' },
     update: {},
-    create: {
-      name: 'Mostrador',
-      isDefault: true,
+    create: { name: 'Mayorista', isDefault: false, isActive: true },
+  });
+
+  // Desactivar tiers extra (Kiosco, Balneario, etc.)
+  await prisma.priceTier.updateMany({
+    where: {
+      name: { notIn: ['Local', 'Mayorista'] },
       isActive: true,
     },
+    data: { isActive: false },
   });
-  console.log(`PriceTier default seeded: ${defaultTier.name}`);
+
+  console.log(`PriceTiers seeded: Local (default POS), Mayorista (B2B)`);
 
   // --- Cliente Consumidor Final (para POS) ---
   const consumidorFinal = await prisma.client.upsert({
     where: { cuit: '00000000000' },
-    update: { ivaCondition: 'CONSUMIDOR_FINAL' },
+    update: { ivaCondition: 'CONSUMIDOR_FINAL', priceTierId: localTier.id },
     create: {
       name: 'Consumidor Final',
       cuit: '00000000000',
       ivaCondition: 'CONSUMIDOR_FINAL',
-      priceTierId: defaultTier.id,
+      priceTierId: localTier.id,
       creditLimit: 0,
       unlimitedCredit: false,
       isActive: true,
     },
   });
   console.log(`Cliente Consumidor Final seeded: ${consumidorFinal.name}`);
+
+  // --- Categoría "Sistema" y producto genérico "Monto Ajuste" (para cobrar montos sueltos en POS) ---
+  const sysCat = await prisma.category.upsert({
+    where: { id: '00000000-0000-0000-0000-000000000001' },
+    update: {},
+    create: {
+      id: '00000000-0000-0000-0000-000000000001',
+      name: 'Sistema',
+      isActive: false,
+    },
+  });
+
+  await prisma.product.upsert({
+    where: { sku: 'MONTO-AJUSTE' },
+    update: { isStockManaged: false },
+    create: {
+      sku: 'MONTO-AJUSTE',
+      name: 'Monto Ajuste',
+      categoryId: sysCat.id,
+      unitLabel: '$',
+      isStockManaged: false,
+      isActive: true,
+    },
+  });
+  console.log('Producto genérico "Monto Ajuste" seeded (isStockManaged=false)');
+
+  // --- Settings por defecto ---
+  const existingSettings = await prisma.settings.findFirst();
+  if (!existingSettings) {
+    await prisma.settings.create({
+      data: {
+        businessName: 'Sede de Bebidas',
+        address: 'Mar del Plata',
+        ticketFooter: 'Gracias por su compra',
+      },
+    });
+    console.log('Settings por defecto seeded');
+  }
 }
 
 main()

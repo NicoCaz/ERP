@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsOptional,
   IsPositive,
+  IsString,
   IsUUID,
   Min,
   ValidateNested,
@@ -15,14 +16,26 @@ import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class PosSaleItemDto {
-  @ApiProperty({ description: 'ID del producto' })
+  @ApiPropertyOptional({ description: 'ID del producto (opcional para monto suelto)' })
+  @IsOptional()
   @IsUUID()
-  productId!: string;
+  productId?: string;
 
   @ApiProperty({ example: 1, description: 'Cantidad' })
   @IsInt()
   @Min(1)
   quantity!: number;
+
+  @ApiPropertyOptional({ description: 'Descripción para monto suelto' })
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional({ example: 100.00, description: 'Precio unitario (requerido para monto suelto)' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  unitPrice?: number;
 }
 
 export class PosPaymentDto {
