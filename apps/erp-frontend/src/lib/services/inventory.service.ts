@@ -11,6 +11,8 @@ export interface InventoryItem {
 		name: string;
 		sku: string;
 		unitLabel: string;
+		minStock?: number;
+		imageUrl?: string;
 	};
 }
 
