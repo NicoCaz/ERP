@@ -3,6 +3,7 @@
   "user": "ubuntu",
   "install": "bash .cursor/install.sh",
   "start": "bash .cursor/start.sh",
+  "ports": [3000, 5173],
   "terminals": [
     {
       "name": "backend",
