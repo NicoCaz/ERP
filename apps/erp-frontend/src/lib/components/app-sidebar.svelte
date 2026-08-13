@@ -79,6 +79,36 @@
 						url: "/logistica",
 					},
 				],
+			},
+			{
+				title: "Usuarios",
+				url: "/usuarios",
+				items: [
+					{
+						title: "Listado",
+						url: "/usuarios",
+					},
+				],
+			},
+			{
+				title: "Reportes",
+				url: "/reportes",
+				items: [
+					{
+						title: "Resumen de Ventas",
+						url: "/reportes",
+					},
+				],
+			},
+			{
+				title: "Configuración",
+				url: "/configuracion",
+				items: [
+					{
+						title: "Ticket y Negocio",
+						url: "/configuracion",
+					},
+				],
 			}
 		],
 	};

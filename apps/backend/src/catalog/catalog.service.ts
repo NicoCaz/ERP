@@ -231,4 +231,8 @@ export class CatalogService {
       include: { priceTier: true },
     });
   }
+
+  calculateSuggestedPrice(cost: number, marginPercent: number): number {
+    return Math.round((cost / (1 - marginPercent / 100)) * 100) / 100;
+  }
 }

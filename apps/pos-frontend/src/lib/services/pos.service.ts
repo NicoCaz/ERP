@@ -5,8 +5,11 @@ export interface PosProduct {
 	name: string;
 	sku: string;
 	barcode: string | null;
+	imageUrl: string | null;
 	unitLabel: string;
 	stock: number;
+	minStock: number;
+	isLowStock: boolean;
 	price: string | number | null;
 }
 
@@ -33,8 +36,10 @@ export interface SessionSummary {
 }
 
 export interface PosSaleItem {
-	productId: string;
+	productId?: string;
 	quantity: number;
+	description?: string;
+	unitPrice?: number;
 }
 
 export interface PosPayment {
@@ -48,6 +53,7 @@ export interface SaleResponseItem {
 	quantity: number;
 	unitPrice: string | number;
 	subtotal: string | number;
+	description: string | null;
 	product: { name: string; sku: string; barcode: string | null };
 }
 
@@ -66,6 +72,13 @@ export interface SaleResponse {
 	createdAt: string;
 	items: SaleResponseItem[];
 	payments: SaleResponsePayment[];
+}
+
+export interface TicketSettings {
+	businessName: string;
+	address: string | null;
+	phone: string | null;
+	ticketFooter: string | null;
 }
 
 export const posService = {
@@ -100,5 +113,9 @@ export const posService = {
 		options?: FetchOptions
 	): Promise<SaleResponse> {
 		return api.post<SaleResponse>('/pos/sales', data, options);
+	},
+
+	async getSettings(options?: FetchOptions): Promise<TicketSettings> {
+		return api.get<TicketSettings>('/settings', options);
 	}
 };

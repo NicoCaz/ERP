@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query, HttpCode, ParseUUIDPipe, Put } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query, HttpCode, ParseUUIDPipe, Put, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { CatalogService } from '../catalog.service';
 import { CreateProductDto } from '../dto/create-product.dto';
@@ -76,5 +76,23 @@ export class ProductController {
   @ApiResponse({ status: 200, description: 'Precios del producto' })
   getPrices(@Param('id', ParseUUIDPipe) id: string) {
     return this.catalogService.getProductPrices(id);
+  }
+
+  @Get(':id/suggest-price')
+  @ApiOperation({ summary: 'Calcular precio sugerido basado en costo y margen' })
+  @ApiQuery({ name: 'cost', required: true, type: Number })
+  @ApiQuery({ name: 'margin', required: true, type: Number })
+  @ApiResponse({ status: 200, description: 'Precio sugerido' })
+  suggestPrice(
+    @Param('id', ParseUUIDPipe) _id: string,
+    @Query('cost') cost: string,
+    @Query('margin') margin: string,
+  ) {
+    const costNum = parseFloat(cost);
+    const marginNum = parseFloat(margin);
+    if (isNaN(costNum) || isNaN(marginNum)) {
+      throw new BadRequestException('cost y margin deben ser numéricos.');
+    }
+    return { suggestedPrice: this.catalogService.calculateSuggestedPrice(costNum, marginNum) };
   }
 }

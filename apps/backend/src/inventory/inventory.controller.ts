@@ -44,6 +44,62 @@ export class InventoryController {
     return this.inventoryService.findAll({ lowStock: true, limit: 100 });
   }
 
+  @Get('movements')
+  @ApiOperation({ summary: 'Listar movimientos de stock (paginado)' })
+  @ApiQuery({ name: 'productId', required: false })
+  @ApiQuery({ name: 'type', required: false })
+  @ApiQuery({ name: 'from', required: false })
+  @ApiQuery({ name: 'to', required: false })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiResponse({ status: 200, description: 'Lista de movimientos' })
+  findMovements(
+    @Query('productId') productId?: string,
+    @Query('type') type?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.inventoryService.findMovements({
+      productId,
+      type,
+      from,
+      to,
+      page: page ? parseInt(page, 10) : 1,
+      limit: limit ? parseInt(limit, 10) : 50,
+    });
+  }
+
+  @Get('movements/summary')
+  @ApiOperation({ summary: 'Resumen de movimientos de un producto' })
+  @ApiQuery({ name: 'productId', required: true })
+  @ApiQuery({ name: 'from', required: false })
+  @ApiQuery({ name: 'to', required: false })
+  @ApiResponse({ status: 200, description: 'Resumen de movimientos' })
+  getMovementsSummary(
+    @Query('productId') productId: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.inventoryService.getMovementsSummary({ productId, from, to });
+  }
+
+  @Get('valued')
+  @ApiOperation({ summary: 'Inventario valorizado' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiResponse({ status: 200, description: 'Inventario con costos y valores' })
+  getValuedInventory(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.inventoryService.getValuedInventory({
+      page: page ? parseInt(page, 10) : 1,
+      limit: limit ? parseInt(limit, 10) : 50,
+    });
+  }
+
   @Get('purchases')
   @ApiOperation({ summary: 'Historial de compras (paginado)' })
   @ApiQuery({ name: 'productId', required: false })

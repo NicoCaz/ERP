@@ -12,6 +12,9 @@ import { ClientModule } from './client/client.module';
 import { SalesModule } from './sales/sales.module';
 import { PosModule } from './pos/pos.module';
 import { ArcaModule } from './arca/arca.module';
+import { UsersModule } from './users/users.module';
+import { ReportsModule } from './reports/reports.module';
+import { SettingsModule } from './settings/settings.module';
 
 @Module({
   imports: [
@@ -23,6 +26,9 @@ import { ArcaModule } from './arca/arca.module';
     SalesModule,
     PosModule,
     ArcaModule,
+    UsersModule,
+    ReportsModule,
+    SettingsModule,
   ],
   controllers: [AppController],
   providers: [

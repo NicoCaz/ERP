@@ -5,16 +5,46 @@
 	import { Input } from "$lib/components/ui/input/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import PackageIcon from "@lucide/svelte/icons/package";
+	import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
 
-	let { data } = $props();
+	interface InventoryProduct {
+		name: string;
+		sku: string;
+		unitLabel: string;
+		minStock?: number;
+		imageUrl?: string;
+	}
+
+	interface InventoryItem {
+		id: string;
+		productId: string;
+		quantity: number;
+		avgCost: string | number;
+		product: InventoryProduct;
+	}
+
+	let { data }: { data: { inventory: InventoryItem[] } } = $props();
 	let searchQuery = $state("");
 
 	let filteredInventory = $derived(
-		data.inventory.filter((item: any) =>
+		data.inventory.filter((item) =>
 			item.product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
 			item.product.sku.toLowerCase().includes(searchQuery.toLowerCase())
 		)
 	);
+
+	let totalValorizado = $derived(
+		filteredInventory.reduce((sum, item) => sum + item.quantity * Number(item.avgCost), 0)
+	);
+
+	function formatMoney(value: number): string {
+		return '$' + value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	}
+
+	function isLowStock(item: InventoryItem): boolean {
+		const minStock = item.product.minStock;
+		return !!minStock && minStock > 0 && item.quantity < minStock;
+	}
 </script>
 
 <div class="flex items-center justify-between space-y-2 mb-4">
@@ -23,6 +53,13 @@
 		<p class="text-muted-foreground">Consulta el stock disponible y el costo promedio de tu mercadería.</p>
 	</div>
 	<div class="flex items-center space-x-2">
+		<Button href="/inventario/movimientos" variant="outline">
+			<ArrowRightIcon class="mr-2 h-4 w-4" />
+			Movimientos
+		</Button>
+		<Button href="/inventario/valorizado" variant="outline">
+			Valorizado
+		</Button>
 		<Button href="/inventario/ajuste" variant="secondary">
 			<PackageIcon class="mr-2 h-4 w-4" />
 			Ajuste Manual
@@ -46,16 +83,31 @@
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
+				<Table.Head class="w-12"></Table.Head>
 				<Table.Head>SKU</Table.Head>
 				<Table.Head>Producto</Table.Head>
 				<Table.Head class="text-right">Stock Actual</Table.Head>
 				<Table.Head class="text-right">Costo Promedio (WAC)</Table.Head>
+				<Table.Head class="text-right">Valorizado</Table.Head>
 				<Table.Head class="text-right">Estado</Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
 			{#each filteredInventory as item}
 				<Table.Row>
+					<Table.Cell>
+						{#if item.product.imageUrl}
+							<img
+								src={item.product.imageUrl}
+								alt={item.product.name}
+								class="h-8 w-8 rounded object-cover"
+							/>
+						{:else}
+							<div class="h-8 w-8 rounded bg-muted flex items-center justify-center">
+								<PackageIcon class="h-4 w-4 text-muted-foreground" />
+							</div>
+						{/if}
+					</Table.Cell>
 					<Table.Cell class="font-medium font-mono text-sm">{item.product.sku}</Table.Cell>
 					<Table.Cell>{item.product.name}</Table.Cell>
 					<Table.Cell class="text-right font-bold">
@@ -63,11 +115,16 @@
 						<span class="text-xs font-normal text-muted-foreground ml-1">{item.product.unitLabel}</span>
 					</Table.Cell>
 					<Table.Cell class="text-right">
-						${Number(item.avgCost).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+						{formatMoney(Number(item.avgCost))}
+					</Table.Cell>
+					<Table.Cell class="text-right font-medium">
+						{formatMoney(item.quantity * Number(item.avgCost))}
 					</Table.Cell>
 					<Table.Cell class="text-right">
 						{#if item.quantity <= 0}
 							<Badge variant="destructive">Sin Stock</Badge>
+						{:else if isLowStock(item)}
+							<Badge variant="destructive" class="bg-red-500 hover:bg-red-600">Stock bajo</Badge>
 						{:else if item.quantity < 10}
 							<Badge variant="secondary" class="bg-yellow-500 hover:bg-yellow-600 text-white">Stock Bajo</Badge>
 						{:else}
@@ -77,11 +134,18 @@
 				</Table.Row>
 			{:else}
 				<Table.Row>
-					<Table.Cell colspan={5} class="h-24 text-center">
+					<Table.Cell colspan={7} class="h-24 text-center">
 						No se encontraron productos en el inventario.
 					</Table.Cell>
 				</Table.Row>
 			{/each}
+			{#if filteredInventory.length > 0}
+				<Table.Row class="font-bold bg-muted/50">
+					<Table.Cell colspan={5} class="text-right">Total Valorizado:</Table.Cell>
+					<Table.Cell class="text-right">{formatMoney(totalValorizado)}</Table.Cell>
+					<Table.Cell></Table.Cell>
+				</Table.Row>
+			{/if}
 		</Table.Body>
 	</Table.Root>
 </div>

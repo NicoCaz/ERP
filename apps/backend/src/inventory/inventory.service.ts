@@ -254,7 +254,7 @@ export class InventoryService {
     const { search, categoryId, lowStock, page = 1, limit = 50 } = filters;
     const skip = (page - 1) * limit;
 
-    const productWhere: any = {};
+    const productWhere: Prisma.ProductWhereInput = {};
     if (search) {
       productWhere.OR = [
         { name: { contains: search, mode: 'insensitive' } },
@@ -267,9 +267,17 @@ export class InventoryService {
     if (Object.keys(productWhere).length > 0) {
       where.product = productWhere;
     }
+
     if (lowStock) {
-      // Configuracion hardcodeada de low stock para este prototipo = 10 unidades
-      where.quantity = { lt: 10 };
+      const allInv = await this.db.inventory.findMany({
+        where,
+        include: { product: true },
+      });
+      const filtered = allInv.filter(
+        (inv) => inv.product.minStock > 0 && inv.quantity < inv.product.minStock,
+      );
+      const paginated = filtered.slice(skip, skip + limit);
+      return { data: paginated, total: filtered.length, page, limit };
     }
 
     const [data, total] = await Promise.all([
@@ -283,6 +291,115 @@ export class InventoryService {
     ]);
 
     return { data, total, page, limit };
+  }
+
+  async findMovements(filters: { productId?: string; type?: string; from?: string; to?: string; page?: number; limit?: number }) {
+    const { productId, type, from, to, page = 1, limit = 50 } = filters;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.StockMovementWhereInput = {};
+    if (productId) where.productId = productId;
+    if (type) where.type = type as MovementType;
+    if (from || to) {
+      where.createdAt = {};
+      if (from) where.createdAt.gte = new Date(from);
+      if (to) where.createdAt.lte = new Date(to);
+    }
+
+    const [data, total] = await Promise.all([
+      this.db.stockMovement.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          product: { select: { name: true, sku: true } },
+          user: { select: { id: true, username: true } },
+        },
+      }),
+      this.db.stockMovement.count({ where }),
+    ]);
+
+    return { data, total, page, limit };
+  }
+
+  async getMovementsSummary(filters: { productId: string; from?: string; to?: string }) {
+    const { productId, from, to } = filters;
+
+    const inv = await this.db.inventory.findUnique({ where: { productId } });
+    const currentStock = inv?.quantity ?? 0;
+
+    const dateFilter: Prisma.StockMovementWhereInput = { productId };
+    if (from || to) {
+      dateFilter.createdAt = {};
+      if (from) dateFilter.createdAt.gte = new Date(from);
+      if (to) dateFilter.createdAt.lte = new Date(to);
+    }
+
+    const movements = await this.db.stockMovement.findMany({
+      where: dateFilter,
+      orderBy: { createdAt: 'asc' },
+      include: {
+        product: { select: { name: true } },
+        user: { select: { id: true, username: true } },
+      },
+    });
+
+    let entradas = 0;
+    let salidas = 0;
+    for (const m of movements) {
+      if (m.quantity > 0) entradas += m.quantity;
+      else salidas += Math.abs(m.quantity);
+    }
+
+    const netMovement = entradas - salidas;
+    const stockInicial = currentStock - netMovement;
+    const stockFinal = currentStock;
+
+    return { stockInicial, entradas, salidas, stockFinal, movements };
+  }
+
+  async getValuedInventory(filters: { page?: number; limit?: number }) {
+    const { page = 1, limit = 50 } = filters;
+    const skip = (page - 1) * limit;
+
+    const [items, total] = await Promise.all([
+      this.db.inventory.findMany({
+        skip,
+        take: limit,
+        include: {
+          product: {
+            include: {
+              prices: {
+                where: { priceTier: { isDefault: true } },
+                select: { price: true },
+                take: 1,
+              },
+            },
+          },
+        },
+      }),
+      this.db.inventory.count(),
+    ]);
+
+    const allInventory = await this.db.inventory.findMany({
+      select: { quantity: true, avgCost: true },
+    });
+    const totalCostValue = allInventory.reduce(
+      (sum, inv) => sum.add(inv.avgCost.mul(inv.quantity)),
+      new Prisma.Decimal(0),
+    );
+
+    const data = items.map((inv) => ({
+      productId: inv.productId,
+      productName: inv.product.name,
+      qty: inv.quantity,
+      avgCost: inv.avgCost.toFixed(2),
+      costValue: inv.avgCost.mul(inv.quantity).toFixed(2),
+      sellPrice: inv.product.prices[0]?.price.toFixed(2) ?? null,
+    }));
+
+    return { data, total, page, limit, totalCostValue: totalCostValue.toFixed(2) };
   }
 
   async adjustStock(dto: AdjustStockDto): Promise<StockMovement> {

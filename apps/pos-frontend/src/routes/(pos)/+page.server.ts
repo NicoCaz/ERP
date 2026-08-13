@@ -5,10 +5,15 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 	const token = cookies.get('jwt');
 	const options = { token, fetch };
 
-	try {
-		const session = await posService.getActiveSession(options);
-		return { session };
-	} catch {
-		return { session: null };
-	}
+	const [session, settings] = await Promise.all([
+		posService.getActiveSession(options).catch(() => null),
+		posService.getSettings(options).catch(() => ({
+			businessName: 'Sede de Bebidas',
+			address: null,
+			phone: null,
+			ticketFooter: null,
+		})),
+	]);
+
+	return { session, settings };
 };

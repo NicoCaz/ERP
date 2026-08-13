@@ -39,19 +39,17 @@ export class OrderService {
       });
       if (!client) throw new OrderRequiresClientException();
 
-      // 2. Resolver precios
-      let priceTierId = dto.priceTierId;
-      if (!priceTierId) {
-        priceTierId = client.priceTierId;
-      }
-      
+      // 2. Resolver precios — B2B siempre usa tier "Mayorista"
+      const mayoristaTier = await tx.priceTier.findFirst({ where: { name: 'Mayorista' } });
       const defaultTier = await tx.priceTier.findFirst({ where: { isDefault: true } });
+
+      const priceTierId = dto.priceTierId ?? mayoristaTier?.id ?? client.priceTierId;
 
       const resolvedItems: ResolvedItem[] = [];
       for (const item of dto.items) {
         let listPrice: Prisma.Decimal | undefined;
 
-        // a. Precio especial
+        // a. Precio especial del cliente (máxima prioridad)
         const special = await tx.clientSpecialPrice.findUnique({
           where: {
             clientId_productId: { clientId: dto.clientId, productId: item.productId },
@@ -59,30 +57,31 @@ export class OrderService {
         });
         if (special) listPrice = special.price;
 
-        if (!listPrice) {
-          // b. Precio en el tier del pedido
+        if (!listPrice && mayoristaTier) {
+          // b. Precio en el tier Mayorista
           const tierPrice = await tx.productPrice.findUnique({
             where: {
-              productId_priceTierId: { productId: item.productId, priceTierId: priceTierId! },
+              productId_priceTierId: { productId: item.productId, priceTierId: mayoristaTier.id },
             },
           });
-          if (tierPrice) {
-            listPrice = tierPrice.price;
-          } else if (defaultTier && defaultTier.id !== priceTierId) {
-            // c. Fallback al tier default
-            const defaultPrice = await tx.productPrice.findUnique({
-              where: {
-                productId_priceTierId: { productId: item.productId, priceTierId: defaultTier.id },
-              },
-            });
-            if (defaultPrice) listPrice = defaultPrice.price;
-          }
-          
-          if (!listPrice) {
-            throw new PriceNotFoundException(item.productId, priceTierId!);
-          }
+          if (tierPrice) listPrice = tierPrice.price;
         }
 
+        if (!listPrice && defaultTier) {
+          // c. Fallback al tier default
+          const defaultPrice = await tx.productPrice.findUnique({
+            where: {
+              productId_priceTierId: { productId: item.productId, priceTierId: defaultTier.id },
+            },
+          });
+          if (defaultPrice) listPrice = defaultPrice.price;
+        }
+
+        if (!listPrice) {
+          throw new PriceNotFoundException(item.productId, priceTierId);
+        }
+
+        // Override del DTO tiene prioridad
         const unitPrice = item.unitPrice !== undefined ? new Prisma.Decimal(item.unitPrice) : listPrice;
         const unitCost = await this.inventoryService.getAvgCost(tx, item.productId);
 
