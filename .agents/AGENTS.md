@@ -9,7 +9,8 @@ Monorepo gestionado con **pnpm workspaces** y **Turborepo** para un sistema ERP 
 ```
 apps/
   backend/         → API REST con NestJS
-  erp-frontend/    → Panel de gestión / Distribuidora (B2B) con SvelteKit
+  erp-frontend/    → Panel de gestión / Backoffice (SvelteKit)
+  pos-frontend/    → Caja Local + Caja Distribuidora (SvelteKit)
 packages/
   database/        → Esquema de Prisma y cliente de PostgreSQL (@sede/database)
 ```

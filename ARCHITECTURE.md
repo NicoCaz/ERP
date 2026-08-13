@@ -3,7 +3,14 @@
 ## Visión General
 
 Sistema ERP para distribuidora de bebidas y hielo en Argentina.
-Opera el canal **B2B**: distribución mayorista con cuentas corrientes, hojas de ruta y listas de precios diferenciadas.
+Opera dos canales: **B2B** (distribución mayorista con cuentas corrientes, hojas de ruta y listas de precios diferenciadas) y **Local** (venta minorista en mostrador con POS rápido).
+
+Tres superficies de usuario separadas:
+- **Admin / Backoffice** — gestión completa (catálogo, inventario, clientes, logística, reportes, ARCA)
+- **Caja Local (POS)** — venta rápida minorista estilo cobrando.app
+- **Caja Distribuidora** — venta mayorista con sesión de caja, cuenta corriente, Factura C
+
+Facturación electrónica opcional ante **ARCA** (ex-AFIP): Factura C para monotributista.
 
 ---
 
@@ -12,7 +19,8 @@ Opera el canal **B2B**: distribución mayorista con cuentas corrientes, hojas de
 | Capa | Tecnología |
 |------|-----------|
 | Backend API | NestJS, TypeScript strict |
-| Frontend ERP | SvelteKit, Svelte 5, Tailwind CSS |
+| Frontend Admin | SvelteKit, Svelte 5, Tailwind CSS (`erp-frontend`) |
+| Frontend POS | SvelteKit, Svelte 5, Tailwind CSS (`pos-frontend`) |
 | Base de datos | PostgreSQL + Prisma ORM |
 | Monorepo | pnpm workspaces + Turborepo |
 
@@ -23,12 +31,34 @@ Opera el canal **B2B**: distribución mayorista con cuentas corrientes, hojas de
 ```
 apps/
   backend/           → API REST (NestJS)
-  erp-frontend/      → Panel de gestión / Distribuidora (SvelteKit)
+  erp-frontend/      → Panel de gestión / Backoffice (SvelteKit)
+  pos-frontend/      → Caja Local + Caja Distribuidora (SvelteKit)
 packages/
   database/          → Schema Prisma + PrismaClient (@sede/database)
 docs/
   specs/             → Feature specs para desarrollo guiado por especificación
 ```
+
+---
+
+## Superficies y Roles
+
+| Superficie | App | Roles Permitidos | Puerto Dev |
+|-----------|-----|-----------------|------------|
+| Admin / Backoffice | `erp-frontend` | `PROPIETARIO`, `ADMIN` | 5173 |
+| Caja Local (POS) | `pos-frontend` `/` | `PROPIETARIO`, `ADMIN`, `CAJERO_LOCAL` | 5174 |
+| Caja Distribuidora | `pos-frontend` `/distribuidora` | `PROPIETARIO`, `ADMIN`, `CAJERO_DISTRIBUIDORA` | 5174 |
+
+### Roles
+
+```
+PROPIETARIO          → Acceso total a las tres superficies
+ADMIN                → Acceso total (sin config de owner, para futuro)
+CAJERO_LOCAL         → Solo caja local (POS minorista)
+CAJERO_DISTRIBUIDORA → Solo caja distribuidora
+```
+
+Spec detallado: [`docs/specs/feature-surfaces.md`](docs/specs/feature-surfaces.md)
 
 ---
 
@@ -50,7 +80,10 @@ docs/
 | Soft deletes | `isActive` catálogo; `status=CANCELLED` pedidos y gastos | Nunca DELETE físico en datos transaccionales |
 | Dinero | `Decimal(12,2)` en pesos argentinos (ARS). Sin multi-moneda | Todo monto monetario ≥ 0, salvo `AccountTransaction.balance` (puede ser negativo = saldo a favor del cliente; raro). El sentido debe/haber lo da el `type` del ledger, no un signo en `amount` |
 | Optimistic locking | Campo `version` en `Inventory` | Previene sobreventa / WAC corrupto bajo concurrencia |
-| Auth | `User` + JWT Bearer (user/pass bcrypt) | Un operador; sin roles. Spec: `feature-auth.md` |
+| Auth + Roles | `User` con `role` enum + JWT Bearer. Guard global + RolesGuard | Cuatro roles: PROPIETARIO, ADMIN, CAJERO_LOCAL, CAJERO_DISTRIBUIDORA |
+| POS como Order | La venta POS genera un `Order` con `channel=LOCAL`, no un modelo separado | Reutiliza inventory, reports, y auditoría. Se distingue por `SalesChannel` |
+| Sesiones de caja | `CashSession` con apertura/cierre de efectivo, vinculada a usuario y canal | Cada caja física = un usuario. Control de efectivo por turno |
+| Facturación ARCA | Solo Factura C (tipo 11). Monotributista. Port/adapter pattern | WSAA + WSFEv1. Adapter fake para dev sin certs. Opcional por venta |
 
 ---
 
@@ -76,60 +109,81 @@ El backend se divide en módulos de dominio, cada uno con responsabilidades estr
 - **Rol:** Guardián del stock. Implementa optimistic locking. **Único módulo que toca la tabla `Inventory`.**
 - **Exporta:** `InventoryService`
 
-### 4. SalesModule — Las Ventas
+### 4. SalesModule — Las Ventas B2B
 - **Spec:** [`docs/specs/feature-sales.md`](docs/specs/feature-sales.md)
 - **Modelos:** `Order`, `OrderItem`, `Payment`, `DeliveryRoute`, `Driver`, `Expense`
-- **Rol:** Orquestador. Coordina transacciones distribuidas entre módulos. También ABM de repartidores y gastos.
+- **Rol:** Orquestador de ventas B2B. Coordina transacciones distribuidas entre módulos. También ABM de repartidores y gastos.
 - **Importa:** `InventoryModule`, `ClientModule`
 
-### 5. ReportsModule — Las Analíticas
+### 5. PosModule — La Caja (POS)
+- **Spec:** [`docs/specs/feature-pos.md`](docs/specs/feature-pos.md)
+- **Modelos:** `CashSession`
+- **Rol:** Venta rápida en mostrador (local) y caja distribuidora. Sesiones de caja. Genera `Order` con channel LOCAL/DISTRIBUIDORA.
+- **Importa:** `InventoryModule`, `ArcaModule` (opcional)
+
+### 6. ArcaModule — Facturación Electrónica
+- **Spec:** [`docs/specs/feature-arca.md`](docs/specs/feature-arca.md)
+- **Modelos:** `Invoice`
+- **Rol:** Emisión de Factura C ante ARCA (WSAA + WSFEv1). Port/adapter pattern.
+- **Exporta:** `ArcaService`
+
+### 7. ReportsModule — Las Analíticas
 - **Spec:** [`docs/specs/feature-reports.md`](docs/specs/feature-reports.md)
 - **Modelos:** Ninguno. Solo lectura sobre las tablas de los demás módulos.
 - **Rol:** Ventas por producto/cliente/día, márgenes, descuentos, P&L (ganancia real), desempeño de repartidores, valorización de stock.
 - **Importa:** Solo `@sede/database`. No muta datos.
 
-### 6. AuthModule — Acceso
+### 8. AuthModule — Acceso
 - **Spec:** [`docs/specs/feature-auth.md`](docs/specs/feature-auth.md)
 - **Modelos:** `User`
-- **Rol:** Login JWT. Guard global sobre el resto de módulos.
+- **Rol:** Login JWT con roles. Guard global + RolesGuard sobre el resto de módulos.
 - **Importa:** Solo `@sede/database`.
 
 ### Grafo de Dependencias
 
 ```mermaid
 graph TD
-    Sales["SalesModule<br/>(Orquestador)"]
+    Sales["SalesModule<br/>(B2B Orquestador)"]
+    Pos["PosModule<br/>(Caja/POS)"]
+    Arca["ArcaModule<br/>(Facturación)"]
     Inventory["InventoryModule<br/>(Stock)"]
     Client["ClientModule<br/>(Cuentas)"]
     Catalog["CatalogModule<br/>(Catálogo)"]
-    Auth["AuthModule<br/>(JWT)"]
+    Auth["AuthModule<br/>(JWT + Roles)"]
     DB["@sede/database<br/>(PrismaClient)"]
 
     Reports["ReportsModule<br/>(Analíticas, read-only)"]
 
     Sales -->|importa| Inventory
     Sales -->|importa| Client
+    Pos -->|importa| Inventory
+    Pos -->|importa| Arca
     Sales --> DB
+    Pos --> DB
+    Arca --> DB
     Inventory --> DB
     Client --> DB
     Catalog --> DB
     Reports -->|solo lectura| DB
     Auth --> DB
     Auth -.->|guarda| Sales
+    Auth -.->|guarda| Pos
     Auth -.->|guarda| Inventory
     Auth -.->|guarda| Client
     Auth -.->|guarda| Catalog
     Auth -.->|guarda| Reports
+    Auth -.->|guarda| Arca
 ```
 
-> **Regla:** `SalesModule` importa Inventory + Client. Ningún módulo importa a `SalesModule` ni a `ReportsModule`. Catálogo e Inventory son independientes (solo unidades). `AuthModule` no importa dominio; el resto exige JWT.
+> **Regla:** `SalesModule` importa Inventory + Client. `PosModule` importa Inventory + Arca. Ningún módulo importa a `SalesModule`, `PosModule`, ni `ReportsModule`. Catálogo e Inventory son independientes (solo unidades). `AuthModule` no importa dominio; el resto exige JWT + roles.
 
 ---
 
 ## Patrón Transaccional
 
-El desafío técnico principal: crear un pedido B2B toca múltiples tablas atómicamente.
+El desafío técnico principal: crear un pedido B2B o una venta POS toca múltiples tablas atómicamente.
 
+### Pedido B2B
 ```
 ┌─────────────────────────────────────────────────────────┐
 │                  prisma.$transaction(tx)                │
@@ -143,18 +197,36 @@ El desafío técnico principal: crear un pedido B2B toca múltiples tablas atóm
 └─────────────────────────────────────────────────────────┘
 ```
 
+### Venta POS
+```
+┌─────────────────────────────────────────────────────────┐
+│                  prisma.$transaction(tx)                │
+│                                                         │
+│  1. Verificar CashSession abierta                       │
+│  2. Resolver precios (PriceTier default)                │
+│  3. Crear Order (channel=LOCAL) + Items (tx)            │
+│  4. InventoryService.decrementStock(tx, items)          │
+│  5. Crear Payments (tx)                                 │
+│  6. (Opcional) Solicitar CAE via ArcaService            │
+│                                                         │
+│  ROLLBACK automático si cualquier paso falla            │
+└─────────────────────────────────────────────────────────┘
+```
+
 **Requisito obligatorio:** Los servicios `InventoryService` y `LedgerService` deben aceptar un `PrismaClient` transaccional (`tx`) como primer parámetro. Nunca usan el cliente global dentro de una transacción.
 
 ---
 
 ## Resolución de Precios (Cascada de Prioridad)
 
-Al crear un pedido, `listPrice` se resuelve siempre por cascada. `unitPrice` puede ser override del vendedor:
+Al crear un pedido B2B, `listPrice` se resuelve siempre por cascada. `unitPrice` puede ser override del vendedor:
 
 1. **`ClientSpecialPrice`** → precio negociado para ese cliente + producto
 2. **`ProductPrice` del PriceTier del cliente** → lista asignada al cliente
 3. **`ProductPrice` del PriceTier default** → fallback si el tier del cliente no tiene precio para ese producto
 4. **`unitPrice` en el DTO** (si viene) → override manual; si no, `unitPrice = listPrice`
+
+En POS local: se usa solo el PriceTier default (Mostrador), sin override.
 
 ---
 
@@ -163,7 +235,7 @@ Al crear un pedido, `listPrice` se resuelve siempre por cascada. `unitPrice` pue
 ```
 apps/backend/src/
 ├── main.ts
-├── app.module.ts                      ← Importa Auth + 5 módulos de dominio
+├── app.module.ts                      ← Importa Auth + módulos de dominio
 ├── common/
 │   ├── exceptions/                    ← Excepciones de negocio personalizadas
 │   ├── filters/                       ← BusinessExceptionFilter
@@ -174,11 +246,13 @@ apps/backend/src/
 │   ├── auth.service.ts
 │   ├── jwt.strategy.ts
 │   ├── auth.guard.ts                  ← Global / Bearer
+│   ├── roles.guard.ts                 ← RolesGuard por endpoint
+│   ├── roles.decorator.ts             ← @Roles(...)
 │   └── dto/
 ├── catalog/
 │   ├── catalog.module.ts
-│   ├── catalog.controller.ts
 │   ├── catalog.service.ts
+│   ├── controllers/
 │   └── dto/
 ├── client/
 │   ├── client.module.ts
@@ -189,12 +263,12 @@ apps/backend/src/
 ├── inventory/
 │   ├── inventory.module.ts
 │   ├── inventory.controller.ts
-│   ├── inventory.service.ts           ← Exportado para SalesModule
+│   ├── inventory.service.ts           ← Exportado para SalesModule y PosModule
 │   └── dto/
 ├── sales/
 │   ├── sales.module.ts
 │   ├── order.controller.ts
-│   ├── order.service.ts               ← Orquestador transaccional
+│   ├── order.service.ts               ← Orquestador transaccional B2B
 │   ├── delivery-route.controller.ts
 │   ├── delivery-route.service.ts
 │   ├── driver.controller.ts
@@ -202,6 +276,26 @@ apps/backend/src/
 │   ├── expense.controller.ts
 │   ├── expense.service.ts
 │   └── dto/
+├── pos/
+│   ├── pos.module.ts
+│   ├── pos.controller.ts
+│   ├── pos.service.ts                 ← Orquestador POS
+│   ├── cash-session.controller.ts
+│   ├── cash-session.service.ts
+│   ├── dto/
+│   └── exceptions/
+├── arca/
+│   ├── arca.module.ts
+│   ├── arca.service.ts
+│   ├── invoice.controller.ts
+│   ├── invoice.service.ts
+│   ├── ports/
+│   │   └── arca.port.ts               ← Interface
+│   ├── adapters/
+│   │   ├── arca-soap.adapter.ts       ← Real SOAP
+│   │   └── arca-fake.adapter.ts       ← Tests/dev
+│   ├── dto/
+│   └── exceptions/
 └── reports/
     ├── reports.module.ts
     ├── reports.controller.ts
@@ -223,7 +317,9 @@ apps/backend/src/
 ## Pendientes de Definición
 
 - [x] Auth básica `User` + password (JWT) — ver `feature-auth.md`
-- [ ] Roles / permisos por usuario
-- [ ] Integración con AFIP (IVA, facturación electrónica)
+- [x] Roles / permisos por usuario — ver `feature-surfaces.md`
+- [x] POS / Caja local y distribuidora — ver `feature-pos.md`
+- [x] Integración con ARCA (Factura C) — ver `feature-arca.md`
 - [ ] Estrategia multi-sucursal (si aplica)
 - [ ] Tipar interfaces response de Reports (diferido)
+- [ ] Factura A/B (Responsable Inscripto) — futuro

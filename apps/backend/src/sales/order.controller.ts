@@ -1,13 +1,16 @@
 import { Controller, Get, Post, Body, Patch, Param, Query, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { UserRole } from '@sede/database';
 import { OrderService } from './order.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
+import { Roles } from '../auth/roles.decorator';
 
 @ApiTags('Ventas')
 @ApiBearerAuth()
 @Controller('orders')
+@Roles(UserRole.PROPIETARIO, UserRole.ADMIN, UserRole.CAJERO_DISTRIBUIDORA)
 export class OrderController {
   constructor(private readonly orderService: OrderService) {}
 
