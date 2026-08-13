@@ -18,11 +18,15 @@ export interface Product {
 	id: string;
 	name: string;
 	sku: string;
+	barcode?: string | null;
+	imageUrl?: string | null;
 	unitLabel: string;
 	categoryId: string;
 	category?: Category;
+	minStock: number;
+	isStockManaged: boolean;
 	isActive: boolean;
-	prices?: any[];
+	prices?: { priceTierId: string; price: string | number }[];
 	inventory?: {
 		id: string;
 		productId: string;

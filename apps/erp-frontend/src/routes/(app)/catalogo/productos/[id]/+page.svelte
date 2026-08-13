@@ -18,6 +18,22 @@
 	});
 
 	const { form: formData, enhance } = form;
+
+	let costInput = $state(0);
+	let marginInput = $state(30);
+	let suggestedPrice = $state<number | null>(null);
+
+	function calculatePrice() {
+		if (costInput > 0 && marginInput >= 0) {
+			suggestedPrice = costInput / (1 - marginInput / 100);
+		}
+	}
+
+	function applyAsLocalPrice() {
+		if (suggestedPrice !== null) {
+			$formData.price = Math.round(suggestedPrice * 100) / 100;
+		}
+	}
 </script>
 
 <div class="flex items-center space-x-4 mb-6">
@@ -35,6 +51,13 @@
 		{#if (pageForm as any)?.error}
 			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
 				{(pageForm as any).error}
+			</div>
+		{/if}
+
+		{#if $formData.imageUrl}
+			<div class="border rounded-md p-4 bg-card">
+				<p class="text-sm font-medium mb-2">Vista previa de imagen</p>
+				<img src={$formData.imageUrl} alt={$formData.name} class="h-32 w-32 rounded-md object-cover" />
 			</div>
 		{/if}
 
@@ -103,7 +126,48 @@
 					</Form.Control>
 					<Form.FieldErrors />
 				</Form.Field>
+
+				<Form.Field {form} name="minStock">
+					<Form.Control>
+						{#snippet children({ props })}
+							<Form.Label>Stock Mínimo</Form.Label>
+							<Input type="number" step="1" {...props} bind:value={$formData.minStock} placeholder="0" />
+						{/snippet}
+					</Form.Control>
+					<Form.FieldErrors />
+				</Form.Field>
 			</div>
+
+			<Form.Field {form} name="imageUrl">
+				<Form.Control>
+					{#snippet children({ props })}
+						<Form.Label>URL de Imagen</Form.Label>
+						<Input {...props} bind:value={$formData.imageUrl} placeholder="https://ejemplo.com/imagen.jpg" />
+					{/snippet}
+				</Form.Control>
+				<Form.FieldErrors />
+			</Form.Field>
+		</div>
+
+		<div class="border rounded-md p-6 space-y-4 bg-card">
+			<h3 class="text-lg font-semibold">Calculadora de Precio por Margen</h3>
+			<div class="grid grid-cols-3 gap-4 items-end">
+				<div class="space-y-1">
+					<label for="cost-input" class="text-sm font-medium">Costo ($)</label>
+					<Input id="cost-input" type="number" step="0.01" bind:value={costInput} placeholder="0.00" />
+				</div>
+				<div class="space-y-1">
+					<label for="margin-input" class="text-sm font-medium">Margen (%)</label>
+					<Input id="margin-input" type="number" step="0.1" bind:value={marginInput} placeholder="30" />
+				</div>
+				<Button type="button" variant="secondary" onclick={calculatePrice}>Calcular</Button>
+			</div>
+			{#if suggestedPrice !== null}
+				<div class="flex items-center gap-4 p-3 rounded-md bg-muted">
+					<span class="text-sm">Precio sugerido: <strong>${suggestedPrice.toFixed(2)}</strong></span>
+					<Button type="button" size="sm" onclick={applyAsLocalPrice}>Aplicar como precio Local</Button>
+				</div>
+			{/if}
 		</div>
 
 		<div class="flex justify-end gap-4">

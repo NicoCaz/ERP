@@ -53,6 +53,18 @@
 					{
 						title: "Ajuste Manual",
 						url: "/inventario/ajuste",
+					},
+					{
+						title: "Movimientos",
+						url: "/inventario/movimientos",
+					},
+					{
+						title: "Compras",
+						url: "/inventario/compras",
+					},
+					{
+						title: "Valorizado",
+						url: "/inventario/valorizado",
 					}
 				],
 			},
