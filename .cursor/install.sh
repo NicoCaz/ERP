@@ -44,4 +44,7 @@ pnpm --filter @sede/database exec ts-node \
   --compiler-options '{"module":"commonjs","moduleResolution":"node"}' \
   prisma/seed.ts
 
+# Pre-build the backend so `start:prod` works and compilation is validated at install time.
+pnpm --filter backend run build
+
 echo "Environment bootstrap complete."
