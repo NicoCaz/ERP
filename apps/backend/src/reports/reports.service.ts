@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, OrderStatus, PaymentMethod } from '@sede/database';
 import { DatabaseService } from '../database/database.service';
 
-interface SalesSummary {
+export interface SalesSummary {
   totalRevenue: string;
   totalCost: string;
   grossProfit: string;

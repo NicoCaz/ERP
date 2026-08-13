@@ -73,7 +73,11 @@ Spec detallado: [`docs/specs/feature-surfaces.md`](docs/specs/feature-surfaces.m
 | Descuentos visibles | `OrderItem.listPrice` (precio de cascada) se congela siempre, además del `unitPrice` cobrado | Análisis de descuentos: cuánto se regala, a quién |
 | Gastos operativos | Modelo `Expense` plano con categorías (combustible, luz, alquiler, sueldos, mantenimiento) | Ganancia real = ventas − COGS − gastos. Todo en efectivo |
 | Repartidores | Entidad `Driver` mínima (nombre, teléfono) referenciada por `DeliveryRoute` | Reportes por repartidor sin texto libre. Sin login/usuarios |
-| Estructura de precios | Múltiples `PriceTier` + `ClientSpecialPrice` por excepción | Cubre Mostrador, Kiosco, Balneario, Mayorista y excepciones individuales |
+| Listas de precios | Solo dos: **Local** (default, POS) y **Mayorista** (todo B2B). `ClientSpecialPrice` para excepciones puntuales | Simplifica gestión; el negocio solo necesita precio minorista y mayorista |
+| Fotos de productos | `Product.imageUrl` (URL). Se muestra en admin y POS | Sin upload server, URL directa |
+| Stock mínimo | `Product.minStock`. Alerta en admin y POS cuando stock < minStock | Control de reposición |
+| Montos sueltos | Producto genérico "Monto Ajuste" (`isStockManaged=false`) | POS puede cobrar montos libres sin decrementar stock |
+| Configuración | Modelo `Settings`: businessName, address, phone, ticketFooter, whatsappNumber | Ticket imprimible y catálogo WhatsApp |
 | Cuentas corrientes | Ledger con `AccountTransaction` y running balance | Lectura O(1) del saldo; escrituras serializadas por cliente |
 | Rutas de reparto | `DeliveryRoute` agrupa `Order` por chofer/vehículo/fecha | Permite trackear mercadería en la calle |
 | Claves primarias | UUID v4 vía `gen_random_uuid()` de PostgreSQL | IDs estables sin depender de secuencias compartidas |
@@ -137,6 +141,15 @@ El backend se divide en módulos de dominio, cada uno con responsabilidades estr
 - **Spec:** [`docs/specs/feature-auth.md`](docs/specs/feature-auth.md)
 - **Modelos:** `User`
 - **Rol:** Login JWT con roles. Guard global + RolesGuard sobre el resto de módulos.
+- **Importa:** Solo `@sede/database`.
+
+### 9. UsersModule — Gestión de Usuarios
+- **Rol:** CRUD de usuarios (crear, listar, cambiar rol, activar/desactivar). Admin-only.
+- **Importa:** Solo `@sede/database`.
+
+### 10. SettingsModule — Configuración del Negocio
+- **Modelos:** `Settings`
+- **Rol:** Configuración del ticket (nombre, dirección, footer), WhatsApp para catálogo público.
 - **Importa:** Solo `@sede/database`.
 
 ### Grafo de Dependencias
@@ -217,16 +230,21 @@ El desafío técnico principal: crear un pedido B2B o una venta POS toca múltip
 
 ---
 
-## Resolución de Precios (Cascada de Prioridad)
+## Resolución de Precios — Dos Listas
 
-Al crear un pedido B2B, `listPrice` se resuelve siempre por cascada. `unitPrice` puede ser override del vendedor:
+Solo existen dos listas de precios: **Local** (default, POS) y **Mayorista** (B2B).
 
-1. **`ClientSpecialPrice`** → precio negociado para ese cliente + producto
-2. **`ProductPrice` del PriceTier del cliente** → lista asignada al cliente
-3. **`ProductPrice` del PriceTier default** → fallback si el tier del cliente no tiene precio para ese producto
-4. **`unitPrice` en el DTO** (si viene) → override manual; si no, `unitPrice = listPrice`
+### POS Local
+Siempre usa la lista **Local** (`isDefault=true`). Sin override manual de precio.
 
-En POS local: se usa solo el PriceTier default (Mostrador), sin override.
+### Pedido B2B
+Cascada de prioridad para resolver `listPrice`:
+1. **`ClientSpecialPrice`** → precio negociado para ese cliente + producto (excepción rara)
+2. **`ProductPrice` del tier Mayorista** → precio mayorista estándar
+3. **`ProductPrice` del tier Local** → fallback si Mayorista no tiene precio
+4. **`unitPrice` en el DTO** (si viene) → override manual del vendedor; si no, `unitPrice = listPrice`
+
+El `listPrice` siempre se congela para análisis de descuentos.
 
 ---
 
@@ -320,6 +338,13 @@ apps/backend/src/
 - [x] Roles / permisos por usuario — ver `feature-surfaces.md`
 - [x] POS / Caja local y distribuidora — ver `feature-pos.md`
 - [x] Integración con ARCA (Factura C) — ver `feature-arca.md`
+- [x] Dos listas de precios: Local + Mayorista
+- [x] Fotos, stock mínimo, montos sueltos, configuración de ticket
+- [x] Gestión de usuarios (CRUD admin)
+- [x] Reportes con export CSV
+- [x] Historial de compras con usuario, movimientos con resumen, inventario valorizado
+- [x] Consultar precio en POS, monto suelto
+- [ ] Catálogo público + WhatsApp — ver `feature-catalog-publico.md` (specced)
+- [ ] Combos / venta por peso — ver `feature-combos-peso.md` (specced)
 - [ ] Estrategia multi-sucursal (si aplica)
-- [ ] Tipar interfaces response de Reports (diferido)
 - [ ] Factura A/B (Responsable Inscripto) — futuro
