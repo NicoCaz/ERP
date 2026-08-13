@@ -8,7 +8,7 @@
 		<a
 			href="/login"
 			class="text-xs text-amber-700 hover:text-amber-900"
-			onclick="document.cookie='jwt=;path=/;max-age=0'"
+			onclick={() => { document.cookie = 'jwt=;path=/;max-age=0'; }}
 		>
 			Cerrar sesión
 		</a>

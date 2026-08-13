@@ -1,7 +1,8 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { Prisma, OrderStatus, InvoiceStatus, InvoiceType } from '@sede/database';
 import { DatabaseService } from '../database/database.service';
-import { ARCA_PORT, ArcaPort } from './ports/arca.port';
+import type { ArcaPort } from './ports/arca.port';
+import { ARCA_PORT } from './ports/arca.port';
 import {
   InvoiceAlreadyExistsException,
   OrderNotInvoiceableException,
