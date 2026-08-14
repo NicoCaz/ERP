@@ -6,14 +6,11 @@
 	import PlusIcon from "@lucide/svelte/icons/plus";
 
 	let { data } = $props();
-	let searchQuery = $state("");
 
-	let filteredClients = $derived(
-		data.clients.filter((c: any) =>
-			c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-			(c.cuit && c.cuit.includes(searchQuery))
-		)
-	);
+	// La busqueda y el paginado son server-side: la lista entera no entra en una pagina.
+	let lastPage = $derived(Math.max(1, Math.ceil(data.total / data.limit)));
+	const pageUrl = (page: number) =>
+		`/clientes?q=${encodeURIComponent(data.q)}&page=${page}&limit=${data.limit}`;
 </script>
 
 <div class="flex items-center justify-between space-y-2 mb-4">
@@ -29,13 +26,21 @@
 	</div>
 </div>
 
-<div class="flex items-center py-4">
+<form method="GET" class="flex items-center gap-2 py-4">
 	<Input
+		name="q"
 		placeholder="Buscar por nombre o CUIT..."
 		class="max-w-sm"
-		bind:value={searchQuery}
+		value={data.q}
 	/>
-</div>
+	<Button type="submit" variant="secondary">Buscar</Button>
+	{#if data.q}
+		<Button variant="ghost" href="/clientes">Limpiar</Button>
+	{/if}
+	<span class="ml-auto text-sm text-muted-foreground">
+		{data.total} cliente{data.total === 1 ? '' : 's'}
+	</span>
+</form>
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
@@ -49,7 +54,7 @@
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each filteredClients as client}
+			{#each data.clients as client}
 				<Table.Row>
 					<Table.Cell class="font-medium">
 						{client.name}
@@ -84,3 +89,17 @@
 		</Table.Body>
 	</Table.Root>
 </div>
+
+{#if data.total > data.limit}
+	<div class="flex justify-center gap-2 mt-4">
+		{#if data.page > 1}
+			<Button variant="outline" href={pageUrl(data.page - 1)}>Anterior</Button>
+		{/if}
+		<span class="flex items-center px-4 text-sm text-muted-foreground">
+			Página {data.page} de {lastPage}
+		</span>
+		{#if data.page < lastPage}
+			<Button variant="outline" href={pageUrl(data.page + 1)}>Siguiente</Button>
+		{/if}
+	</div>
+{/if}

@@ -9,7 +9,10 @@ import type { PageServerLoad, Actions } from './$types';
 import { adjustStockSchema } from './schema';
 
 export const load: PageServerLoad = async () => {
-	const { data: products } = await catalogService.getProducts().catch(() => ({ data: [] }));
+	// Selector de producto: necesita el catalogo completo, no la primera pagina.
+	const { data: products } = await catalogService
+		.getProducts({ limit: 10_000 })
+		.catch(() => ({ data: [] }));
 
 	// @ts-expect-error Zod version mismatch
 	const form = await superValidate<z.infer<typeof adjustStockSchema>, any>(zod(adjustStockSchema));

@@ -4,7 +4,10 @@ import { inventoryService } from '$lib/server/inventory';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async () => {
-	const { data: products } = await catalogService.getProducts().catch(() => ({ data: [] }));
+	// Selector de producto: necesita el catalogo completo, no la primera pagina.
+	const { data: products } = await catalogService
+		.getProducts({ limit: 10_000 })
+		.catch(() => ({ data: [] }));
 
 	return {
 		products

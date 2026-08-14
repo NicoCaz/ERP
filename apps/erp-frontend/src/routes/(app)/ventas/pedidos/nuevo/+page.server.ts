@@ -14,9 +14,10 @@ export const load: PageServerLoad = async ({ locals }) => {
 		redirect(303, '/ventas/pedidos?error=no_access');
 	}
 
+	// Los dos son selectores: necesitan la lista completa, no la primera pagina.
 	const [{ data: clients }, { data: products }] = await Promise.all([
-		clientService.findAll({ active: true }).catch(() => ({ data: [] })),
-		catalogService.getProducts().catch(() => ({ data: [] }))
+		clientService.findAll({ active: true, limit: 10_000 }).catch(() => ({ data: [] })),
+		catalogService.getProducts({ limit: 10_000 }).catch(() => ({ data: [] }))
 	]);
 
 	// @ts-expect-error Zod version mismatch

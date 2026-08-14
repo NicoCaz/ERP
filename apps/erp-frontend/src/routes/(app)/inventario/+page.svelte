@@ -23,18 +23,18 @@
 		product: InventoryProduct;
 	}
 
-	let { data }: { data: { inventory: InventoryItem[] } } = $props();
-	let searchQuery = $state("");
+	let { data }: {
+		data: { inventory: InventoryItem[]; total: number; page: number; limit: number; q: string };
+	} = $props();
 
-	let filteredInventory = $derived(
-		data.inventory.filter((item) =>
-			item.product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-			(item.product.sku ?? '').toLowerCase().includes(searchQuery.toLowerCase())
-		)
-	);
+	// La busqueda y el paginado son server-side: el inventario entero no entra en una pagina.
+	let lastPage = $derived(Math.max(1, Math.ceil(data.total / data.limit)));
+	const pageUrl = (page: number) =>
+		`/inventario?q=${encodeURIComponent(data.q)}&page=${page}&limit=${data.limit}`;
 
+	// Subtotal de las filas visibles, no del inventario completo: el total real esta en /inventario/valorizado.
 	let totalValorizado = $derived(
-		filteredInventory.reduce((sum, item) => sum + item.quantity * Number(item.avgCost), 0)
+		data.inventory.reduce((sum, item) => sum + item.quantity * Number(item.avgCost), 0)
 	);
 
 	function formatMoney(value: number): string {
@@ -71,13 +71,21 @@
 	</div>
 </div>
 
-<div class="flex items-center py-4">
+<form method="GET" class="flex items-center gap-2 py-4">
 	<Input
+		name="q"
 		placeholder="Buscar por SKU o Nombre..."
 		class="max-w-sm"
-		bind:value={searchQuery}
+		value={data.q}
 	/>
-</div>
+	<Button type="submit" variant="secondary">Buscar</Button>
+	{#if data.q}
+		<Button variant="ghost" href="/inventario">Limpiar</Button>
+	{/if}
+	<span class="ml-auto text-sm text-muted-foreground">
+		{data.total} producto{data.total === 1 ? '' : 's'}
+	</span>
+</form>
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
@@ -93,7 +101,7 @@
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each filteredInventory as item}
+			{#each data.inventory as item}
 				<Table.Row>
 					<Table.Cell>
 						{#if item.product.imageUrl}
@@ -139,9 +147,9 @@
 					</Table.Cell>
 				</Table.Row>
 			{/each}
-			{#if filteredInventory.length > 0}
+			{#if data.inventory.length > 0}
 				<Table.Row class="font-bold bg-muted/50">
-					<Table.Cell colspan={5} class="text-right">Total Valorizado:</Table.Cell>
+					<Table.Cell colspan={5} class="text-right">Valorizado (esta página):</Table.Cell>
 					<Table.Cell class="text-right">{formatMoney(totalValorizado)}</Table.Cell>
 					<Table.Cell></Table.Cell>
 				</Table.Row>
@@ -149,3 +157,17 @@
 		</Table.Body>
 	</Table.Root>
 </div>
+
+{#if data.total > data.limit}
+	<div class="flex justify-center gap-2 mt-4">
+		{#if data.page > 1}
+			<Button variant="outline" href={pageUrl(data.page - 1)}>Anterior</Button>
+		{/if}
+		<span class="flex items-center px-4 text-sm text-muted-foreground">
+			Página {data.page} de {lastPage}
+		</span>
+		{#if data.page < lastPage}
+			<Button variant="outline" href={pageUrl(data.page + 1)}>Siguiente</Button>
+		{/if}
+	</div>
+{/if}

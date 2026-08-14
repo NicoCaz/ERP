@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { db, schema, type DB } from './db';
 import { BusinessError } from './catalog';
 
@@ -249,19 +249,49 @@ export const inventoryService = {
     const { search, categoryId, lowStock, page = 1, limit = 50 } = filters;
     const offset = (page - 1) * limit;
 
+    // El filtro es por nombre/SKU del producto, que vive en la tabla de al lado:
+    // se resuelve con un subselect de ids en vez de un join, para no romper la relational query.
+    const matchingProducts = search
+      ? db
+          .select({ id: schema.products.id })
+          .from(schema.products)
+          .where(
+            or(ilike(schema.products.name, `%${search}%`), ilike(schema.products.sku, `%${search}%`)),
+          )
+      : null;
+
+    const conditions = [];
+    if (matchingProducts) conditions.push(inArray(schema.inventory.productId, matchingProducts));
+    if (categoryId) {
+      conditions.push(
+        inArray(
+          schema.inventory.productId,
+          db
+            .select({ id: schema.products.id })
+            .from(schema.products)
+            .where(eq(schema.products.categoryId, categoryId)),
+        ),
+      );
+    }
+    const where = conditions.length ? and(...conditions) : undefined;
+
     if (lowStock) {
-      const allInv = await db.query.inventory.findMany({ with: { product: true } });
+      const allInv = await db.query.inventory.findMany({ where, with: { product: true } });
       const filtered = allInv.filter((inv) => inv.product.minStock > 0 && inv.quantity < inv.product.minStock);
       const paginated = filtered.slice(offset, offset + limit);
       return { data: paginated, total: filtered.length, page, limit };
     }
 
     const data = await db.query.inventory.findMany({
+      where,
       with: { product: true },
       limit,
       offset,
     });
-    const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(schema.inventory);
+    const [{ value: total }] = await db
+      .select({ value: sql<number>`count(*)::int` })
+      .from(schema.inventory)
+      .where(where);
 
     return { data, total, page, limit };
   },
