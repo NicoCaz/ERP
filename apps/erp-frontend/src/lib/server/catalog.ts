@@ -128,6 +128,7 @@ export const catalogService = {
     const data = await db.query.products.findMany({
       where,
       with: {
+        category: true,
         prices: { with: { priceTier: true } },
         inventory: true,
       },
