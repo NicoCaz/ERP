@@ -1,0 +1,3 @@
+# Derivados pesados: se regeneran con catalog.py / match.py a partir de los ZIP de SEPA
+sepa_catalogo.csv
+candidatos.csv
