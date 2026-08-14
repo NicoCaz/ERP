@@ -7,14 +7,22 @@ import type { PageServerLoad, Actions } from './$types';
 
 import { expenseSchema } from './schema';
 
-export const load: PageServerLoad = async () => {
-	const result = await expenseService.findAll({}).catch(() => ({ data: [], total: 0 }));
+export const load: PageServerLoad = async ({ url }) => {
+	const page = Number(url.searchParams.get('page')) || 1;
+	const limit = Number(url.searchParams.get('limit')) || 50;
+
+	const result = await expenseService
+		.findAll({ page, limit })
+		.catch(() => ({ data: [], total: 0 }));
 	// @ts-expect-error Zod version mismatch
 	const form = await superValidate<z.infer<typeof expenseSchema>, any>(zod(expenseSchema));
 
 	return {
 		form,
-		expenses: result.data
+		expenses: result.data,
+		total: result.total,
+		page,
+		limit
 	};
 };
 

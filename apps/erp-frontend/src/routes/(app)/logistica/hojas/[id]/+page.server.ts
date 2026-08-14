@@ -8,10 +8,13 @@ export const load: PageServerLoad = async ({ params }) => {
 
 	try {
 		const route = await deliveryRouteService.findById(id);
-		const { data: orders } = await orderService.findAll({}).catch(() => ({ data: [] }));
+		// Se filtra por estado en la base y sin cortar por pagina: con el limite por defecto,
+		// un pedido confirmado viejo no aparecia como asignable a esta hoja de ruta.
+		const { data: orders } = await orderService
+			.findAll({ status: 'CONFIRMED', limit: 10_000 })
+			.catch(() => ({ data: [] }));
 
-		// Orders eligible for route assignment: CONFIRMED and without any route assigned
-		const eligibleOrders = orders.filter((o: any) => o.status === 'CONFIRMED' && !o.deliveryRouteId);
+		const eligibleOrders = orders.filter((o: any) => !o.deliveryRouteId);
 
 		return {
 			route,

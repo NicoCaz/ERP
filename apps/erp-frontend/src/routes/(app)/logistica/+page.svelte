@@ -9,6 +9,10 @@
 
 	let { data } = $props();
 
+	// El paginado de hojas de ruta es server-side.
+	let lastPage = $derived(Math.max(1, Math.ceil(data.total / data.limit)));
+	const pageUrl = (page: number) => `/logistica?page=${page}&limit=${data.limit}`;
+
 	let activeTab = $state<'routes' | 'drivers'>('routes');
 	let showCreateRoute = $state(false);
 	let showCreateDriver = $state(false);
@@ -206,6 +210,19 @@
 				{/each}
 			</Table.Body>
 		</Table.Root>
+		{#if data.total > data.limit}
+			<div class="flex justify-center items-center gap-2 border-t p-3">
+				{#if data.page > 1}
+					<Button variant="outline" size="sm" href={pageUrl(data.page - 1)}>Anterior</Button>
+				{/if}
+				<span class="px-2 text-sm text-muted-foreground">
+					Página {data.page} de {lastPage} · {data.total} hojas de ruta
+				</span>
+				{#if data.page < lastPage}
+					<Button variant="outline" size="sm" href={pageUrl(data.page + 1)}>Siguiente</Button>
+				{/if}
+			</div>
+		{/if}
 	</div>
 {:else}
 	{#if showCreateDriver}

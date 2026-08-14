@@ -249,51 +249,51 @@ export const inventoryService = {
     const { search, categoryId, lowStock, page = 1, limit = 50 } = filters;
     const offset = (page - 1) * limit;
 
-    // El filtro es por nombre/SKU del producto, que vive en la tabla de al lado:
-    // se resuelve con un subselect de ids en vez de un join, para no romper la relational query.
-    const matchingProducts = search
-      ? db
-          .select({ id: schema.products.id })
-          .from(schema.products)
-          .where(
-            or(ilike(schema.products.name, `%${search}%`), ilike(schema.products.sku, `%${search}%`)),
-          )
-      : null;
-
-    const conditions = [];
-    if (matchingProducts) conditions.push(inArray(schema.inventory.productId, matchingProducts));
-    if (categoryId) {
+    // Se lista desde Product, no desde Inventory: la fila de inventario recien nace cuando
+    // entra stock, asi que un catalogo sin movimientos no mostraria ni un producto. Los que
+    // todavia no tienen movimientos aparecen en cero, que es su stock real.
+    const conditions = [eq(schema.products.isActive, true)];
+    if (search) {
       conditions.push(
-        inArray(
-          schema.inventory.productId,
-          db
-            .select({ id: schema.products.id })
-            .from(schema.products)
-            .where(eq(schema.products.categoryId, categoryId)),
-        ),
+        or(ilike(schema.products.name, `%${search}%`), ilike(schema.products.sku, `%${search}%`))!,
       );
     }
-    const where = conditions.length ? and(...conditions) : undefined;
+    if (categoryId) conditions.push(eq(schema.products.categoryId, categoryId));
+    const where = and(...conditions);
+
+    const toRow = (p: typeof schema.products.$inferSelect & { inventory: typeof schema.inventory.$inferSelect | null }) => {
+      const { inventory: inv, ...product } = p;
+      return {
+        id: inv?.id ?? p.id,
+        productId: p.id,
+        quantity: inv?.quantity ?? 0,
+        avgCost: inv?.avgCost ?? '0',
+        version: inv?.version ?? 0,
+        product,
+      };
+    };
 
     if (lowStock) {
-      const allInv = await db.query.inventory.findMany({ where, with: { product: true } });
-      const filtered = allInv.filter((inv) => inv.product.minStock > 0 && inv.quantity < inv.product.minStock);
-      const paginated = filtered.slice(offset, offset + limit);
-      return { data: paginated, total: filtered.length, page, limit };
+      const all = await db.query.products.findMany({ where, with: { inventory: true } });
+      const filtered = all
+        .map(toRow)
+        .filter((row) => row.product.minStock > 0 && row.quantity < row.product.minStock);
+      return { data: filtered.slice(offset, offset + limit), total: filtered.length, page, limit };
     }
 
-    const data = await db.query.inventory.findMany({
+    const rows = await db.query.products.findMany({
       where,
-      with: { product: true },
+      with: { inventory: true },
+      orderBy: (p, { asc }) => asc(p.name),
       limit,
       offset,
     });
     const [{ value: total }] = await db
       .select({ value: sql<number>`count(*)::int` })
-      .from(schema.inventory)
+      .from(schema.products)
       .where(where);
 
-    return { data, total, page, limit };
+    return { data: rows.map(toRow), total, page, limit };
   },
 
   async findMovements(filters: { productId?: string; type?: string; from?: string; to?: string; page?: number; limit?: number } = {}) {

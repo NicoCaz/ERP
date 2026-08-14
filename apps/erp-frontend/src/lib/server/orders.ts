@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { db, schema, type DB } from './db';
 import { BusinessError } from './catalog';
 import { inventoryService } from './inventory';
@@ -239,17 +239,38 @@ export const orderService = {
   async findAll(filters: {
     page?: number;
     limit?: number;
+    search?: string;
     status?: string;
     clientId?: string;
     from?: string;
     to?: string;
   } = {}) {
-    const { page = 1, limit = 50, status, clientId, from, to } = filters;
+    const { page = 1, limit = 50, search, status, clientId, from, to } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
     if (status) conditions.push(eq(schema.orders.status, status as OrderStatus));
     if (clientId) conditions.push(eq(schema.orders.clientId, clientId));
+    if (search) {
+      // Se busca por nombre de cliente (tabla de al lado, via subselect) o por id de pedido.
+      conditions.push(
+        or(
+          inArray(
+            schema.orders.clientId,
+            db
+              .select({ id: schema.clients.id })
+              .from(schema.clients)
+              .where(
+                or(
+                  ilike(schema.clients.name, `%${search}%`),
+                  ilike(schema.clients.businessName, `%${search}%`),
+                ),
+              ),
+          ),
+          sql`${schema.orders.id}::text ILIKE ${'%' + search + '%'}`,
+        )!,
+      );
+    }
     if (from) conditions.push(gte(schema.orders.createdAt, new Date(from)));
     if (to) conditions.push(lte(schema.orders.createdAt, endOfDay(to)));
     const where = conditions.length ? and(...conditions) : undefined;

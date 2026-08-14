@@ -15,6 +15,10 @@
 
 	let { data, form: pageForm } = $props();
 
+	// El paginado es server-side: la lista entera no entra en una pagina.
+	let lastPage = $derived(Math.max(1, Math.ceil(data.total / data.limit)));
+	const pageUrl = (page: number) => `/gastos?page=${page}&limit=${data.limit}`;
+
 	// svelte-ignore state_referenced_locally
 	const form = superForm<z.infer<typeof expenseSchema>>(data.form as any, {
 		// @ts-expect-error Zod version mismatch
@@ -105,6 +109,19 @@
 				{/each}
 			</Table.Body>
 		</Table.Root>
+		{#if data.total > data.limit}
+			<div class="flex justify-center items-center gap-2 border-t p-3">
+				{#if data.page > 1}
+					<Button variant="outline" size="sm" href={pageUrl(data.page - 1)}>Anterior</Button>
+				{/if}
+				<span class="px-2 text-sm text-muted-foreground">
+					Página {data.page} de {lastPage} · {data.total} gastos
+				</span>
+				{#if data.page < lastPage}
+					<Button variant="outline" size="sm" href={pageUrl(data.page + 1)}>Siguiente</Button>
+				{/if}
+			</div>
+		{/if}
 	</div>
 
 	<div class="rounded-md border p-4 bg-card h-fit">

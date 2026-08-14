@@ -6,15 +6,11 @@
 	import PlusIcon from "@lucide/svelte/icons/plus";
 
 	let { data } = $props();
-	let searchQuery = $state("");
 
-	let filteredOrders = $derived(
-		data.orders.filter((order: any) =>
-			order.client.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-			(order.client.businessName && order.client.businessName.toLowerCase().includes(searchQuery.toLowerCase())) ||
-			order.id.toLowerCase().includes(searchQuery.toLowerCase())
-		)
-	);
+	// La busqueda y el paginado son server-side: la lista entera no entra en una pagina.
+	let lastPage = $derived(Math.max(1, Math.ceil(data.total / data.limit)));
+	const pageUrl = (page: number) =>
+		`/ventas/pedidos?q=${encodeURIComponent(data.q)}&page=${page}&limit=${data.limit}`;
 
 	function formatDate(iso: string) {
 		return new Date(iso).toLocaleDateString('es-AR', {
@@ -39,13 +35,21 @@
 	{/if}
 </div>
 
-<div class="flex items-center py-4">
+<form method="GET" class="flex items-center gap-2 py-4">
 	<Input
+		name="q"
 		placeholder="Buscar por cliente o Nro..."
 		class="max-w-sm"
-		bind:value={searchQuery}
+		value={data.q}
 	/>
-</div>
+	<Button type="submit" variant="secondary">Buscar</Button>
+	{#if data.q}
+		<Button variant="ghost" href="/ventas/pedidos">Limpiar</Button>
+	{/if}
+	<span class="ml-auto text-sm text-muted-foreground">
+		{data.total} pedido{data.total === 1 ? '' : 's'}
+	</span>
+</form>
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
@@ -60,7 +64,7 @@
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each filteredOrders as order}
+			{#each data.orders as order}
 				<Table.Row>
 					<Table.Cell class="font-medium font-mono text-xs">{order.id.split('-')[0].toUpperCase()}</Table.Cell>
 					<Table.Cell>
@@ -97,3 +101,17 @@
 		</Table.Body>
 	</Table.Root>
 </div>
+
+{#if data.total > data.limit}
+	<div class="flex justify-center gap-2 mt-4">
+		{#if data.page > 1}
+			<Button variant="outline" href={pageUrl(data.page - 1)}>Anterior</Button>
+		{/if}
+		<span class="flex items-center px-4 text-sm text-muted-foreground">
+			Página {data.page} de {lastPage}
+		</span>
+		{#if data.page < lastPage}
+			<Button variant="outline" href={pageUrl(data.page + 1)}>Siguiente</Button>
+		{/if}
+	</div>
+{/if}
