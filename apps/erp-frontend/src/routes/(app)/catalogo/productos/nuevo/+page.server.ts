@@ -29,9 +29,10 @@ export const actions: Actions = {
 		}
 
 		try {
-			const { price, imageUrl, minStock, ...productData } = form.data;
+			const { price, imageUrl, minStock, sku, ...productData } = form.data;
 			const product = await catalogService.createProduct({
 				...productData,
+				sku: sku || undefined,
 				imageUrl: imageUrl || undefined,
 				minStock
 			});

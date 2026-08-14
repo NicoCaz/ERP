@@ -9,7 +9,7 @@
 
 	interface InventoryProduct {
 		name: string;
-		sku: string;
+		sku: string | null;
 		unitLabel: string;
 		minStock?: number;
 		imageUrl?: string;
@@ -29,7 +29,7 @@
 	let filteredInventory = $derived(
 		data.inventory.filter((item) =>
 			item.product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-			item.product.sku.toLowerCase().includes(searchQuery.toLowerCase())
+			(item.product.sku ?? '').toLowerCase().includes(searchQuery.toLowerCase())
 		)
 	);
 

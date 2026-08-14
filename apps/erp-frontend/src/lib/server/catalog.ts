@@ -34,7 +34,6 @@ export const CannotDeactivateDefaultTierError = () =>
 
 type NewCategory = Partial<typeof schema.categories.$inferInsert> & { name: string };
 type NewProduct = Partial<typeof schema.products.$inferInsert> & {
-  sku: string;
   name: string;
   categoryId: string;
 };
@@ -151,8 +150,12 @@ export const catalogService = {
   },
 
   async createProduct(data: NewProduct) {
-    const existing = await db.query.products.findFirst({ where: eq(schema.products.sku, data.sku) });
-    if (existing) throw DuplicateSkuError();
+    if (data.sku) {
+      const existing = await db.query.products.findFirst({
+        where: eq(schema.products.sku, data.sku),
+      });
+      if (existing) throw DuplicateSkuError();
+    }
 
     const category = await db.query.categories.findFirst({
       where: eq(schema.categories.id, data.categoryId),

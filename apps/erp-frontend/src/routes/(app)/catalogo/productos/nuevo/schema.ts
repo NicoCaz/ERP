@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 export const productSchema = z.object({
-	sku: z.string().min(3, 'El SKU debe tener al menos 3 caracteres'),
+	// opcional: las lineas agrupadoras (ej. "SKYY SABORIZADOS") no tienen EAN propio
+	sku: z.string().min(3, 'El SKU debe tener al menos 3 caracteres').optional().or(z.literal('')),
 	name: z.string().min(3, 'El nombre debe tener al menos 3 caracteres'),
 	categoryId: z.string().uuid('Debe seleccionar una categoría válida'),
 	unitLabel: z.string().min(1, 'Definí la unidad (ej. unidad, caja, kg)').default('unidad'),

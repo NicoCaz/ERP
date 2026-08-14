@@ -329,7 +329,7 @@ export const inventoryService = {
       return {
         productId: inv.productId,
         productName: inv.product.name,
-        productSku: inv.product.sku,
+        productSku: inv.product.sku ?? '',
         stock: inv.quantity,
         avgCost: Number(inv.avgCost).toFixed(2),
         stockValue: (Number(inv.avgCost) * inv.quantity).toFixed(2),
