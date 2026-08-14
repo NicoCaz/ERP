@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Manual de Uso — ERP Sede de Bebidas</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: #1a1a1a; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 4pt; letter-spacing: -0.5pt; }
+  h2 { font-size: 15pt; margin: 22pt 0 6pt; padding-bottom: 3pt; border-bottom: 2px solid #1e40af; color: #1e40af; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 14pt 0 4pt; color: #111; page-break-after: avoid; }
+  p, li { margin: 4pt 0; }
+  ul, ol { padding-left: 18pt; margin: 4pt 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 9.5pt; page-break-inside: avoid; }
+  th, td { border: 1px solid #d4d4d4; padding: 4pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; }
+  code, kbd { font-family: ui-monospace, Menlo, monospace; font-size: 9pt; background: #f1f5f9; padding: 1pt 3pt; border-radius: 3px; }
+  kbd { border: 1px solid #cbd5e1; font-weight: 600; }
+  .lead { color: #475569; font-size: 11pt; margin: 0 0 14pt; }
+  .box { border-left: 3px solid #1e40af; background: #f8fafc; padding: 7pt 10pt; margin: 8pt 0; page-break-inside: avoid; }
+  .warn { border-left-color: #b91c1c; background: #fef2f2; }
+  .cover { page-break-after: always; padding-top: 55mm; text-align: center; }
+  .cover h1 { font-size: 34pt; }
+  .cover .sub { font-size: 13pt; color: #475569; margin-top: 8pt; }
+  .cover .meta { margin-top: 40mm; font-size: 10pt; color: #64748b; }
+  .toc { page-break-after: always; }
+  .toc ol { font-size: 11pt; line-height: 1.9; }
+  .path { font-family: ui-monospace, Menlo, monospace; font-size: 9pt; color: #1e40af; }
+  h2, h3 { page-break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>Manual de Uso</h1>
+  <div class="sub">ERP Sede de Bebidas — Distribuidora de bebidas y hielo</div>
+  <div class="sub">Backoffice · Caja Local · Caja Distribuidora</div>
+  <div class="meta">Versión 1.0 — Agosto 2026</div>
+</div>
+
+<div class="toc">
+<h2>Contenido</h2>
+<ol>
+  <li>Qué es el sistema y quién usa cada parte</li>
+  <li>Direcciones de acceso y cuentas</li>
+  <li>Ingreso al sistema (login y roles)</li>
+  <li>Caja Local — venta rápida en mostrador</li>
+  <li>Caja Distribuidora — venta mayorista</li>
+  <li>Backoffice: Catálogo</li>
+  <li>Backoffice: Inventario</li>
+  <li>Backoffice: Clientes B2B y cuenta corriente</li>
+  <li>Backoffice: Ventas (pedidos B2B)</li>
+  <li>Backoffice: Logística y hojas de ruta</li>
+  <li>Backoffice: Gastos operativos</li>
+  <li>Backoffice: Reportes</li>
+  <li>Backoffice: Usuarios y Configuración</li>
+  <li>Facturación ARCA (Factura C)</li>
+  <li>Rutina diaria recomendada</li>
+  <li>Problemas frecuentes</li>
+</ol>
+</div>
+
+<h2>1. Qué es el sistema y quién usa cada parte</h2>
+<p class="lead">El ERP maneja los dos canales del negocio: <strong>Local</strong> (mostrador, venta minorista al contado) y <strong>B2B / Distribuidora</strong> (mayorista, con cuenta corriente, precios mayoristas y reparto).</p>
+
+<p>Hay tres pantallas separadas, con distinto propósito:</p>
+<table>
+  <tr><th>Superficie</th><th>Para qué sirve</th><th>Ruta</th></tr>
+  <tr><td><strong>Backoffice / Admin</strong></td><td>Gestión: productos, stock, clientes, pedidos, reparto, gastos, reportes, usuarios</td><td class="path">/</td></tr>
+  <tr><td><strong>Caja Local (POS)</strong></td><td>Venta rápida en mostrador, cobro efectivo/tarjeta, ticket</td><td class="path">/caja</td></tr>
+  <tr><td><strong>Caja Distribuidora</strong></td><td>Venta mayorista en el local: cliente B2B, cuenta corriente, Factura C</td><td class="path">/caja/distribuidora</td></tr>
+</table>
+
+<div class="box">
+<strong>Regla de oro:</strong> toda venta — de mostrador o mayorista — descuenta stock automáticamente. Nunca hace falta "ajustar" el stock después de vender. El ajuste manual es sólo para roturas, faltantes o conteos.
+</div>
+
+<h2>2. Direcciones de acceso y cuentas</h2>
+
+<h3>2.1 Direcciones (URL)</h3>
+<table>
+  <tr><th>Superficie</th><th>Dirección</th></tr>
+  <tr><td>Backoffice / Admin</td><td class="path">https://__DOMINIO__/</td></tr>
+  <tr><td>Caja Local (POS)</td><td class="path">https://__DOMINIO__/caja</td></tr>
+  <tr><td>Caja Distribuidora</td><td class="path">https://__DOMINIO__/caja/distribuidora</td></tr>
+  <tr><td>Login backoffice</td><td class="path">https://__DOMINIO__/login</td></tr>
+  <tr><td>Login de caja</td><td class="path">https://__DOMINIO__/caja/login</td></tr>
+</table>
+<p>En una PC de desarrollo o en la red local, las mismas rutas corren sobre <span class="path">http://localhost:5173</span> (por ejemplo <span class="path">http://localhost:5173/caja</span>). Se levanta con <code>pnpm dev</code>.</p>
+<div class="box">
+Conviene dejar en cada máquina un acceso directo del navegador que apunte <strong>directo a su pantalla</strong>: la PC del mostrador a <span class="path">/caja</span>, la del salón mayorista a <span class="path">/caja/distribuidora</span>. Menos clics y menos chance de abrir la pantalla equivocada.
+</div>
+
+<h3>2.2 Cuentas de acceso</h3>
+<table>
+  <tr><th>Usuario</th><th>Rol</th><th>Contraseña</th><th>Para</th></tr>
+  <tr><td><code>marisol</code></td><td>PROPIETARIO</td><td>__PASS_PROPIETARIO__</td><td>Backoffice completo + las dos cajas</td></tr>
+  <tr><td><code>cajero1</code></td><td>CAJERO_LOCAL</td><td>__PASS_CAJERO__</td><td>Sólo Caja Local (mostrador)</td></tr>
+</table>
+<p>Los usuarios nuevos (por ejemplo un cajero de distribuidora, o un cajero por turno) se crean desde el backoffice en <span class="path">/usuarios</span> → <strong>Nuevo Usuario</strong>, eligiendo el rol. Ver la seccion 13.</p>
+
+<h3>2.3 Cuidado de las contraseñas</h3>
+<p>Este manual contiene credenciales de acceso al sistema. Tratalo como tratás la llave del local:</p>
+<ul>
+  <li>No compartir el archivo por WhatsApp ni por mail a gente ajena al negocio.</li>
+  <li>No imprimirlo y dejarlo pegado al lado de la caja.</li>
+  <li>Cambiar las contraseñas después de entregar el sistema, y cada vez que alguien deja de trabajar, desde <span class="path">/usuarios</span> → <strong>Cambiar Contraseña</strong>.</li>
+  <li>Una cuenta por persona. Si dos personas comparten usuario, el cierre de caja y los movimientos de stock dejan de decir quién hizo qué.</li>
+</ul>
+
+<h2>3. Ingreso al sistema (login y roles)</h2>
+<p>Cada persona entra con su propio usuario y contraseña. El rol define qué pantallas puede abrir.</p>
+<table>
+  <tr><th>Rol</th><th>Backoffice</th><th>Caja Local</th><th>Caja Distribuidora</th></tr>
+  <tr><td>PROPIETARIO</td><td>Sí</td><td>Sí</td><td>Sí</td></tr>
+  <tr><td>ADMIN</td><td>Sí</td><td>Sí</td><td>Sí</td></tr>
+  <tr><td>CAJERO_LOCAL</td><td>No</td><td>Sí</td><td>No</td></tr>
+  <tr><td>CAJERO_DISTRIBUIDORA</td><td>No</td><td>No</td><td>Sí</td></tr>
+</table>
+<p>Si un cajero intenta abrir una pantalla que no le corresponde, el sistema lo redirige a la suya. Esto no es un error: es el control de acceso funcionando.</p>
+<p>Para salir: <strong>Salir</strong> en la caja (o <kbd>F3</kbd> no cierra sesión, ver atajos) y el menú de usuario en el backoffice.</p>
+
+<h2>4. Caja Local — venta rápida en mostrador</h2>
+
+<h3>4.1 Abrir la caja (una vez por turno)</h3>
+<ol>
+  <li>Entrar a <span class="path">/caja</span>.</li>
+  <li>Botón <strong>Abrir Caja</strong>.</li>
+  <li>Cargar el <strong>Efectivo inicial</strong> — la plata que hay físicamente en el cajón al arrancar.</li>
+</ol>
+<p>Sin caja abierta no se puede vender. Cada caja abierta queda ligada al usuario del turno.</p>
+
+<h3>4.2 Vender</h3>
+<ol>
+  <li><strong>Buscar el producto:</strong> escanear el código de barras o escribir parte del nombre en el buscador. Es donde arranca siempre el foco del teclado.</li>
+  <li><strong><kbd>Enter</kbd></strong> agrega el producto al ticket.</li>
+  <li>Ajustar cantidades en la columna <strong>Cant.</strong> del ticket.</li>
+  <li><strong><kbd>F2</kbd> / Cobrar</strong> abre el cobro.</li>
+  <li>Elegir medio de pago:
+    <ul>
+      <li><strong>Efectivo</strong> — se carga el <em>efectivo recibido</em> y el sistema calcula el <strong>vuelto</strong>.</li>
+      <li><strong>Tarjeta</strong> — puede aplicar recargo (se configura en Configuración).</li>
+      <li><strong>Mixto</strong> — parte en efectivo y parte con tarjeta.</li>
+    </ul>
+  </li>
+  <li>Confirmar. Opcionalmente <strong>Emitir Factura C</strong> y <strong>Imprimir</strong> el ticket.</li>
+</ol>
+
+<h3>4.3 Atajos de teclado</h3>
+<table>
+  <tr><th>Tecla</th><th>Acción</th></tr>
+  <tr><td><kbd>Enter</kbd></td><td>Agregar el producto buscado al ticket</td></tr>
+  <tr><td><kbd>F2</kbd></td><td>Cobrar (abrir el pago)</td></tr>
+  <tr><td><kbd>F3</kbd></td><td>Modo <strong>consultar precio</strong> — busca precios sin agregar al ticket</td></tr>
+  <tr><td><kbd>F4</kbd></td><td>Monto suelto — cobrar un importe libre sin producto</td></tr>
+  <tr><td><kbd>F8</kbd></td><td>Limpiar el carrito</td></tr>
+  <tr><td><kbd>F1</kbd></td><td>Ver la lista de atajos</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Cerrar el modal abierto / cancelar</td></tr>
+</table>
+
+<div class="box">
+<strong>Consultar precio (<kbd>F3</kbd>):</strong> úsalo cuando el cliente pregunta "¿cuánto sale?". Mientras el modo está activo los productos <em>no</em> se suman al ticket. Salir con <kbd>F3</kbd> de nuevo.
+</div>
+
+<h3>4.4 Monto suelto (<kbd>F4</kbd>)</h3>
+<p>Para cobrar algo que no está en el catálogo (un servicio, una diferencia, un ítem ocasional). Se carga descripción y monto. <strong>No descuenta stock.</strong> No abusar: lo que se vende seguido debe ser un producto real, si no los reportes por producto quedan ciegos.</p>
+
+<h3>4.5 Cerrar la caja (fin de turno)</h3>
+<ol>
+  <li>Botón <strong>Cerrar Caja</strong>.</li>
+  <li>El sistema muestra el resumen del turno: <strong>ventas realizadas</strong>, <strong>total vendido</strong>, <strong>cobros en efectivo</strong>, <strong>cobros con tarjeta</strong> y el <strong>efectivo esperado</strong> (inicial + cobros en efectivo).</li>
+  <li>Contar la plata del cajón y cargarla en <strong>Efectivo contado</strong>.</li>
+  <li>Si coincide, aparece <strong>Cuadra perfecto</strong>. Si no, la diferencia queda registrada en el cierre.</li>
+</ol>
+<div class="box warn">
+<strong>No forzar el cuadre.</strong> Cargar el efectivo real contado, incluso con diferencia. La diferencia registrada es información; un cierre "prolijo" pero falso destruye el control de caja.
+</div>
+
+<h2>5. Caja Distribuidora — venta mayorista</h2>
+<p>Misma velocidad que la caja local, pero con cliente identificado y precios mayoristas. Ruta: <span class="path">/caja/distribuidora</span>.</p>
+<ol>
+  <li><strong>Seleccionar el Cliente B2B</strong> (obligatorio). Se busca por nombre; <strong>Cambiar</strong> permite reemplazarlo.</li>
+  <li>Buscar y agregar productos — se toman los precios de la lista <strong>Mayorista</strong>.</li>
+  <li>Elegir <strong>Método de pago</strong>:
+    <ul>
+      <li><strong>Efectivo</strong> / <strong>Tarjeta</strong> / <strong>Transferencia</strong> — cobro al contado.</li>
+      <li><strong>Cuenta Corriente</strong> — la venta queda como deuda del cliente en su ledger.</li>
+    </ul>
+  </li>
+  <li><strong>Confirmar Pedido</strong>. Opcionalmente <strong>Emitir Factura C</strong>.</li>
+</ol>
+<p>Igual que en local: el stock se descuenta al confirmar, y la venta aparece en reportes con canal <em>Distribuidora</em>.</p>
+
+<h2>6. Backoffice: Catálogo</h2>
+<h3>Categorías <span class="path">/catalogo/categorias</span></h3>
+<p>Agrupan los productos (gaseosas, cervezas, hielo, etc.). Crearlas antes de cargar productos.</p>
+
+<h3>Productos <span class="path">/catalogo/productos</span></h3>
+<p>El listado muestra SKU, nombre, categoría, precio base, stock actual y estado.</p>
+<ul>
+  <li><strong>SKU</strong> — código único; es lo que lee el escáner en la caja.</li>
+  <li><strong>Precios</strong> — cada producto tiene precio en la lista <strong>Local</strong> (minorista, la que usa el POS) y en <strong>Mayorista</strong> (la que usan B2B y caja distribuidora).</li>
+  <li><strong>Stock mínimo</strong> — cuando el stock cae por debajo, el producto se marca <em>Stock Bajo</em> en Inventario y en el POS.</li>
+  <li><strong>Foto</strong> — se carga por URL de imagen.</li>
+  <li><strong>Baja</strong> — los productos no se borran, se pasan a <em>Inactivo</em>. Así el historial de ventas sigue siendo legible.</li>
+</ul>
+<div class="box">Cada producto es <strong>una unidad de stock</strong>. No hay packs ni combos: un pack de 6 que se vende como tal se carga como su propio producto.</div>
+
+<h2>7. Backoffice: Inventario</h2>
+
+<h3>Stock Actual <span class="path">/inventario</span></h3>
+<p>Vista principal del depósito: producto, SKU, stock actual, costo promedio (WAC) y estado (<em>Óptimo</em> / <em>Stock Bajo</em> / <em>Sin Stock</em>), con el total valorizado al pie. Es la pantalla para decidir reposición.</p>
+
+<h3>Compras <span class="path">/inventario/compras</span></h3>
+<p>Es la forma correcta de <strong>ingresar mercadería</strong>. Se carga producto, <strong>cantidad</strong>, <strong>costo unitario</strong> y una <strong>referencia</strong> (remito, factura del proveedor).</p>
+<p>El costo unitario recalcula el <strong>costo promedio ponderado (WAC)</strong> del producto. De ahí sale el margen real de cada venta.</p>
+<div class="box warn">
+<strong>Cargar el costo real de cada compra.</strong> Un costo mal cargado deforma el WAC y, con él, todos los márgenes y la ganancia de los reportes. La producción de hielo se ingresa igual: como compra/batch, con su costo por bolsa.
+</div>
+
+<h3>Ajuste Manual <span class="path">/inventario/ajuste</span></h3>
+<p>Sólo para corregir la realidad física: roturas, vencimientos, faltantes, diferencia de conteo. Pide producto, cantidad y un <strong>motivo / referencia obligatorio</strong>. No usar para ventas ni para compras.</p>
+
+<h3>Movimientos <span class="path">/inventario/movimientos</span></h3>
+<p>Auditoría: todo lo que entró y salió, con fecha, tipo, cantidad y referencia. Es la primera pantalla a mirar cuando un stock "no cierra".</p>
+
+<h3>Valorizado <span class="path">/inventario/valorizado</span></h3>
+<p>Cuánta plata hay en el depósito: por producto, stock × costo promedio (<strong>Valor en Stock</strong>) y stock × precio de venta (<strong>Valor Venta</strong>), con totales.</p>
+
+<h2>8. Backoffice: Clientes B2B y cuenta corriente</h2>
+
+<h3>Listado <span class="path">/clientes</span></h3>
+<p>Nombre, CUIT, <strong>saldo de cuenta corriente</strong> y estado. El saldo es la deuda acumulada por compras a plazo.</p>
+
+<h3>Nuevo Cliente <span class="path">/clientes/nuevo</span></h3>
+<p>Datos: nombre / razón social (obligatorio), nombre de fantasía, CUIT, teléfono, email, dirección de envío y <strong>lista de precios</strong> (General/Local o Mayorista).</p>
+
+<h3>Detalle de cliente <span class="path">/clientes/:id</span></h3>
+<p>Además de editar los datos, desde acá se administra la cuenta corriente:</p>
+<ul>
+  <li><strong>Saldo en Cuenta Corriente</strong> — deuda acumulada por compras a plazo.</li>
+  <li><strong>Registrar Pago</strong> — cuando el cliente paga (total o parcial), se carga el monto y una descripción. El saldo baja.</li>
+  <li><strong>Estado del Cliente</strong> — se desactiva en lugar de borrarse.</li>
+</ul>
+<div class="box">Cada cargo y cada pago quedan como asientos en el ledger del cliente. Nunca se "edita" un saldo a mano: se registra el movimiento que lo explica.</div>
+
+<h2>9. Backoffice: Ventas (pedidos B2B)</h2>
+
+<h3>Nuevo Pedido <span class="path">/ventas/pedidos/nuevo</span></h3>
+<p>Para el pedido que se toma por teléfono/WhatsApp y se reparte después.</p>
+<ol>
+  <li>Elegir el <strong>cliente</strong>.</li>
+  <li>Agregar productos: se sugiere el precio mayorista y se puede sobrescribir el <strong>Precio ($)</strong> si se da un descuento. El precio de lista queda igualmente registrado, así los reportes muestran cuánto se descontó.</li>
+  <li><strong>Medio de Pago</strong>: Efectivo (contado), Transferencia, Tarjeta, o <strong>Cuenta Corriente</strong> (a plazo).</li>
+  <li><strong>Estado del Pedido</strong>: <em>Borrador (Pendiente)</em>, <em>Confirmado (Listo para Despacho)</em> o <em>Entregado</em>.</li>
+  <li>Revisar el <strong>Resumen del Pedido</strong> y el total a facturar, y guardar.</li>
+</ol>
+
+<h3>Listado de Pedidos <span class="path">/ventas/pedidos</span></h3>
+<p>Historial con número de orden, cliente, fecha, total y estado (Borrador / Confirmado / Entregado / Cancelado). Los pedidos no se borran: se cancelan.</p>
+<div class="box">
+Los pedidos en estado <strong>Confirmado</strong> son los que quedan disponibles para asignar a una hoja de ruta.
+</div>
+
+<h2>10. Backoffice: Logística y hojas de ruta</h2>
+<p><span class="path">/logistica</span> — organiza el reparto del día.</p>
+
+<h3>Repartidores</h3>
+<p><strong>Nuevo Repartidor</strong>: nombre completo, contacto y patente del vehículo. Los repartidores no tienen usuario ni login; existen para poder medir el reparto por persona.</p>
+
+<h3>Hoja de ruta</h3>
+<ol>
+  <li><strong>Nueva Hoja de Ruta</strong>: repartidor / chofer, patente, <strong>fecha de reparto</strong> y notas o instrucciones.</li>
+  <li><strong>Asignar Pedidos Confirmados</strong>: se eligen los pedidos que van en ese viaje.</li>
+  <li><strong>Guardar Hoja de Ruta</strong>.</li>
+  <li>Al avanzar el día, mover el estado: <em>Pendiente</em> → <em>En Reparto</em> → <em>Completado</em> (o <em>Cancelado</em>).</li>
+</ol>
+<p>Sirve para saber en todo momento qué mercadería está en la calle y con quién.</p>
+
+<h2>11. Backoffice: Gastos operativos</h2>
+<p><span class="path">/gastos</span> — <strong>Nuevo Gasto</strong> con fecha, categoría (combustible, luz, alquiler, sueldos, mantenimiento), descripción y monto. El listado muestra el total activo; un gasto mal cargado se <em>anula</em>, no se borra.</p>
+<div class="box warn">
+Sin los gastos cargados, el reporte de ganancia miente: muestra el margen bruto de la mercadería, no lo que queda en el bolsillo. Cargar los gastos al menos una vez por semana.
+</div>
+
+<h2>12. Backoffice: Reportes</h2>
+<p><span class="path">/reportes</span> — se elige un rango <strong>Desde / Hasta</strong> y se toca <strong>Aplicar</strong>.</p>
+<table>
+  <tr><th>Métrica</th><th>Qué responde</th></tr>
+  <tr><td>Ingresos</td><td>Cuánto se vendió en el período</td></tr>
+  <tr><td>Costo</td><td>Costo de la mercadería vendida (según WAC)</td></tr>
+  <tr><td>Ganancia / Margen %</td><td>Lo que quedó y qué porcentaje representa</td></tr>
+  <tr><td>Cantidad de Ventas / Operaciones</td><td>Volumen de transacciones</td></tr>
+  <tr><td>Ticket Promedio</td><td>Cuánto gasta en promedio cada operación</td></tr>
+  <tr><td>Productos Más Vendidos</td><td>Unidades, total y margen por producto</td></tr>
+  <tr><td>Métodos de Pago</td><td>Cuánto entró por efectivo, tarjeta, transferencia, cuenta corriente</td></tr>
+</table>
+<p>Los reportes se pueden exportar a CSV para trabajarlos en planilla.</p>
+
+<h2>13. Backoffice: Usuarios y Configuración</h2>
+
+<h3>Usuarios <span class="path">/usuarios</span></h3>
+<p><strong>Nuevo Usuario</strong>: usuario, contraseña y <strong>rol</strong>. Desde el listado se puede <strong>Cambiar Contraseña</strong> y activar/desactivar la cuenta.</p>
+<div class="box warn">
+<strong>Un usuario por persona.</strong> La caja, el cierre de turno y los movimientos de stock quedan atribuidos al usuario que los hizo: con usuarios compartidos se pierde toda la trazabilidad. Cuando alguien deja de trabajar, se <em>desactiva</em> la cuenta — no se reasigna a otra persona.
+</div>
+
+<h3>Configuración <span class="path">/configuracion</span></h3>
+<p>Datos que salen impresos y afectan el cobro:</p>
+<ul>
+  <li><strong>Nombre del Negocio</strong>, <strong>Dirección</strong>, <strong>Teléfono</strong> — encabezado del ticket.</li>
+  <li><strong>Pie de Ticket</strong> — texto libre al final del comprobante.</li>
+  <li><strong>WhatsApp</strong> — número para el catálogo / contacto.</li>
+  <li><strong>Recargo Tarjeta (%)</strong> — porcentaje que el POS aplica a los cobros con tarjeta.</li>
+</ul>
+
+<h2>14. Facturación ARCA (Factura C)</h2>
+<p>La facturación electrónica es <strong>opcional por venta</strong>. En el cobro de la caja local y al confirmar en la caja distribuidora aparece <strong>Emitir Factura C</strong> (tipo 11, monotributista).</p>
+<ul>
+  <li>Si se tilda, el sistema pide el CAE a ARCA y guarda la factura asociada a la venta.</li>
+  <li>Si ARCA no responde o rechaza, <strong>la venta no se pierde</strong>: queda registrada y la factura puede reintentarse.</li>
+  <li>Sin certificados configurados, el sistema opera en modo de prueba: emite comprobantes falsos válidos sólo para test. No usarlo como comprobante real.</li>
+</ul>
+
+<h2>15. Rutina diaria recomendada</h2>
+<h3>A la mañana</h3>
+<ol>
+  <li>Cajero: <strong>Abrir Caja</strong> con el efectivo inicial contado.</li>
+  <li>Admin: revisar <span class="path">/inventario</span> — ver los <em>Stock Bajo</em> y pedir reposición.</li>
+  <li>Admin: armar las <strong>hojas de ruta</strong> del día con los pedidos confirmados.</li>
+</ol>
+<h3>Durante el día</h3>
+<ol>
+  <li>Mostrador: vender por la <strong>Caja Local</strong>.</li>
+  <li>Mayoristas presentes: <strong>Caja Distribuidora</strong> con el cliente seleccionado.</li>
+  <li>Pedidos por teléfono/WhatsApp: <strong>Nuevo Pedido</strong> en Ventas, estado <em>Confirmado</em>.</li>
+  <li>Mercadería que llega del proveedor: cargarla en <strong>Compras</strong> con su costo, el mismo día.</li>
+</ol>
+<h3>A la noche</h3>
+<ol>
+  <li>Cajero: <strong>Cerrar Caja</strong> contando el efectivo real.</li>
+  <li>Admin: pasar las hojas de ruta a <em>Completado</em>.</li>
+  <li>Admin: registrar los <strong>pagos de clientes</strong> recibidos en el día.</li>
+  <li>Admin: cargar los <strong>gastos</strong> del día.</li>
+</ol>
+<h3>Semanal</h3>
+<ol>
+  <li><span class="path">/reportes</span> de la semana: ganancia, margen, productos más vendidos.</li>
+  <li><span class="path">/clientes</span>: revisar saldos de cuenta corriente y reclamar los atrasados.</li>
+  <li><span class="path">/inventario/valorizado</span>: cuánta plata está inmovilizada en depósito.</li>
+</ol>
+
+<h2>16. Problemas frecuentes</h2>
+<table>
+  <tr><th>Síntoma</th><th>Causa probable / qué hacer</th></tr>
+  <tr><td>No puedo vender en la caja</td><td>La caja no está abierta. <strong>Abrir Caja</strong> con el efectivo inicial.</td></tr>
+  <tr><td>El escáner no encuentra el producto</td><td>El SKU del producto no coincide con el código de barras. Corregir el SKU en <span class="path">/catalogo/productos</span>.</td></tr>
+  <tr><td>Al entrar me manda a otra pantalla</td><td>El rol del usuario no tiene acceso a esa superficie. Es el control de acceso, no una falla.</td></tr>
+  <tr><td>El stock no coincide con el depósito</td><td>Revisar <span class="path">/inventario/movimientos</span> para ver qué movimiento falta o sobra; recién después hacer el <strong>Ajuste Manual</strong> con motivo.</td></tr>
+  <tr><td>El margen del reporte parece irreal</td><td>Compras cargadas sin costo unitario correcto: el WAC quedó deformado. Revisar <span class="path">/inventario/compras</span>.</td></tr>
+  <tr><td>La ganancia no coincide con la plata que quedó</td><td>Faltan gastos cargados en <span class="path">/gastos</span>.</td></tr>
+  <tr><td>El cierre de caja no cuadra</td><td>Cargar el efectivo real contado. Revisar si hubo un cobro mixto mal cargado o un vuelto mal entregado.</td></tr>
+  <tr><td>El cliente dice que ya pagó y sigue con saldo</td><td>El pago no fue registrado en el detalle del cliente. <strong>Registrar Pago</strong> con la fecha y descripción correctas.</td></tr>
+  <tr><td>La factura no se emitió</td><td>ARCA no respondió. La venta está registrada igual; reintentar la emisión.</td></tr>
+  <tr><td>Un producto ya no se vende</td><td>Pasarlo a <em>Inactivo</em>. Nunca borrarlo: rompería el historial.</td></tr>
+</table>
+
+</body>
+</html>

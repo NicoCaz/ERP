@@ -77,7 +77,7 @@ export const actions: Actions = {
 
 		try {
 			const route = await deliveryRouteService.create({
-				date: new Date(date).toISOString(),
+				date,
 				driverId,
 				vehiclePlate,
 				notes
