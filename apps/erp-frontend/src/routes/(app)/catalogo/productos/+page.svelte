@@ -11,7 +11,7 @@
 	let filteredProducts = $derived(
 		data.products.filter((p: any) =>
 			p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-			p.sku.toLowerCase().includes(searchQuery.toLowerCase())
+			(p.sku ?? '').toLowerCase().includes(searchQuery.toLowerCase())
 		)
 	);
 

@@ -3,7 +3,7 @@ import { api, type FetchOptions } from './caja-api';
 export interface PosProduct {
 	id: string;
 	name: string;
-	sku: string;
+	sku: string | null;
 	barcode: string | null;
 	imageUrl: string | null;
 	unitLabel: string;
@@ -54,7 +54,7 @@ export interface SaleResponseItem {
 	unitPrice: string | number;
 	subtotal: string | number;
 	description: string | null;
-	product: { name: string; sku: string; barcode: string | null };
+	product: { name: string; sku: string | null; barcode: string | null };
 }
 
 export interface SaleResponsePayment {

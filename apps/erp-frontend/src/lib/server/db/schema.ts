@@ -91,7 +91,8 @@ export const categories = pgTable("Category", {
 
 export const products = pgTable("Product", {
   id: uuidPk(),
-  sku: text("sku").notNull().unique(),
+  // opcional: las lineas agrupadoras (ej. "SKYY SABORIZADOS") no tienen EAN propio
+  sku: text("sku").unique(),
   name: text("name").notNull(),
   description: text("description"),
   barcode: text("barcode").unique(),

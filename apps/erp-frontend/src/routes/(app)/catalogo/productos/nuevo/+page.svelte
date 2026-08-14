@@ -43,8 +43,9 @@
 				<Form.Field {form} name="sku">
 					<Form.Control>
 						{#snippet children({ props })}
-							<Form.Label>Código (SKU) *</Form.Label>
-							<Input {...props} bind:value={$formData.sku} placeholder="Ej. COCA-2L" class="font-mono uppercase" />
+							<Form.Label>Código (SKU / EAN)</Form.Label>
+							<Input {...props} bind:value={$formData.sku} placeholder="Ej. 7790895000430" class="font-mono uppercase" />
+							<Form.Description>Opcional. Dejalo vacío en líneas genéricas (ej. "SKYY SABORIZADOS").</Form.Description>
 						{/snippet}
 					</Form.Control>
 					<Form.FieldErrors />
