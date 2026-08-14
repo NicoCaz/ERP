@@ -5,6 +5,7 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
+	import { api } from "$lib/services/api";
 
 	interface User {
 		id: string;
@@ -31,6 +32,41 @@
 	let saving = $state(false);
 	let errorMsg = $state('');
 
+	let showPasswordModal = $state(false);
+	let passwordUser = $state<User | null>(null);
+	let newUserPassword = $state('');
+	let passwordSaving = $state(false);
+	let passwordErrorMsg = $state('');
+
+	function openPasswordModal(user: User) {
+		passwordUser = user;
+		newUserPassword = '';
+		passwordErrorMsg = '';
+		showPasswordModal = true;
+	}
+
+	async function resetPassword() {
+		if (!passwordUser) return;
+		if (!newUserPassword || newUserPassword.length < 6) {
+			passwordErrorMsg = 'La contraseña debe tener al menos 6 caracteres.';
+			return;
+		}
+		passwordSaving = true;
+		passwordErrorMsg = '';
+		try {
+			await api.patch<User>(
+				`/users/${passwordUser.id}`,
+				{ password: newUserPassword },
+				{ token: data.token }
+			);
+			showPasswordModal = false;
+		} catch (e) {
+			passwordErrorMsg = (e as Error).message;
+		} finally {
+			passwordSaving = false;
+		}
+	}
+
 	async function createUser() {
 		if (!newUsername || !newPassword || !newRole) {
 			errorMsg = 'Todos los campos son obligatorios.';
@@ -39,19 +75,11 @@
 		saving = true;
 		errorMsg = '';
 		try {
-			const res = await fetch('/api/users', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					Authorization: `Bearer ${data.token}`
-				},
-				body: JSON.stringify({ username: newUsername, password: newPassword, role: newRole })
-			});
-			if (!res.ok) {
-				const err = await res.json().catch(() => ({ message: 'Error al crear usuario' }));
-				throw new Error(err.message || 'Error al crear usuario');
-			}
-			const user: User = await res.json();
+			const user = await api.post<User>(
+				'/users',
+				{ username: newUsername, password: newPassword, role: newRole },
+				{ token: data.token }
+			);
 			users = [...users, user];
 			showModal = false;
 			newUsername = '';
@@ -66,16 +94,11 @@
 
 	async function toggleActive(user: User) {
 		try {
-			const res = await fetch(`/api/users/${user.id}`, {
-				method: 'PATCH',
-				headers: {
-					'Content-Type': 'application/json',
-					Authorization: `Bearer ${data.token}`
-				},
-				body: JSON.stringify({ isActive: !user.isActive })
-			});
-			if (!res.ok) throw new Error('Error al actualizar usuario');
-			const updated: User = await res.json();
+			const updated = await api.patch<User>(
+				`/users/${user.id}`,
+				{ isActive: !user.isActive },
+				{ token: data.token }
+			);
 			users = users.map(u => u.id === updated.id ? updated : u);
 		} catch (e) {
 			console.error(e);
@@ -84,16 +107,11 @@
 
 	async function updateRole(user: User, role: string) {
 		try {
-			const res = await fetch(`/api/users/${user.id}`, {
-				method: 'PATCH',
-				headers: {
-					'Content-Type': 'application/json',
-					Authorization: `Bearer ${data.token}`
-				},
-				body: JSON.stringify({ role })
-			});
-			if (!res.ok) throw new Error('Error al actualizar rol');
-			const updated: User = await res.json();
+			const updated = await api.patch<User>(
+				`/users/${user.id}`,
+				{ role },
+				{ token: data.token }
+			);
 			users = users.map(u => u.id === updated.id ? updated : u);
 		} catch (e) {
 			console.error(e);
@@ -154,7 +172,10 @@
 						{/if}
 					</Table.Cell>
 					<Table.Cell>{formatDate(user.createdAt)}</Table.Cell>
-					<Table.Cell class="text-right">
+					<Table.Cell class="text-right space-x-2">
+						<Button variant="outline" size="sm" onclick={() => openPasswordModal(user)}>
+							Cambiar Contraseña
+						</Button>
 						<Button
 							variant={user.isActive ? "destructive" : "default"}
 							size="sm"
@@ -212,6 +233,32 @@
 			<Button variant="outline" onclick={() => (showModal = false)}>Cancelar</Button>
 			<Button onclick={createUser} disabled={saving}>
 				{saving ? 'Creando...' : 'Crear Usuario'}
+			</Button>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={showPasswordModal}>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>Cambiar Contraseña</Dialog.Title>
+			<Dialog.Description>Nueva contraseña para {passwordUser?.username}.</Dialog.Description>
+		</Dialog.Header>
+		<div class="space-y-4 py-4">
+			{#if passwordErrorMsg}
+				<div class="p-3 rounded-md bg-destructive/10 text-destructive text-sm font-medium">
+					{passwordErrorMsg}
+				</div>
+			{/if}
+			<div class="space-y-2">
+				<label for="reset-password" class="text-sm font-medium">Nueva Contraseña</label>
+				<Input id="reset-password" type="password" bind:value={newUserPassword} placeholder="••••••••" />
+			</div>
+		</div>
+		<Dialog.Footer>
+			<Button variant="outline" onclick={() => (showPasswordModal = false)}>Cancelar</Button>
+			<Button onclick={resetPassword} disabled={passwordSaving}>
+				{passwordSaving ? 'Guardando...' : 'Guardar'}
 			</Button>
 		</Dialog.Footer>
 	</Dialog.Content>

@@ -93,6 +93,16 @@
 				],
 			},
 			{
+				title: "Gastos",
+				url: "/gastos",
+				items: [
+					{
+						title: "Gastos Operativos",
+						url: "/gastos",
+					},
+				],
+			},
+			{
 				title: "Usuarios",
 				url: "/usuarios",
 				items: [

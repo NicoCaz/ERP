@@ -73,7 +73,7 @@ Spec detallado: [`docs/specs/feature-surfaces.md`](docs/specs/feature-surfaces.m
 | Descuentos visibles | `OrderItem.listPrice` (precio de cascada) se congela siempre, además del `unitPrice` cobrado | Análisis de descuentos: cuánto se regala, a quién |
 | Gastos operativos | Modelo `Expense` plano con categorías (combustible, luz, alquiler, sueldos, mantenimiento) | Ganancia real = ventas − COGS − gastos. Todo en efectivo |
 | Repartidores | Entidad `Driver` mínima (nombre, teléfono) referenciada por `DeliveryRoute` | Reportes por repartidor sin texto libre. Sin login/usuarios |
-| Listas de precios | Solo dos: **Local** (default, POS) y **Mayorista** (todo B2B). `ClientSpecialPrice` para excepciones puntuales | Simplifica gestión; el negocio solo necesita precio minorista y mayorista |
+| Listas de precios | Solo dos: **Local** (default, POS) y **Mayorista** (todo B2B). Sin precio especial por cliente | Simplifica gestión; el negocio solo necesita precio minorista y mayorista |
 | Fotos de productos | `Product.imageUrl` (URL). Se muestra en admin y POS | Sin upload server, URL directa |
 | Stock mínimo | `Product.minStock`. Alerta en admin y POS cuando stock < minStock | Control de reposición |
 | Montos sueltos | Producto genérico "Monto Ajuste" (`isStockManaged=false`) | POS puede cobrar montos libres sin decrementar stock |
@@ -103,7 +103,7 @@ El backend se divide en módulos de dominio, cada uno con responsabilidades estr
 
 ### 2. ClientModule — Los Clientes
 - **Spec:** [`docs/specs/feature-client.md`](docs/specs/feature-client.md)
-- **Modelos:** `Client`, `ClientSpecialPrice`, `AccountTransaction`
+- **Modelos:** `Client`, `AccountTransaction`
 - **Rol:** CRUD de clientes y gestión del ledger de cuentas corrientes. **Único módulo autorizado a tocar `AccountTransaction`.**
 - **Exporta:** `LedgerService`
 
@@ -238,11 +238,10 @@ Solo existen dos listas de precios: **Local** (default, POS) y **Mayorista** (B2
 Siempre usa la lista **Local** (`isDefault=true`). Sin override manual de precio.
 
 ### Pedido B2B
-Cascada de prioridad para resolver `listPrice`:
-1. **`ClientSpecialPrice`** → precio negociado para ese cliente + producto (excepción rara)
-2. **`ProductPrice` del tier Mayorista** → precio mayorista estándar
-3. **`ProductPrice` del tier Local** → fallback si Mayorista no tiene precio
-4. **`unitPrice` en el DTO** (si viene) → override manual del vendedor; si no, `unitPrice = listPrice`
+Cascada de prioridad para resolver `listPrice` (sin precio especial por cliente):
+1. **`ProductPrice` del tier Mayorista** → precio mayorista estándar
+2. **`ProductPrice` del tier Local** → fallback si Mayorista no tiene precio
+3. **`unitPrice` en el DTO** (si viene) → override manual del vendedor; si no, `unitPrice = listPrice`
 
 El `listPrice` siempre se congela para análisis de descuentos.
 

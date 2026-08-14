@@ -61,6 +61,7 @@ export interface SaleResponsePayment {
 	id: string;
 	method: 'CASH' | 'CARD' | 'TRANSFER' | 'ACCOUNT';
 	amount: string | number;
+	surcharge: string | number;
 }
 
 export interface SaleResponse {
@@ -79,6 +80,7 @@ export interface TicketSettings {
 	address: string | null;
 	phone: string | null;
 	ticketFooter: string | null;
+	cardSurchargePercent: string | number;
 }
 
 export const posService = {

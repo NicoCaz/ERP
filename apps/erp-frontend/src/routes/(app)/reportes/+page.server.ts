@@ -1,6 +1,24 @@
 import { api } from '$lib/services/api';
 import type { PageServerLoad } from './$types';
 
+interface BackendSalesSummary {
+	totalRevenue: string;
+	totalCost: string;
+	grossProfit: string;
+	marginPercent: string;
+	averageTicket: string;
+	salesCount: number;
+	byPaymentMethod: Array<{ method: string; total: string; count: number }>;
+	topProducts: Array<{
+		productId: string;
+		name: string;
+		unitsSold: number;
+		revenue: string;
+		cost: string;
+		margin: string;
+	}>;
+}
+
 export interface SalesSummary {
 	totalRevenue: number;
 	totalProfit: number;
@@ -25,6 +43,28 @@ export interface TopProduct {
 	margin: number;
 }
 
+function toSalesSummary(r: BackendSalesSummary): SalesSummary {
+	return {
+		totalRevenue: Number(r.totalRevenue),
+		totalProfit: Number(r.grossProfit),
+		marginPercent: Number(r.marginPercent),
+		averageTicket: Number(r.averageTicket),
+		totalSales: r.salesCount,
+		byPaymentMethod: r.byPaymentMethod.map((pm) => ({
+			method: pm.method,
+			total: Number(pm.total),
+			count: pm.count
+		})),
+		topProducts: r.topProducts.map((p) => ({
+			name: p.name,
+			units: p.unitsSold,
+			revenue: Number(p.revenue),
+			cost: Number(p.cost),
+			margin: Number(p.margin)
+		}))
+	};
+}
+
 export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
 	const token = cookies.get('jwt');
 	const options = { token, fetch };
@@ -36,11 +76,11 @@ export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
 	const to = url.searchParams.get('to') || now.toISOString().split('T')[0];
 
 	try {
-		const report = await api.get<SalesSummary>(
+		const raw = await api.get<BackendSalesSummary>(
 			`/reports/sales-summary?from=${from}&to=${to}`,
 			options
 		);
-		return { report, from, to };
+		return { report: toSalesSummary(raw), from, to };
 	} catch (e) {
 		console.error('Error cargando reporte:', e);
 		return {

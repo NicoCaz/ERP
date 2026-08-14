@@ -19,7 +19,7 @@
 <div class="flex items-center justify-between space-y-2 mb-4">
 	<div>
 		<h2 class="text-3xl font-bold tracking-tight">Clientes</h2>
-		<p class="text-muted-foreground">Gestioná los clientes y límites de crédito B2B.</p>
+		<p class="text-muted-foreground">Gestioná los clientes y sus cuentas corrientes B2B.</p>
 	</div>
 	<div class="flex items-center space-x-2">
 		<Button href="/clientes/nuevo">
@@ -43,7 +43,7 @@
 			<Table.Row>
 				<Table.Head>Nombre</Table.Head>
 				<Table.Head>CUIT</Table.Head>
-				<Table.Head>Límite Crédito</Table.Head>
+				<Table.Head>Saldo Cta. Cte.</Table.Head>
 				<Table.Head>Estado</Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
@@ -59,11 +59,7 @@
 					</Table.Cell>
 					<Table.Cell>{client.cuit || '-'}</Table.Cell>
 					<Table.Cell>
-						{#if client.unlimitedCredit}
-							<Badge variant="outline">Ilimitado</Badge>
-						{:else}
-							${Number(client.creditLimit).toLocaleString('es-AR')}
-						{/if}
+						${Number(client.balance || 0).toLocaleString('es-AR')}
 					</Table.Cell>
 					<Table.Cell>
 						{#if client.isActive}

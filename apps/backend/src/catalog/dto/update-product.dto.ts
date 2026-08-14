@@ -48,4 +48,9 @@ export class UpdateProductDto {
   @IsOptional()
   @IsBoolean()
   isStockManaged?: boolean;
+
+  @ApiPropertyOptional({ example: true, description: 'Activar/desactivar producto' })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
 }

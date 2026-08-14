@@ -59,3 +59,9 @@ export class RouteNotFoundException extends BusinessException {
     super('Hoja de ruta no encontrada', 404, 'ROUTE_NOT_FOUND');
   }
 }
+
+export class OrderNotConfirmedException extends BusinessException {
+  constructor(orderId: string) {
+    super(`El pedido ${orderId} no está confirmado y no puede asignarse a una hoja de ruta`, 409, 'ORDER_NOT_CONFIRMED');
+  }
+}

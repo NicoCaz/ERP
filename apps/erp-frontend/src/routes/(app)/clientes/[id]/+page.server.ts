@@ -16,14 +16,8 @@ export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
 		const priceTiers = await catalogService.getPriceTiers(options).catch(() => []);
 		const ledger = await clientService.getLedger(id, options).catch(() => null);
 
-		// Convert Decimal creditLimit string to number for Zod compatibility
-		const clientData = {
-			...client,
-			creditLimit: Number(client.creditLimit)
-		};
-
 		// @ts-expect-error Zod version mismatch
-		const form = await superValidate(clientData, zod(clientSchema));
+		const form = await superValidate(client, zod(clientSchema));
 
 		return {
 			client,

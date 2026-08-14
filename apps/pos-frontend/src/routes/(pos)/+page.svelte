@@ -83,6 +83,18 @@
 		return cartTotal - c - d;
 	});
 
+	const cardSurchargePercent = Number(settings.cardSurchargePercent) || 0;
+
+	const cardPortion = $derived(() => {
+		if (payMode === 'CARD') return cartTotal;
+		if (payMode === 'SPLIT') return parseFloat(splitCard) || 0;
+		return 0;
+	});
+
+	const cardSurcharge = $derived(() => cardPortion() * (cardSurchargePercent / 100));
+
+	const totalToCharge = $derived(() => cartTotal + cardSurcharge());
+
 	const canConfirmSale = $derived(() => {
 		if (cart.length === 0) return false;
 		if (payMode === 'CASH') {
@@ -354,9 +366,14 @@
 					<div class="flex justify-between text-base font-bold"><span>TOTAL</span><span>${formatMoney(lastSale.total)}</span></div>
 					{#each lastSale.payments as pay (pay.id)}
 						<div class="flex justify-between text-xs text-gray-600 mt-1">
-							<span>{pay.method === 'CASH' ? 'Efectivo' : 'Tarjeta'}</span><span>${formatMoney(pay.amount)}</span>
+							<span>{pay.method === 'CASH' ? 'Efectivo' : 'Tarjeta'}{Number(pay.surcharge) > 0 ? ` (+recargo $${formatMoney(pay.surcharge)})` : ''}</span><span>${formatMoney(pay.amount)}</span>
 						</div>
 					{/each}
+					{#if lastSale.payments.some((p) => Number(p.surcharge) > 0)}
+						<div class="flex justify-between text-sm font-bold mt-1">
+							<span>TOTAL COBRADO</span><span>${formatMoney(lastSale.payments.reduce((s, p) => s + Number(p.amount), 0))}</span>
+						</div>
+					{/if}
 					{#if lastPayMode === 'CASH' && lastCashReceived > Number(lastSale.total)}
 						<div class="flex justify-between text-xs font-bold text-green-700 mt-1">
 							<span>Vuelto</span><span>${formatMoney(lastCashReceived - Number(lastSale.total))}</span>
@@ -531,7 +548,10 @@
 				</div>
 				<div class="mb-4 rounded-lg bg-gray-900 px-4 py-3 text-center">
 					<p class="text-xs text-gray-400">Total a cobrar</p>
-					<p class="text-3xl font-black text-white tabular-nums">${formatMoney(cartTotal)}</p>
+					<p class="text-3xl font-black text-white tabular-nums">${formatMoney(totalToCharge())}</p>
+					{#if cardSurcharge() > 0}
+						<p class="text-[11px] text-amber-400">incluye recargo tarjeta ${formatMoney(cardSurcharge())} ({cardSurchargePercent}%)</p>
+					{/if}
 				</div>
 				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
 					<button onclick={() => { payMode = 'CASH'; cashReceived = String(cartTotal); }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Efectivo</button>
@@ -561,7 +581,10 @@
 					</div>
 				{:else if payMode === 'CARD'}
 					<div class="rounded-lg bg-blue-50 p-4 text-center">
-						<p class="text-sm text-blue-700">Se cobrará <span class="font-bold">${formatMoney(cartTotal)}</span> con tarjeta.</p>
+						<p class="text-sm text-blue-700">Se cobrará <span class="font-bold">${formatMoney(totalToCharge())}</span> con tarjeta.</p>
+						{#if cardSurcharge() > 0}
+							<p class="text-xs text-blue-500 mt-1">Base ${formatMoney(cartTotal)} + recargo {cardSurchargePercent}% (${formatMoney(cardSurcharge())})</p>
+						{/if}
 					</div>
 				{:else}
 					<div class="space-y-3">
@@ -587,6 +610,9 @@
 							<p class="text-center text-xs text-red-500">
 								{splitRemaining() > 0 ? `Faltan $${formatMoney(splitRemaining())}` : `Sobran $${formatMoney(Math.abs(splitRemaining()))}`}
 							</p>
+						{/if}
+						{#if cardSurcharge() > 0}
+							<p class="text-center text-xs text-blue-600">Recargo tarjeta {cardSurchargePercent}%: ${formatMoney(cardSurcharge())} → total ${formatMoney(totalToCharge())}</p>
 						{/if}
 					</div>
 				{/if}

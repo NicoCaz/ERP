@@ -13,6 +13,11 @@ import {
   NotAPurchaseException,
 } from './exceptions/inventory.exceptions';
 
+function endOfDay(dateStr: string): Date {
+  const d = new Date(dateStr);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
+}
+
 @Injectable()
 export class InventoryService {
   constructor(private readonly db: DatabaseService) {}
@@ -178,7 +183,7 @@ export class InventoryService {
     if (from || to) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(from);
-      if (to) where.createdAt.lte = new Date(to);
+      if (to) where.createdAt.lte = endOfDay(to);
     }
 
     const [data, total] = await Promise.all([
@@ -303,7 +308,7 @@ export class InventoryService {
     if (from || to) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(from);
-      if (to) where.createdAt.lte = new Date(to);
+      if (to) where.createdAt.lte = endOfDay(to);
     }
 
     const [data, total] = await Promise.all([
@@ -333,7 +338,7 @@ export class InventoryService {
     if (from || to) {
       dateFilter.createdAt = {};
       if (from) dateFilter.createdAt.gte = new Date(from);
-      if (to) dateFilter.createdAt.lte = new Date(to);
+      if (to) dateFilter.createdAt.lte = endOfDay(to);
     }
 
     const movements = await this.db.stockMovement.findMany({

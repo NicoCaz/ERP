@@ -1,10 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { DeliveryRouteStatus, Prisma } from '@sede/database';
+import { DeliveryRouteStatus, OrderStatus, Prisma } from '@sede/database';
 import { DatabaseService } from '../database/database.service';
 import { CreateDeliveryRouteDto } from './dto/create-delivery-route.dto';
 import { UpdateRouteStatusDto } from './dto/update-route-status.dto';
 import { AssignOrdersDto } from './dto/assign-orders.dto';
-import { RouteNotFoundException, RouteNotModifiableException, OrderAlreadyInRouteException } from './exceptions/sales.exceptions';
+import {
+  RouteNotFoundException,
+  RouteNotModifiableException,
+  OrderAlreadyInRouteException,
+  OrderNotConfirmedException,
+} from './exceptions/sales.exceptions';
+
+function endOfDay(dateStr: string): Date {
+  const d = new Date(dateStr);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
+}
 
 @Injectable()
 export class DeliveryRouteService {
@@ -32,7 +42,7 @@ export class DeliveryRouteService {
     if (from || to) {
       where.date = {};
       if (from) where.date.gte = new Date(from);
-      if (to) where.date.lte = new Date(to);
+      if (to) where.date.lte = endOfDay(to);
     }
 
     const [data, total] = await Promise.all([
@@ -41,7 +51,7 @@ export class DeliveryRouteService {
         skip,
         take: limit,
         orderBy: { date: 'desc' },
-        include: { driver: true },
+        include: { driver: true, _count: { select: { orders: true } } },
       }),
       this.db.deliveryRoute.count({ where }),
     ]);
@@ -64,16 +74,27 @@ export class DeliveryRouteService {
   }
 
   async updateStatus(id: string, dto: UpdateRouteStatusDto) {
-    const route = await this.db.deliveryRoute.findUnique({ where: { id } });
-    if (!route) throw new RouteNotFoundException();
+    return this.db.$transaction(async (tx) => {
+      const route = await tx.deliveryRoute.findUnique({ where: { id } });
+      if (!route) throw new RouteNotFoundException();
 
-    if (route.status === DeliveryRouteStatus.COMPLETED || route.status === DeliveryRouteStatus.CANCELLED) {
-      throw new RouteNotModifiableException();
-    }
+      if (route.status === DeliveryRouteStatus.COMPLETED || route.status === DeliveryRouteStatus.CANCELLED) {
+        throw new RouteNotModifiableException();
+      }
 
-    return this.db.deliveryRoute.update({
-      where: { id },
-      data: { status: dto.status as DeliveryRouteStatus },
+      const updated = await tx.deliveryRoute.update({
+        where: { id },
+        data: { status: dto.status as DeliveryRouteStatus },
+      });
+
+      if (dto.status === DeliveryRouteStatus.COMPLETED) {
+        await tx.order.updateMany({
+          where: { deliveryRouteId: id, status: OrderStatus.CONFIRMED },
+          data: { status: OrderStatus.DELIVERED },
+        });
+      }
+
+      return updated;
     });
   }
 
@@ -94,10 +115,8 @@ export class DeliveryRouteService {
           throw new OrderAlreadyInRouteException(orderId);
         }
 
-        // Only CONFIRMED orders can be assigned
-        if (order.status !== 'CONFIRMED') {
-           // We'll just enforce it silently or skip. Let's just update.
-           // In real-world, we could throw an exception, but let's just make it required via update.
+        if (order.status !== OrderStatus.CONFIRMED) {
+          throw new OrderNotConfirmedException(orderId);
         }
 
         await tx.order.update({

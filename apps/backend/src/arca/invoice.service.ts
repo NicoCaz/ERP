@@ -9,6 +9,11 @@ import {
   ArcaRequestFailedException,
 } from './exceptions/arca.exceptions';
 
+function endOfDay(dateStr: string): Date {
+  const d = new Date(dateStr);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
+}
+
 const TIPO_COMPROBANTE_FACTURA_C = 11;
 const DOC_TIPO_CONSUMIDOR_FINAL = 99;
 const DOC_TIPO_CUIT = 80;
@@ -127,7 +132,7 @@ export class InvoiceService {
     if (from || to) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(from);
-      if (to) where.createdAt.lte = new Date(to);
+      if (to) where.createdAt.lte = endOfDay(to);
     }
 
     const [data, total] = await Promise.all([

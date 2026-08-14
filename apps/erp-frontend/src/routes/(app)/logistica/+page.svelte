@@ -175,7 +175,7 @@
 						<Table.Cell class="font-mono text-muted-foreground">{route.vehiclePlate || 'N/A'}</Table.Cell>
 						<Table.Cell>
 							<Badge variant="secondary">
-								{route.orders?.length || 0}
+								{route._count?.orders ?? route.orders?.length ?? 0}
 							</Badge>
 						</Table.Cell>
 						<Table.Cell class="text-right">

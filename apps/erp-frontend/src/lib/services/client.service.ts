@@ -9,8 +9,6 @@ export interface Client {
 	email?: string;
 	address?: string;
 	priceTierId: string;
-	creditLimit: string | number;
-	unlimitedCredit: boolean;
 	isActive: boolean;
 	balance?: string | number;
 	createdAt: string;
@@ -18,9 +16,6 @@ export interface Client {
 
 export interface ClientLedger {
 	balance: number | string;
-	creditLimit: number | string;
-	unlimitedCredit: boolean;
-	creditAvailable: number | string | null;
 }
 
 export const clientService = {

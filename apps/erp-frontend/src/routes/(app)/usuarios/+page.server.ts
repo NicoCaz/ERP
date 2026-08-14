@@ -15,9 +15,9 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 
 	try {
 		const users = await api.get<User[]>('/users', options);
-		return { users };
+		return { users, token };
 	} catch (e) {
 		console.error('Error cargando usuarios:', e);
-		return { users: [] };
+		return { users: [], token };
 	}
 };

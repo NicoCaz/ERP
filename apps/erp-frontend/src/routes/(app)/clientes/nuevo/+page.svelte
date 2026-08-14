@@ -1,7 +1,6 @@
 <script lang="ts">
 	import * as Form from "$lib/components/ui/form/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
-	import { Switch } from "$lib/components/ui/switch/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { clientSchema } from "./schema";
 	import { superForm } from "sveltekit-superforms";
@@ -102,52 +101,26 @@
 
 		<div class="border rounded-md p-4 space-y-4 bg-muted/20">
 			<h3 class="font-semibold text-lg">Finanzas y Ventas</h3>
-			
-			<div class="grid grid-cols-2 gap-4">
-				<Form.Field {form} name="priceTierId">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>Lista de Precios *</Form.Label>
-							<select 
-								class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-								{...props} 
-								bind:value={$formData.priceTierId}
-							>
-									{#if !data.priceTiers.some(t => t.isDefault)}
-										<option value="">General (Por Defecto)</option>
-									{/if}
-									{#each data.priceTiers as tier}
-										<option value={tier.id}>{tier.name} {tier.isDefault ? '(Por Defecto)' : ''}</option>
-									{/each}
-							</select>
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
 
-				<Form.Field {form} name="creditLimit">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>Límite de Crédito ($)</Form.Label>
-							<Input type="number" {...props} bind:value={$formData.creditLimit} disabled={$formData.unlimitedCredit} />
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
-			</div>
-
-			<Form.Field {form} name="unlimitedCredit" class="flex flex-row items-center justify-between rounded-lg border p-4">
+			<Form.Field {form} name="priceTierId">
 				<Form.Control>
 					{#snippet children({ props })}
-						<div class="space-y-0.5">
-							<Form.Label class="text-base">Crédito Ilimitado</Form.Label>
-							<Form.Description>
-								Permitir a este cliente realizar pedidos sin límite de deuda.
-							</Form.Description>
-						</div>
-						<Switch {...props} bind:checked={$formData.unlimitedCredit} />
+						<Form.Label>Lista de Precios *</Form.Label>
+						<select
+							class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+							{...props}
+							bind:value={$formData.priceTierId}
+						>
+								{#if !data.priceTiers.some(t => t.isDefault)}
+									<option value="">General (Por Defecto)</option>
+								{/if}
+								{#each data.priceTiers as tier}
+									<option value={tier.id}>{tier.name} {tier.isDefault ? '(Por Defecto)' : ''}</option>
+								{/each}
+						</select>
 					{/snippet}
 				</Form.Control>
+				<Form.FieldErrors />
 			</Form.Field>
 		</div>
 

@@ -52,7 +52,7 @@ export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ params, request, cookies, fetch }) => {
+	save: async ({ params, request, cookies, fetch }) => {
 		const token = cookies.get('jwt');
 		const options = { token, fetch };
 		const { id } = params;
@@ -96,5 +96,16 @@ export const actions: Actions = {
 		}
 
 		redirect(303, '/catalogo/productos');
+	},
+
+	toggleActive: async ({ params, cookies, fetch }) => {
+		const token = cookies.get('jwt');
+		const options = { token, fetch };
+		const { id } = params;
+
+		const product = await catalogService.getProductById(id, options);
+		await catalogService.updateProduct(id, { isActive: !product.isActive }, options);
+
+		redirect(303, `/catalogo/productos/${id}`);
 	}
 };

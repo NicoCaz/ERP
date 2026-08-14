@@ -1,4 +1,4 @@
-import { IsString, MinLength, MaxLength, IsOptional, Matches, IsEmail, IsUUID, IsNumber, Min, IsBoolean } from 'class-validator';
+import { IsString, MinLength, MaxLength, IsOptional, Matches, IsEmail, IsUUID } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class CreateClientDto {
@@ -41,15 +41,4 @@ export class CreateClientDto {
   @IsOptional()
   @IsUUID()
   priceTierId?: string;
-
-  @ApiProperty({ required: false, default: 0 })
-  @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  creditLimit?: number;
-
-  @ApiProperty({ required: false, default: false })
-  @IsOptional()
-  @IsBoolean()
-  unlimitedCredit?: boolean;
 }

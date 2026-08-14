@@ -4,7 +4,6 @@ import { DatabaseService } from '../database/database.service';
 import { LedgerService } from './ledger.service';
 import { CreateClientDto } from './dto/create-client.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
-import { SetSpecialPriceDto } from './dto/set-special-price.dto';
 import {
   ClientNotFoundException,
   DuplicateCuitException,
@@ -32,7 +31,7 @@ export class ClientService {
       ];
     }
 
-    const [data, total] = await Promise.all([
+    const [clients, total] = await Promise.all([
       this.db.client.findMany({
         where,
         skip,
@@ -41,6 +40,13 @@ export class ClientService {
       }),
       this.db.client.count({ where }),
     ]);
+
+    const data = await Promise.all(
+      clients.map(async (client) => ({
+        ...client,
+        balance: await this.ledger.getBalance(client.id),
+      })),
+    );
 
     return { data, total, page, limit };
   }
@@ -85,8 +91,6 @@ export class ClientService {
         phone: dto.phone,
         email: dto.email,
         address: dto.address,
-        creditLimit: dto.creditLimit,
-        unlimitedCredit: dto.unlimitedCredit,
         priceTierId,
       },
     });
@@ -115,46 +119,6 @@ export class ClientService {
     await this.db.client.update({
       where: { id },
       data: { isActive: false },
-    });
-  }
-
-  // ─── Precios especiales ───
-  async getSpecialPrices(clientId: string) {
-    const client = await this.db.client.findUnique({ where: { id: clientId } });
-    if (!client) throw new ClientNotFoundException();
-
-    return this.db.clientSpecialPrice.findMany({
-      where: { clientId },
-      include: { product: true },
-    });
-  }
-
-  async setSpecialPrice(clientId: string, dto: SetSpecialPriceDto) {
-    const client = await this.db.client.findUnique({ where: { id: clientId } });
-    if (!client) throw new ClientNotFoundException();
-
-    return this.db.clientSpecialPrice.upsert({
-      where: {
-        clientId_productId: {
-          clientId,
-          productId: dto.productId,
-        },
-      },
-      update: { price: dto.price },
-      create: {
-        clientId,
-        productId: dto.productId,
-        price: dto.price,
-      },
-    });
-  }
-
-  async removeSpecialPrice(clientId: string, productId: string) {
-    const client = await this.db.client.findUnique({ where: { id: clientId } });
-    if (!client) throw new ClientNotFoundException();
-
-    await this.db.clientSpecialPrice.deleteMany({
-      where: { clientId, productId },
     });
   }
 }

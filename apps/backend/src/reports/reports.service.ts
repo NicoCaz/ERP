@@ -2,6 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, OrderStatus, PaymentMethod } from '@sede/database';
 import { DatabaseService } from '../database/database.service';
 
+function endOfDay(dateStr: string): Date {
+  const d = new Date(dateStr);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
+}
+
 export interface SalesSummary {
   totalRevenue: string;
   totalCost: string;
@@ -9,7 +14,7 @@ export interface SalesSummary {
   marginPercent: string;
   averageTicket: string;
   salesCount: number;
-  byPaymentMethod: Record<string, string>;
+  byPaymentMethod: Array<{ method: string; total: string; count: number }>;
   topProducts: Array<{
     productId: string;
     name: string;
@@ -26,11 +31,11 @@ export class ReportsService {
 
   async getSalesSummary(from: string, to: string): Promise<SalesSummary> {
     const fromDate = new Date(from);
-    const toDate = new Date(to);
+    const toDate = endOfDay(to);
 
     const orders = await this.db.order.findMany({
       where: {
-        status: { not: OrderStatus.CANCELLED },
+        status: { in: [OrderStatus.CONFIRMED, OrderStatus.DELIVERED] },
         createdAt: { gte: fromDate, lte: toDate },
       },
       include: {
@@ -52,7 +57,7 @@ export class ReportsService {
       cost: Prisma.Decimal;
     }>();
 
-    const paymentMethodTotals = new Map<string, Prisma.Decimal>();
+    const paymentMethodTotals = new Map<string, { total: Prisma.Decimal; count: number }>();
 
     for (const order of orders) {
       for (const item of order.items) {
@@ -78,8 +83,11 @@ export class ReportsService {
       }
 
       for (const payment of order.payments) {
-        const current = paymentMethodTotals.get(payment.method) ?? zero;
-        paymentMethodTotals.set(payment.method, current.add(payment.amount));
+        const current = paymentMethodTotals.get(payment.method) ?? { total: zero, count: 0 };
+        paymentMethodTotals.set(payment.method, {
+          total: current.total.add(payment.amount),
+          count: current.count + 1,
+        });
       }
     }
 
@@ -92,10 +100,10 @@ export class ReportsService {
       ? grossProfit.div(totalRevenue).mul(100).toDecimalPlaces(2)
       : zero;
 
-    const byPaymentMethod: Record<string, string> = {};
-    for (const method of Object.values(PaymentMethod)) {
-      byPaymentMethod[method] = (paymentMethodTotals.get(method) ?? zero).toFixed(2);
-    }
+    const byPaymentMethod = Object.values(PaymentMethod).map((method) => {
+      const entry = paymentMethodTotals.get(method) ?? { total: zero, count: 0 };
+      return { method, total: entry.total.toFixed(2), count: entry.count };
+    });
 
     const topProducts = [...productMap.entries()]
       .sort((a, b) => b[1].revenue.cmp(a[1].revenue))

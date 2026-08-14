@@ -313,9 +313,8 @@ Este es el flujo más crítico del sistema. **Toda la operación ocurre dentro d
 │                                                                  │
 │  PASO 2: RESOLUCIÓN DE PRECIOS Y COSTOS                          │
 │  ├── Para cada item, resolver listPrice (siempre, por cascada):  │
-│  │   1. ClientSpecialPrice                                       │
-│  │   2. ProductPrice del PriceTier del cliente                   │
-│  │   3. ProductPrice del PriceTier default                       │
+│  │   1. ProductPrice del PriceTier del cliente                   │
+│  │   2. ProductPrice del PriceTier default                       │
 │  ├── unitPrice = override del DTO si vino, sino listPrice        │
 │  ├── unitCost = inventoryService.getAvgCost(tx, productId)       │
 │  └── Calcular subtotales y total (sobre unitPrice)               │
@@ -470,35 +469,25 @@ private async resolveItemPrices(
     // ── listPrice: SIEMPRE se resuelve por cascada (aunque haya override) ──
     let listPrice: Decimal | undefined;
 
-    // 1. Precio especial del cliente
-    const special = await tx.clientSpecialPrice.findUnique({
+    // 1. Precio en el tier del pedido
+    const tierPrice = await tx.productPrice.findUnique({
       where: {
-        clientId_productId: { clientId: dto.clientId, productId: item.productId },
+        productId_priceTierId: { productId: item.productId, priceTierId },
       },
     });
-    if (special) listPrice = special.price;
-
-    if (!listPrice) {
-      // 2. Precio en el tier del pedido
-      const tierPrice = await tx.productPrice.findUnique({
+    if (tierPrice) {
+      listPrice = tierPrice.price;
+    } else if (defaultTier && defaultTier.id !== priceTierId) {
+      // 2. Fallback: precio en el tier default
+      const defaultPrice = await tx.productPrice.findUnique({
         where: {
-          productId_priceTierId: { productId: item.productId, priceTierId },
+          productId_priceTierId: { productId: item.productId, priceTierId: defaultTier.id },
         },
       });
-      if (tierPrice) {
-        listPrice = tierPrice.price;
-      } else if (defaultTier && defaultTier.id !== priceTierId) {
-        // 3. Fallback: precio en el tier default
-        const defaultPrice = await tx.productPrice.findUnique({
-          where: {
-            productId_priceTierId: { productId: item.productId, priceTierId: defaultTier.id },
-          },
-        });
-        if (defaultPrice) listPrice = defaultPrice.price;
-      }
-      if (!listPrice) {
-        throw new PriceNotFoundException(item.productId, priceTierId);
-      }
+      if (defaultPrice) listPrice = defaultPrice.price;
+    }
+    if (!listPrice) {
+      throw new PriceNotFoundException(item.productId, priceTierId);
     }
 
     // ── unitPrice: override manual del vendedor, sino el de lista ──

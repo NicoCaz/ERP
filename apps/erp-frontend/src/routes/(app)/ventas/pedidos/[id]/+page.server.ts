@@ -33,7 +33,11 @@ export const actions: Actions = {
 		}
 
 		try {
-			await api.patch(`/orders/${id}/status`, { status }, options);
+			if (status === 'CANCELLED') {
+				await api.post(`/orders/${id}/cancel`, {}, options);
+			} else {
+				await api.patch(`/orders/${id}/status`, { status }, options);
+			}
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al actualizar el estado.' });
 		}

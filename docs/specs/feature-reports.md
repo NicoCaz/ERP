@@ -15,7 +15,7 @@ Ninguno. Solo lectura sobre: `Order`, `OrderItem`, `Payment`, `Expense`, `StockM
 - **Importa:** Solo `@sede/database`.
 - **Exporta:** Nada.
 
-> **Exclusiones:** ventas excluyen `Order.status = CANCELLED`. Gastos excluyen `Expense.status = CANCELLED`.
+> **Exclusiones:** ventas cuentan solo `Order.status IN [CONFIRMED, DELIVERED]` (los `PENDING` son borradores, no ventas reales; `CANCELLED` tampoco cuenta). Gastos excluyen `Expense.status = CANCELLED`.
 
 ---
 
@@ -61,7 +61,7 @@ Todos los `GET` aceptan `?from` y `?to` (ISO date, default: mes actual), salvo `
 
 ```typescript
 interface SalesSummary {
-  revenue: Decimal;       // sum Order.total (no cancelados)
+  revenue: Decimal;       // sum Order.total (solo CONFIRMED/DELIVERED)
   orderCount: number;
   avgTicket: Decimal;     // revenue / orderCount (0 si no hay pedidos)
 }
@@ -123,8 +123,6 @@ interface ReceivablesReport {
     clientId: string;
     clientName: string;
     balance: Decimal;      // deuda actual
-    creditLimit: Decimal;
-    unlimitedCredit: boolean;
   }[];
 }
 ```

@@ -125,7 +125,6 @@ model Product {
   inventory           Inventory?
   stockMovements      StockMovement[]
   orderItems          OrderItem[]
-  clientSpecialPrices ClientSpecialPrice[]
 
   @@index([categoryId])
 }
@@ -135,6 +134,7 @@ model Product {
 |-------|------|-------|
 | `sku` | String unique | Código de producto. Inmutable post-creación |
 | `unitLabel` | String | "unidad", "botella", "cajón", "bolsa", etc. Solo unidades — sin packs |
+| `isActive` | Boolean | Soft delete/reactivación. `UpdateProductDto` acepta `isActive` — se puede desactivar y reactivar libremente vía `PATCH /api/products/:id` |
 | `version` | Int | **Optimistic locking.** Se incrementa en cada update. El UPDATE usa `WHERE version = expected` |
 
 #### PriceTier
@@ -192,15 +192,12 @@ model Client {
   address         String?
   priceTierId     String    @db.Uuid
   priceTier       PriceTier @relation(fields: [priceTierId], references: [id])
-  creditLimit     Decimal   @default(0) @db.Decimal(12, 2)
-  unlimitedCredit Boolean   @default(false)
   isActive        Boolean   @default(true)
   version         Int       @default(0)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   orders              Order[]
-  specialPrices       ClientSpecialPrice[]
   accountTransactions AccountTransaction[]
 
   @@index([priceTierId])
@@ -212,28 +209,9 @@ model Client {
 | `businessName` | String? | Razón social (si es empresa) |
 | `cuit` | String? unique | CUIT argentino (XX-XXXXXXXX-X). Unicidad con `null`: PostgreSQL permite múltiples `null` en columnas unique, por lo tanto varios clientes sin CUIT pueden coexistir. La capa de dominio debe validar formato cuando se provee |
 | `priceTierId` | UUID | Lista de precios por defecto del cliente |
-| `creditLimit` | Decimal | Tope de deuda. Default `0` = **sin crédito** (paga al contado). `> 0` = tope en ARS |
-| `unlimitedCredit` | Boolean | Default `false`. `true` = crédito ilimitado (ignora `creditLimit`) |
 | `version` | Int | **Optimistic locking.** Previene actualizaciones concurrentes (ej: dos vendedores editando el mismo cliente) |
 
-#### ClientSpecialPrice
-
-```prisma
-model ClientSpecialPrice {
-  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  clientId  String  @db.Uuid
-  client    Client  @relation(fields: [clientId], references: [id])
-  productId String  @db.Uuid
-  product   Product @relation(fields: [productId], references: [id])
-  price     Decimal @db.Decimal(12, 2)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([clientId, productId])
-}
-```
-
-Precio negociado individualmente para un cliente + producto. Tiene prioridad sobre el `ProductPrice` del tier.
+> **Sin límite de crédito ni precio especial por cliente.** El modelo no tiene `creditLimit`/`unlimitedCredit` ni relación a precios negociados por cliente — la cuenta corriente (`AccountTransaction`) solo registra deuda/saldo, sin tope. Ver `feature-client.md`.
 
 #### AccountTransaction
 
@@ -378,7 +356,7 @@ model OrderItem {
 
 | Campo | Notas |
 |-------|-------|
-| `listPrice` | Precio de lista resuelto por la cascada (tier/precio especial), **antes** de cualquier override manual. Permite analizar descuentos: `listPrice - unitPrice` |
+| `listPrice` | Precio de lista resuelto por la cascada de tiers (sin precio especial por cliente), **antes** de cualquier override manual. Permite analizar descuentos: `listPrice - unitPrice` |
 | `unitPrice` | Precio efectivamente cobrado (puede ser override del vendedor) |
 | `unitCost` | Snapshot del `Inventory.avgCost` al momento de la venta. Margen del ítem = `(unitPrice - unitCost) × quantity` |
 | `subtotal` | `unitPrice × quantity` |
@@ -511,7 +489,6 @@ Auth mínima: un solo rol implícito (operador). Sin roles/permisos por ahora. S
 | Constraint | Tabla | Campos |
 |-----------|-------|--------|
 | `@@unique` | `ProductPrice` | `[productId, priceTierId]` |
-| `@@unique` | `ClientSpecialPrice` | `[clientId, productId]` |
 | `@unique` | `Product` | `sku` |
 | `@unique` | `PriceTier` | `name` |
 | `@unique` | `Client` | `cuit` |
@@ -554,21 +531,19 @@ Auth mínima: un solo rol implícito (operador). Sin roles/permisos por ahora. S
 
 **Moneda única: pesos argentinos (ARS).** No hay campo `currency` ni multi-moneda.
 
-Todos los campos monetarios usan `Decimal @db.Decimal(12, 2)` y se almacenan **siempre ≥ 0**, con **una única excepción: `AccountTransaction.balance`**, que puede quedar negativo (saldo a favor del cliente si un pago, credit note o ajuste supera la deuda, **únicamente si el cliente tiene habilitada su cuenta corriente** (`creditLimit > 0` o `unlimitedCredit = true`)). Caso raro pero admitido; no se clampea. Nunca Float ni Number nativo para plata.
+Todos los campos monetarios usan `Decimal @db.Decimal(12, 2)` y se almacenan **siempre ≥ 0**, con **una única excepción: `AccountTransaction.balance`**, que puede quedar negativo (saldo a favor del cliente si un pago, credit note o ajuste supera la deuda) o positivo (deuda) sin ningún tope. Caso raro pero admitido; no se clampea. Nunca Float ni Number nativo para plata.
 
-- En el ledger (`AccountTransaction`): `amount` siempre positivo; CHARGE sube deuda, PAYMENT/CREDIT_NOTE la baja (vía `type`). El `balance` acumulado puede quedar negativo por un pago, credit note o ajuste que exceda la deuda, siempre que el cliente tenga habilitada su cuenta corriente.
+- En el ledger (`AccountTransaction`): `amount` siempre positivo; CHARGE sube deuda, PAYMENT/CREDIT_NOTE la baja (vía `type`). El `balance` acumulado puede subir o bajar de 0 libremente — no hay límite de crédito que lo restrinja.
 - En ventas/gastos/precios/costos: montos positivos.
 - `StockMovement.quantity` **no es plata**: es unidades (+ entrada / − salida). `unitCost` sí es ARS ≥ 0.
 
 Campos monetarios:
 
 - `ProductPrice.price`
-- `ClientSpecialPrice.price`
 - `AccountTransaction.amount`, `AccountTransaction.balance`
 - `Order.subtotal`, `Order.total`
 - `OrderItem.unitPrice`, `OrderItem.subtotal`
 - `Payment.amount`
-- `Client.creditLimit`
 - `Inventory.avgCost`
 - `StockMovement.unitCost`
 - `OrderItem.listPrice`, `OrderItem.unitCost`
@@ -602,10 +577,6 @@ Solo una `PriceTier` puede tener `isDefault = true`. Al marcar una como default,
 ### Consistencia de pagos
 
 Al crear `Payment[]` para un `Order`, validar que `SUM(payment.amount) === order.total`. No admitir pagos parciales (el pedido se paga completo al crearse o se asigna a cuenta corriente).
-
-### Límite de crédito
-
-Al crear un `Order` con `PaymentMethod.ACCOUNT`, verificar que el saldo actual del cliente + `order.total` no exceda `client.creditLimit`, salvo que `client.unlimitedCredit === true`.
 
 ### Stock suficiente
 

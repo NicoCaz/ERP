@@ -1,10 +1,9 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query, HttpCode, ParseUUIDPipe, Put } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query, HttpCode, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { ClientService } from './client.service';
 import { LedgerService } from './ledger.service';
 import { CreateClientDto } from './dto/create-client.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
-import { SetSpecialPriceDto } from './dto/set-special-price.dto';
 import { RegisterPaymentDto } from './dto/register-payment.dto';
 import { RegisterCreditNoteDto } from './dto/register-credit-note.dto';
 import { RegisterAdjustmentDto } from './dto/register-adjustment.dto';
@@ -71,30 +70,6 @@ export class ClientController {
     return this.clientService.softDelete(id);
   }
 
-  // ─── Precios Especiales ───
-
-  @Get(':id/special-prices')
-  @ApiOperation({ summary: 'Listar precios especiales del cliente' })
-  getSpecialPrices(@Param('id', ParseUUIDPipe) id: string) {
-    return this.clientService.getSpecialPrices(id);
-  }
-
-  @Put(':id/special-prices')
-  @ApiOperation({ summary: 'Crear o actualizar precio especial' })
-  setSpecialPrice(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetSpecialPriceDto) {
-    return this.clientService.setSpecialPrice(id, dto);
-  }
-
-  @Delete(':id/special-prices/:productId')
-  @HttpCode(204)
-  @ApiOperation({ summary: 'Eliminar precio especial' })
-  removeSpecialPrice(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Param('productId', ParseUUIDPipe) productId: string,
-  ) {
-    return this.clientService.removeSpecialPrice(id, productId);
-  }
-
   // ─── Cuenta Corriente (Ledger) ───
 
   @Get(':id/account')
@@ -102,16 +77,7 @@ export class ClientController {
   @ApiTags('Cuenta Corriente')
   async getAccountSummary(@Param('id', ParseUUIDPipe) id: string) {
     const client = await this.clientService.findById(id);
-    const creditAvailable = client.unlimitedCredit 
-      ? null 
-      : client.creditLimit.sub(client.balance);
-
-    return {
-      balance: client.balance,
-      creditLimit: client.creditLimit,
-      unlimitedCredit: client.unlimitedCredit,
-      creditAvailable: creditAvailable === null ? null : (creditAvailable.lt(0) ? 0 : creditAvailable),
-    };
+    return { balance: client.balance };
   }
 
   @Get(':id/account/transactions')

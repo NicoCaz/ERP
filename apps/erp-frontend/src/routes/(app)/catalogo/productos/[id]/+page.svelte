@@ -40,14 +40,19 @@
 	<Button variant="outline" size="icon" href="/catalogo/productos">
 		<ChevronLeftIcon class="h-4 w-4" />
 	</Button>
-	<div>
+	<div class="flex-1">
 		<h2 class="text-3xl font-bold tracking-tight">Editar Producto</h2>
 		<p class="text-muted-foreground">Actualizá los datos de {data.product.name} en el catálogo.</p>
 	</div>
+	<form method="POST" action="?/toggleActive">
+		<Button type="submit" variant={data.product.isActive ? "destructive" : "default"}>
+			{data.product.isActive ? 'Desactivar' : 'Activar'}
+		</Button>
+	</form>
 </div>
 
 <div class="max-w-2xl">
-	<form method="POST" use:enhance class="space-y-6">
+	<form method="POST" action="?/save" use:enhance class="space-y-6">
 		{#if (pageForm as any)?.error}
 			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
 				{(pageForm as any).error}

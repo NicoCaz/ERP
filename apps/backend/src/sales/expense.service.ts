@@ -4,6 +4,11 @@ import { DatabaseService } from '../database/database.service';
 import { CreateExpenseDto } from './dto/create-expense.dto';
 import { ExpenseNotFoundException, ExpenseNotCancellableException } from './exceptions/sales.exceptions';
 
+function endOfDay(dateStr: string): Date {
+  const d = new Date(dateStr);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
+}
+
 @Injectable()
 export class ExpenseService {
   constructor(private readonly db: DatabaseService) {}
@@ -30,7 +35,7 @@ export class ExpenseService {
     if (from || to) {
       where.date = {};
       if (from) where.date.gte = new Date(from);
-      if (to) where.date.lte = new Date(to);
+      if (to) where.date.lte = endOfDay(to);
     }
 
     const [data, total] = await Promise.all([

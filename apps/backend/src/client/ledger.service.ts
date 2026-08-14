@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@sede/database';
 import { DatabaseService } from '../database/database.service';
-import {
-  CreditLimitExceededException,
-  ClientHasNoCreditException,
-  ClientNotFoundException,
-} from './exceptions/client.exceptions';
+import { ClientNotFoundException } from './exceptions/client.exceptions';
+
+function endOfDay(dateStr: string): Date {
+  const d = new Date(dateStr);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
+}
 
 @Injectable()
 export class LedgerService {
@@ -151,16 +152,6 @@ export class LedgerService {
     return lastTransaction?.balance ?? new Prisma.Decimal(0);
   }
 
-  async checkCreditLimit(clientId: string, amount: Prisma.Decimal): Promise<boolean> {
-    const client = await this.db.client.findUnique({ where: { id: clientId } });
-    if (!client) return false;
-    if (client.unlimitedCredit) return true;
-    if (client.creditLimit.equals(0)) return false;
-
-    const balance = await this.getBalance(clientId);
-    return balance.add(amount).lte(client.creditLimit);
-  }
-
   async getTransactions(
     clientId: string,
     filters: { page?: number; limit?: number; from?: string; to?: string; type?: string }
@@ -173,7 +164,7 @@ export class LedgerService {
     if (from || to) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(from);
-      if (to) where.createdAt.lte = new Date(to);
+      if (to) where.createdAt.lte = endOfDay(to);
     }
 
     const [data, total] = await Promise.all([

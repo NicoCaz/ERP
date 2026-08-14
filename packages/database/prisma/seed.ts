@@ -100,8 +100,6 @@ async function main() {
       cuit: '00000000000',
       ivaCondition: 'CONSUMIDOR_FINAL',
       priceTierId: localTier.id,
-      creditLimit: 0,
-      unlimitedCredit: false,
       isActive: true,
     },
   });

@@ -7,6 +7,7 @@ export interface Settings {
 	phone: string;
 	ticketFooter: string;
 	whatsappNumber: string;
+	cardSurchargePercent: number;
 }
 
 export const load: PageServerLoad = async ({ cookies, fetch }) => {
@@ -15,7 +16,7 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 
 	try {
 		const settings = await api.get<Settings>('/settings', options);
-		return { settings };
+		return { settings, token };
 	} catch (e) {
 		console.error('Error cargando configuración:', e);
 		return {
@@ -24,8 +25,10 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 				address: '',
 				phone: '',
 				ticketFooter: '',
-				whatsappNumber: ''
-			} satisfies Settings
+				whatsappNumber: '',
+				cardSurchargePercent: 0
+			} satisfies Settings,
+			token
 		};
 	}
 };

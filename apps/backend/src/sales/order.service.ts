@@ -14,6 +14,11 @@ import {
   PriceNotFoundException,
 } from './exceptions/sales.exceptions';
 
+function endOfDay(dateStr: string): Date {
+  const d = new Date(dateStr);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
+}
+
 interface ResolvedItem {
   productId: string;
   quantity: number;
@@ -49,16 +54,8 @@ export class OrderService {
       for (const item of dto.items) {
         let listPrice: Prisma.Decimal | undefined;
 
-        // a. Precio especial del cliente (máxima prioridad)
-        const special = await tx.clientSpecialPrice.findUnique({
-          where: {
-            clientId_productId: { clientId: dto.clientId, productId: item.productId },
-          },
-        });
-        if (special) listPrice = special.price;
-
         if (!listPrice && mayoristaTier) {
-          // b. Precio en el tier Mayorista
+          // a. Precio en el tier Mayorista
           const tierPrice = await tx.productPrice.findUnique({
             where: {
               productId_priceTierId: { productId: item.productId, priceTierId: mayoristaTier.id },
@@ -221,7 +218,7 @@ export class OrderService {
     if (from || to) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(from);
-      if (to) where.createdAt.lte = new Date(to);
+      if (to) where.createdAt.lte = endOfDay(to);
     }
 
     const [data, total] = await Promise.all([

@@ -1,4 +1,4 @@
-import { IsString, IsOptional, MaxLength } from 'class-validator';
+import { IsString, IsOptional, IsNumber, Min, Max, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateSettingsDto {
@@ -31,4 +31,11 @@ export class UpdateSettingsDto {
   @IsString()
   @MaxLength(50)
   whatsappNumber?: string;
+
+  @ApiPropertyOptional({ example: 5, description: 'Recargo % por pago con tarjeta' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  cardSurchargePercent?: number;
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
+	import { api } from '$lib/services/api';
 
 	interface Settings {
 		businessName: string;
@@ -8,6 +9,7 @@
 		phone: string;
 		ticketFooter: string;
 		whatsappNumber: string;
+		cardSurchargePercent: number;
 	}
 
 	interface PageData {
@@ -22,6 +24,7 @@
 	let phone = $state(data.settings.phone);
 	let ticketFooter = $state(data.settings.ticketFooter);
 	let whatsappNumber = $state(data.settings.whatsappNumber);
+	let cardSurchargePercent = $state(data.settings.cardSurchargePercent);
 	let saving = $state(false);
 	let feedback = $state<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -29,18 +32,14 @@
 		saving = true;
 		feedback = null;
 		try {
-			const res = await fetch('/api/settings', {
-				method: 'PATCH',
-				headers: {
-					'Content-Type': 'application/json',
-					Authorization: `Bearer ${data.token}`
-				},
-				body: JSON.stringify({ businessName, address, phone, ticketFooter, whatsappNumber })
-			});
-			if (!res.ok) {
-				const err = await res.json().catch(() => ({ message: 'Error al guardar' }));
-				throw new Error(err.message || 'Error al guardar configuración');
-			}
+			await api.patch('/settings', {
+				businessName,
+				address,
+				phone,
+				ticketFooter,
+				whatsappNumber,
+				cardSurchargePercent
+			}, { token: data.token });
 			feedback = { type: 'success', message: 'Configuración guardada correctamente.' };
 		} catch (e) {
 			feedback = { type: 'error', message: (e as Error).message };
@@ -96,6 +95,22 @@
 				bind:value={ticketFooter}
 				placeholder="Texto que aparecerá al pie del ticket impreso"
 			></textarea>
+		</div>
+
+		<div class="space-y-2">
+			<label for="cardSurchargePercent" class="text-sm font-medium">Recargo Tarjeta (%)</label>
+			<Input
+				id="cardSurchargePercent"
+				type="number"
+				step="0.01"
+				min="0"
+				max="100"
+				bind:value={cardSurchargePercent}
+				placeholder="Ej. 5"
+			/>
+			<p class="text-xs text-muted-foreground">
+				Se suma automáticamente al total cuando el cliente paga con tarjeta.
+			</p>
 		</div>
 	</div>
 

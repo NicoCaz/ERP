@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, OrderStatus, SalesChannel, CashSessionStatus } from '@sede/database';
 import { DatabaseService } from '../database/database.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { InvoiceService } from '../arca/invoice.service';
 import { CreatePosSaleDto } from './dto/create-pos-sale.dto';
 import { NoCashSessionOpenException, ConsumidorFinalNotFoundException } from './exceptions/pos.exceptions';
 import { PaymentMismatchException, PriceNotFoundException } from '../sales/exceptions/sales.exceptions';
@@ -11,10 +12,11 @@ export class PosService {
   constructor(
     private readonly db: DatabaseService,
     private readonly inventoryService: InventoryService,
+    private readonly invoiceService: InvoiceService,
   ) {}
 
   async createSale(userId: string, dto: CreatePosSaleDto) {
-    return this.db.$transaction(async (tx) => {
+    const order = await this.db.$transaction(async (tx) => {
       // 1. Verificar sesión de caja abierta
       const session = await tx.cashSession.findFirst({
         where: { userId, status: CashSessionStatus.OPEN },
@@ -147,7 +149,7 @@ export class PosService {
         await this.inventoryService.decrementStock(tx, stockItems, `pos-sale:${order.id}`);
       }
 
-      // 7. Procesar pagos
+      // 7. Procesar pagos (montos base, deben cubrir el total del pedido)
       const paymentTotal = dto.payments.reduce(
         (sum, p) => sum.add(new Prisma.Decimal(p.amount)),
         new Prisma.Decimal(0),
@@ -157,12 +159,22 @@ export class PosService {
         throw new PaymentMismatchException(total, paymentTotal);
       }
 
+      // 8. Recargo por tarjeta: se suma sobre el monto base de esos pagos
+      const settings = await tx.settings.findFirst();
+      const surchargePercent = settings?.cardSurchargePercent ?? new Prisma.Decimal(0);
+
       for (const payment of dto.payments) {
+        const baseAmount = new Prisma.Decimal(payment.amount);
+        const surcharge = payment.method === 'CARD'
+          ? baseAmount.mul(surchargePercent).div(100)
+          : new Prisma.Decimal(0);
+
         await tx.payment.create({
           data: {
             orderId: order.id,
             method: payment.method,
-            amount: new Prisma.Decimal(payment.amount),
+            amount: baseAmount.add(surcharge),
+            surcharge,
           },
         });
       }
@@ -175,6 +187,13 @@ export class PosService {
         },
       });
     });
+
+    if (dto.emitInvoice && order) {
+      const invoice = await this.invoiceService.emitFacturaC(order.id);
+      return { ...order, invoice };
+    }
+
+    return order;
   }
 
   async searchProducts(query: string) {
