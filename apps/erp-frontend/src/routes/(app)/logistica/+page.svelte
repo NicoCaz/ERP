@@ -25,8 +25,10 @@
 	let driverPhone = $state("");
 
 	function formatDate(iso: string) {
+		// timeZone: 'UTC' — the date is a date-only value (no time-of-day meaning);
+		// formatting in the viewer's local zone can shift it a day either way.
 		return new Date(iso).toLocaleDateString('es-AR', {
-			day: '2-digit', month: '2-digit', year: 'numeric'
+			day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC'
 		});
 	}
 
