@@ -1,17 +1,14 @@
 import { fail } from '@sveltejs/kit';
-import { logisticsService } from '$lib/services/logistics.service';
-import { salesService } from '$lib/services/sales.service';
+import { driverService, deliveryRouteService } from '$lib/server/logistics';
+import { orderService } from '$lib/server/orders';
 import type { PageServerLoad, Actions } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
-
+export const load: PageServerLoad = async () => {
 	try {
-		const routes = await logisticsService.getRoutes(options).catch(() => []);
-		const drivers = await logisticsService.getDrivers(undefined, options).catch(() => []);
-		const orders = await salesService.getOrders(options).catch(() => []);
-		
+		const { data: routes } = await deliveryRouteService.findAll().catch(() => ({ data: [] }));
+		const drivers = await driverService.findAll(false).catch(() => []);
+		const { data: orders } = await orderService.findAll({}).catch(() => ({ data: [] }));
+
 		// Unassigned confirmed orders eligible for a delivery route
 		const unassignedOrders = orders.filter((o: any) => o.status === 'CONFIRMED' && !o.deliveryRouteId);
 
@@ -31,9 +28,7 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	createDriver: async ({ request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
+	createDriver: async ({ request }) => {
 		const data = await request.formData();
 		const name = data.get('name')?.toString();
 		const phone = data.get('phone')?.toString() || undefined;
@@ -43,16 +38,14 @@ export const actions: Actions = {
 		}
 
 		try {
-			await logisticsService.createDriver({ name, phone }, options);
+			await driverService.create({ name, phone });
 			return { success: true, message: 'Repartidor creado.' };
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al crear repartidor.' });
 		}
 	},
 
-	updateDriverStatus: async ({ request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
+	updateDriverStatus: async ({ request }) => {
 		const data = await request.formData();
 		const id = data.get('id')?.toString();
 		const isActive = data.get('isActive')?.toString() === 'true';
@@ -62,16 +55,14 @@ export const actions: Actions = {
 		}
 
 		try {
-			await logisticsService.updateDriver(id, { isActive }, options);
+			await driverService.update(id, { isActive });
 			return { success: true };
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al cambiar estado del repartidor.' });
 		}
 	},
 
-	createRoute: async ({ request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
+	createRoute: async ({ request }) => {
 		const data = await request.formData();
 
 		const date = data.get('date')?.toString();
@@ -85,19 +76,17 @@ export const actions: Actions = {
 		}
 
 		try {
-			// 1. Create delivery route
-			const route = await logisticsService.createRoute({
+			const route = await deliveryRouteService.create({
 				date: new Date(date).toISOString(),
 				driverId,
 				vehiclePlate,
 				notes
-			}, options);
+			});
 
-			// 2. Assign orders if selected
 			if (selectedOrdersJson) {
 				const orderIds = JSON.parse(selectedOrdersJson) as string[];
 				if (orderIds.length > 0) {
-					await logisticsService.assignOrdersToRoute(route.id, orderIds, options);
+					await deliveryRouteService.assignOrders(route.id, orderIds);
 				}
 			}
 

@@ -2,16 +2,13 @@ import { fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms';
 import { zod } from 'sveltekit-superforms/adapters';
 import { z } from 'zod';
-import { expenseService } from '$lib/services/expense.service';
+import { expenseService } from '$lib/server/expenses';
 import type { PageServerLoad, Actions } from './$types';
 
 import { expenseSchema } from './schema';
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
-
-	const result = await expenseService.findAll({}, options).catch(() => ({ data: [], total: 0 }));
+export const load: PageServerLoad = async () => {
+	const result = await expenseService.findAll({}).catch(() => ({ data: [], total: 0 }));
 	// @ts-expect-error Zod version mismatch
 	const form = await superValidate<z.infer<typeof expenseSchema>, any>(zod(expenseSchema));
 
@@ -22,10 +19,7 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	create: async ({ request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
-
+	create: async ({ request }) => {
 		// @ts-expect-error Zod version mismatch
 		const form = await superValidate<z.infer<typeof expenseSchema>, any>(request, zod(expenseSchema));
 
@@ -34,7 +28,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			await expenseService.create(form.data, options);
+			await expenseService.create(form.data);
 		} catch (err: any) {
 			return fail(400, {
 				form,
@@ -44,10 +38,7 @@ export const actions: Actions = {
 
 		redirect(303, '/gastos');
 	},
-	cancel: async ({ request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
-
+	cancel: async ({ request }) => {
 		const data = await request.formData();
 		const id = data.get('id')?.toString();
 
@@ -56,7 +47,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			await expenseService.cancel(id, options);
+			await expenseService.cancel(id);
 		} catch (err: any) {
 			return fail(400, {
 				error: err.message || 'Error al anular el gasto'

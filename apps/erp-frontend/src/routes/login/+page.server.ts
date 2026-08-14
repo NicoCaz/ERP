@@ -1,6 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { api } from '$lib/services/api';
-import { jwtDecode } from 'jwt-decode';
+import { login, InvalidCredentialsError } from '$lib/server/auth';
 import type { Actions, PageServerLoad } from './$types';
 
 const ADMIN_ROLES = ['PROPIETARIO', 'ADMIN'];
@@ -30,22 +29,20 @@ export const actions = {
 		}
 
 		let accessToken: string;
+		let role: string;
 		try {
-			const res = await api.post<{ accessToken: string }>('/auth/login', {
-				username,
-				password
-			});
+			const res = await login(username, password);
 			accessToken = res.accessToken;
+			role = res.user.role;
 		} catch (err) {
-			const message = err instanceof Error ? err.message : 'Credenciales inválidas.';
+			const message = err instanceof InvalidCredentialsError ? err.message : 'Credenciales inválidas.';
 			return fail(401, {
 				username,
 				error: message
 			});
 		}
 
-		const decoded = jwtDecode<{ role: string }>(accessToken);
-		if (!ADMIN_ROLES.includes(decoded.role)) {
+		if (!ADMIN_ROLES.includes(role)) {
 			return fail(403, {
 				username,
 				error: 'Tu usuario no tiene acceso al panel de administración. Usá la app de Caja.'

@@ -1,15 +1,12 @@
-import { error, redirect, fail } from '@sveltejs/kit';
-import { salesService } from '$lib/services/sales.service';
-import { api } from '$lib/services/api';
+import { redirect, fail } from '@sveltejs/kit';
+import { orderService } from '$lib/server/orders';
 import type { PageServerLoad, Actions } from './$types';
 
-export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
+export const load: PageServerLoad = async ({ params }) => {
 	const { id } = params;
 
 	try {
-		const order = await salesService.getOrderById(id, options);
+		const order = await orderService.findById(id);
 		return {
 			order
 		};
@@ -20,9 +17,7 @@ export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	updateStatus: async ({ params, request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
+	updateStatus: async ({ params, request, locals }) => {
 		const { id } = params;
 
 		const data = await request.formData();
@@ -34,9 +29,9 @@ export const actions: Actions = {
 
 		try {
 			if (status === 'CANCELLED') {
-				await api.post(`/orders/${id}/cancel`, {}, options);
+				await orderService.cancelOrder(id, undefined, locals.user?.id);
 			} else {
-				await api.patch(`/orders/${id}/status`, { status }, options);
+				await orderService.updateStatus(id, status as any);
 			}
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al actualizar el estado.' });

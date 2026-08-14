@@ -1,12 +1,9 @@
-import { catalogService } from '$lib/services/catalog.service';
+import { catalogService } from '$lib/server/catalog';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
-
+export const load: PageServerLoad = async () => {
 	try {
-		const products = await catalogService.getProducts(options);
+		const { data: products } = await catalogService.getProducts();
 		return {
 			products
 		};

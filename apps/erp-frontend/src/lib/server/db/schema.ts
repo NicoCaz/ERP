@@ -1,0 +1,444 @@
+import {
+  pgTable,
+  pgEnum,
+  uuid,
+  text,
+  varchar,
+  boolean,
+  integer,
+  numeric,
+  timestamp,
+  serial,
+} from "drizzle-orm/pg-core";
+import { sql, relations } from "drizzle-orm";
+
+// --- ENUMS ---
+
+export const orderStatusEnum = pgEnum("OrderStatus", [
+  "PENDING",
+  "CONFIRMED",
+  "DELIVERED",
+  "CANCELLED",
+]);
+export const paymentMethodEnum = pgEnum("PaymentMethod", [
+  "CASH",
+  "CARD",
+  "TRANSFER",
+  "ACCOUNT",
+]);
+export const movementTypeEnum = pgEnum("MovementType", [
+  "PURCHASE",
+  "SALE",
+  "ADJUSTMENT",
+  "RETURN",
+  "PRODUCTION",
+  "COST_CORRECTION",
+]);
+export const transactionTypeEnum = pgEnum("TransactionType", [
+  "CHARGE",
+  "PAYMENT",
+  "CREDIT_NOTE",
+  "ADJUSTMENT",
+]);
+export const deliveryRouteStatusEnum = pgEnum("DeliveryRouteStatus", [
+  "PENDING",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+]);
+export const expenseCategoryEnum = pgEnum("ExpenseCategory", [
+  "FUEL",
+  "UTILITIES",
+  "RENT",
+  "SALARIES",
+  "MAINTENANCE",
+  "OTHER",
+]);
+export const expenseStatusEnum = pgEnum("ExpenseStatus", ["ACTIVE", "CANCELLED"]);
+export const userRoleEnum = pgEnum("UserRole", [
+  "PROPIETARIO",
+  "ADMIN",
+  "CAJERO_LOCAL",
+  "CAJERO_DISTRIBUIDORA",
+]);
+export const salesChannelEnum = pgEnum("SalesChannel", ["LOCAL", "DISTRIBUIDORA"]);
+export const cashSessionStatusEnum = pgEnum("CashSessionStatus", ["OPEN", "CLOSED"]);
+export const ivaConditionEnum = pgEnum("IvaCondition", [
+  "CONSUMIDOR_FINAL",
+  "MONOTRIBUTO",
+  "RESPONSABLE_INSCRIPTO",
+  "EXENTO",
+]);
+export const invoiceTypeEnum = pgEnum("InvoiceType", ["FACTURA_C"]);
+export const invoiceStatusEnum = pgEnum("InvoiceStatus", ["PENDING", "ISSUED", "ERROR"]);
+
+const uuidPk = () =>
+  uuid("id").primaryKey().default(sql`gen_random_uuid()`);
+const timestamps = {
+  createdAt: timestamp("createdAt", { withTimezone: false }).notNull().defaultNow(),
+  updatedAt: timestamp("updatedAt", { withTimezone: false }).notNull().defaultNow(),
+};
+
+// --- CATALOGO ---
+
+export const categories = pgTable("Category", {
+  id: uuidPk(),
+  name: text("name").notNull(),
+  parentId: uuid("parentId"),
+  isActive: boolean("isActive").notNull().default(true),
+  ...timestamps,
+});
+
+export const products = pgTable("Product", {
+  id: uuidPk(),
+  sku: text("sku").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description"),
+  barcode: text("barcode").unique(),
+  imageUrl: text("imageUrl"),
+  categoryId: uuid("categoryId")
+    .notNull()
+    .references(() => categories.id),
+  unitLabel: text("unitLabel").notNull().default("unidad"),
+  minStock: integer("minStock").notNull().default(0),
+  isStockManaged: boolean("isStockManaged").notNull().default(true),
+  isActive: boolean("isActive").notNull().default(true),
+  version: integer("version").notNull().default(0),
+  ...timestamps,
+});
+
+export const priceTiers = pgTable("PriceTier", {
+  id: uuidPk(),
+  name: text("name").notNull().unique(),
+  isDefault: boolean("isDefault").notNull().default(false),
+  isActive: boolean("isActive").notNull().default(true),
+  ...timestamps,
+});
+
+export const productPrices = pgTable("ProductPrice", {
+  id: uuidPk(),
+  productId: uuid("productId")
+    .notNull()
+    .references(() => products.id),
+  priceTierId: uuid("priceTierId")
+    .notNull()
+    .references(() => priceTiers.id),
+  price: numeric("price", { precision: 12, scale: 2 }).notNull(),
+  ...timestamps,
+});
+
+// --- CLIENTES ---
+
+export const clients = pgTable("Client", {
+  id: uuidPk(),
+  name: text("name").notNull(),
+  businessName: text("businessName"),
+  cuit: text("cuit").unique(),
+  phone: text("phone"),
+  email: text("email"),
+  address: text("address"),
+  ivaCondition: ivaConditionEnum("ivaCondition").notNull().default("CONSUMIDOR_FINAL"),
+  priceTierId: uuid("priceTierId")
+    .notNull()
+    .references(() => priceTiers.id),
+  isActive: boolean("isActive").notNull().default(true),
+  version: integer("version").notNull().default(0),
+  ...timestamps,
+});
+
+export const accountTransactions = pgTable("AccountTransaction", {
+  id: uuidPk(),
+  seq: serial("seq").notNull(),
+  clientId: uuid("clientId")
+    .notNull()
+    .references(() => clients.id),
+  type: transactionTypeEnum("type").notNull(),
+  amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+  balance: numeric("balance", { precision: 12, scale: 2 }).notNull(),
+  description: text("description"),
+  orderId: uuid("orderId"),
+  ...timestamps,
+});
+
+// --- INVENTARIO ---
+
+export const inventory = pgTable("Inventory", {
+  id: uuidPk(),
+  productId: uuid("productId")
+    .notNull()
+    .unique()
+    .references(() => products.id),
+  quantity: integer("quantity").notNull().default(0),
+  avgCost: numeric("avgCost", { precision: 12, scale: 2 }).notNull().default("0"),
+  version: integer("version").notNull().default(0),
+  ...timestamps,
+});
+
+export const stockMovements = pgTable("StockMovement", {
+  id: uuidPk(),
+  productId: uuid("productId")
+    .notNull()
+    .references(() => products.id),
+  type: movementTypeEnum("type").notNull(),
+  quantity: integer("quantity").notNull(),
+  unitCost: numeric("unitCost", { precision: 12, scale: 2 }),
+  reference: text("reference"),
+  userId: uuid("userId"),
+  ...timestamps,
+});
+
+// --- VENTAS ---
+
+export const orders = pgTable("Order", {
+  id: uuidPk(),
+  orderNumber: serial("orderNumber").notNull(),
+  clientId: uuid("clientId")
+    .notNull()
+    .references(() => clients.id),
+  status: orderStatusEnum("status").notNull().default("PENDING"),
+  channel: salesChannelEnum("channel").notNull().default("DISTRIBUIDORA"),
+  priceTierId: uuid("priceTierId")
+    .notNull()
+    .references(() => priceTiers.id),
+  subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull(),
+  total: numeric("total", { precision: 12, scale: 2 }).notNull(),
+  deliveryRouteId: uuid("deliveryRouteId"),
+  cashSessionId: uuid("cashSessionId"),
+  notes: text("notes"),
+  version: integer("version").notNull().default(0),
+  ...timestamps,
+});
+
+export const orderItems = pgTable("OrderItem", {
+  id: uuidPk(),
+  orderId: uuid("orderId")
+    .notNull()
+    .references(() => orders.id),
+  productId: uuid("productId")
+    .notNull()
+    .references(() => products.id),
+  quantity: integer("quantity").notNull(),
+  listPrice: numeric("listPrice", { precision: 12, scale: 2 }).notNull(),
+  unitPrice: numeric("unitPrice", { precision: 12, scale: 2 }).notNull(),
+  unitCost: numeric("unitCost", { precision: 12, scale: 2 }).notNull(),
+  subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull(),
+  description: text("description"),
+});
+
+export const payments = pgTable("Payment", {
+  id: uuidPk(),
+  orderId: uuid("orderId")
+    .notNull()
+    .references(() => orders.id),
+  method: paymentMethodEnum("method").notNull(),
+  amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+  surcharge: numeric("surcharge", { precision: 12, scale: 2 }).notNull().default("0"),
+  ...timestamps,
+});
+
+// --- LOGISTICA ---
+
+export const drivers = pgTable("Driver", {
+  id: uuidPk(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  isActive: boolean("isActive").notNull().default(true),
+  ...timestamps,
+});
+
+export const deliveryRoutes = pgTable("DeliveryRoute", {
+  id: uuidPk(),
+  date: timestamp("date", { withTimezone: false }).notNull(),
+  driverId: uuid("driverId")
+    .notNull()
+    .references(() => drivers.id),
+  vehiclePlate: text("vehiclePlate"),
+  status: deliveryRouteStatusEnum("status").notNull().default("PENDING"),
+  notes: text("notes"),
+  version: integer("version").notNull().default(0),
+  ...timestamps,
+});
+
+// --- GASTOS OPERATIVOS ---
+
+export const expenses = pgTable("Expense", {
+  id: uuidPk(),
+  category: expenseCategoryEnum("category").notNull(),
+  amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+  description: text("description").notNull(),
+  status: expenseStatusEnum("status").notNull().default("ACTIVE"),
+  date: timestamp("date", { withTimezone: false }).notNull().defaultNow(),
+  ...timestamps,
+});
+
+// --- AUTH ---
+
+export const users = pgTable("User", {
+  id: uuidPk(),
+  username: text("username").notNull().unique(),
+  passwordHash: text("passwordHash").notNull(),
+  role: userRoleEnum("role").notNull().default("ADMIN"),
+  isActive: boolean("isActive").notNull().default(true),
+  ...timestamps,
+});
+
+// --- SESIONES DE CAJA ---
+
+export const cashSessions = pgTable("CashSession", {
+  id: uuidPk(),
+  userId: uuid("userId")
+    .notNull()
+    .references(() => users.id),
+  channel: salesChannelEnum("channel").notNull(),
+  status: cashSessionStatusEnum("status").notNull().default("OPEN"),
+  openingCash: numeric("openingCash", { precision: 12, scale: 2 }).notNull(),
+  closingCash: numeric("closingCash", { precision: 12, scale: 2 }),
+  openedAt: timestamp("openedAt", { withTimezone: false }).notNull().defaultNow(),
+  closedAt: timestamp("closedAt", { withTimezone: false }),
+  ...timestamps,
+});
+
+// --- FACTURACION ARCA ---
+
+export const invoices = pgTable("Invoice", {
+  id: uuidPk(),
+  orderId: uuid("orderId")
+    .notNull()
+    .references(() => orders.id),
+  type: invoiceTypeEnum("type").notNull().default("FACTURA_C"),
+  status: invoiceStatusEnum("status").notNull().default("PENDING"),
+  puntoDeVenta: integer("puntoDeVenta").notNull(),
+  numero: integer("numero"),
+  cae: text("cae"),
+  caeVto: timestamp("caeVto", { withTimezone: false }),
+  cuit: text("cuit").notNull(),
+  importeTotal: numeric("importeTotal", { precision: 12, scale: 2 }).notNull(),
+  arcaRequest: text("arcaRequest"),
+  arcaResponse: text("arcaResponse"),
+  arcaErrorMsg: text("arcaErrorMsg"),
+  ...timestamps,
+});
+
+// --- CONFIGURACION ---
+
+export const settings = pgTable("Settings", {
+  id: uuidPk(),
+  businessName: text("businessName").notNull().default("Sede de Bebidas"),
+  address: text("address"),
+  phone: text("phone"),
+  ticketFooter: text("ticketFooter"),
+  whatsappNumber: text("whatsappNumber"),
+  cardSurchargePercent: numeric("cardSurchargePercent", { precision: 5, scale: 2 })
+    .notNull()
+    .default("0"),
+  ...timestamps,
+});
+
+// --- RELATIONS (for db.query.*.with) ---
+
+export const categoriesRelations = relations(categories, ({ one, many }) => ({
+  parent: one(categories, {
+    fields: [categories.parentId],
+    references: [categories.id],
+    relationName: "categoryTree",
+  }),
+  children: many(categories, { relationName: "categoryTree" }),
+  products: many(products),
+}));
+
+export const productsRelations = relations(products, ({ one, many }) => ({
+  category: one(categories, {
+    fields: [products.categoryId],
+    references: [categories.id],
+  }),
+  prices: many(productPrices),
+  inventory: one(inventory, {
+    fields: [products.id],
+    references: [inventory.productId],
+  }),
+  stockMovements: many(stockMovements),
+  orderItems: many(orderItems),
+}));
+
+export const priceTiersRelations = relations(priceTiers, ({ many }) => ({
+  productPrices: many(productPrices),
+  clients: many(clients),
+  orders: many(orders),
+}));
+
+export const productPricesRelations = relations(productPrices, ({ one }) => ({
+  product: one(products, { fields: [productPrices.productId], references: [products.id] }),
+  priceTier: one(priceTiers, {
+    fields: [productPrices.priceTierId],
+    references: [priceTiers.id],
+  }),
+}));
+
+export const clientsRelations = relations(clients, ({ one, many }) => ({
+  priceTier: one(priceTiers, { fields: [clients.priceTierId], references: [priceTiers.id] }),
+  orders: many(orders),
+  accountTransactions: many(accountTransactions),
+}));
+
+export const accountTransactionsRelations = relations(accountTransactions, ({ one }) => ({
+  client: one(clients, { fields: [accountTransactions.clientId], references: [clients.id] }),
+  order: one(orders, { fields: [accountTransactions.orderId], references: [orders.id] }),
+}));
+
+export const inventoryRelations = relations(inventory, ({ one }) => ({
+  product: one(products, { fields: [inventory.productId], references: [products.id] }),
+}));
+
+export const stockMovementsRelations = relations(stockMovements, ({ one }) => ({
+  product: one(products, { fields: [stockMovements.productId], references: [products.id] }),
+  user: one(users, { fields: [stockMovements.userId], references: [users.id] }),
+}));
+
+export const ordersRelations = relations(orders, ({ one, many }) => ({
+  client: one(clients, { fields: [orders.clientId], references: [clients.id] }),
+  priceTier: one(priceTiers, { fields: [orders.priceTierId], references: [priceTiers.id] }),
+  deliveryRoute: one(deliveryRoutes, {
+    fields: [orders.deliveryRouteId],
+    references: [deliveryRoutes.id],
+  }),
+  cashSession: one(cashSessions, {
+    fields: [orders.cashSessionId],
+    references: [cashSessions.id],
+  }),
+  items: many(orderItems),
+  payments: many(payments),
+  accountTransactions: many(accountTransactions),
+  invoices: many(invoices),
+}));
+
+export const orderItemsRelations = relations(orderItems, ({ one }) => ({
+  order: one(orders, { fields: [orderItems.orderId], references: [orders.id] }),
+  product: one(products, { fields: [orderItems.productId], references: [products.id] }),
+}));
+
+export const paymentsRelations = relations(payments, ({ one }) => ({
+  order: one(orders, { fields: [payments.orderId], references: [orders.id] }),
+}));
+
+export const driversRelations = relations(drivers, ({ many }) => ({
+  routes: many(deliveryRoutes),
+}));
+
+export const deliveryRoutesRelations = relations(deliveryRoutes, ({ one, many }) => ({
+  driver: one(drivers, { fields: [deliveryRoutes.driverId], references: [drivers.id] }),
+  orders: many(orders),
+}));
+
+export const usersRelations = relations(users, ({ many }) => ({
+  cashSessions: many(cashSessions),
+  stockMovements: many(stockMovements),
+}));
+
+export const cashSessionsRelations = relations(cashSessions, ({ one, many }) => ({
+  user: one(users, { fields: [cashSessions.userId], references: [users.id] }),
+  orders: many(orders),
+}));
+
+export const invoicesRelations = relations(invoices, ({ one }) => ({
+  order: one(orders, { fields: [invoices.orderId], references: [orders.id] }),
+}));

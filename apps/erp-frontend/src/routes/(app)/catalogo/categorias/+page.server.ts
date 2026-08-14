@@ -2,16 +2,13 @@ import { fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms';
 import { zod } from 'sveltekit-superforms/adapters';
 import { z } from 'zod';
-import { catalogService } from '$lib/services/catalog.service';
+import { catalogService } from '$lib/server/catalog';
 import type { PageServerLoad, Actions } from './$types';
 
 import { categorySchema } from './schema';
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
-
-	const categories = await catalogService.getCategories(options).catch(() => []);
+export const load: PageServerLoad = async () => {
+	const categories = await catalogService.getCategories().catch(() => []);
 	// @ts-expect-error Zod version mismatch
 	const form = await superValidate<z.infer<typeof categorySchema>, any>(zod(categorySchema));
 
@@ -22,10 +19,7 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	create: async ({ request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
-
+	create: async ({ request }) => {
 		// @ts-expect-error Zod version mismatch
 		const form = await superValidate<z.infer<typeof categorySchema>, any>(request, zod(categorySchema));
 
@@ -34,7 +28,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			await catalogService.createCategory(form.data, options);
+			await catalogService.createCategory(form.data);
 		} catch (err: any) {
 			return fail(400, {
 				form,
@@ -44,10 +38,7 @@ export const actions: Actions = {
 
 		redirect(303, '/catalogo/categorias');
 	},
-	delete: async ({ request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
-
+	delete: async ({ request }) => {
 		const data = await request.formData();
 		const id = data.get('id')?.toString();
 
@@ -56,7 +47,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			await catalogService.deleteCategory(id, options);
+			await catalogService.deleteCategory(id);
 		} catch (err: any) {
 			return fail(400, {
 				error: err.message || 'Error al eliminar la categoría'

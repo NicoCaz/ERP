@@ -1,12 +1,9 @@
-import { salesService } from '$lib/services/sales.service';
+import { orderService } from '$lib/server/orders';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
-
+export const load: PageServerLoad = async () => {
 	try {
-		const orders = await salesService.getOrders(options);
+		const { data: orders } = await orderService.findAll({});
 		return {
 			orders
 		};

@@ -1,6 +1,6 @@
 import { env } from '$env/dynamic/public';
 
-const API_URL = env.PUBLIC_API_URL || 'http://127.0.0.1:3000/api';
+const API_URL = env.PUBLIC_API_URL || '/api';
 
 export interface FetchOptions extends RequestInit {
 	fetch?: typeof fetch;

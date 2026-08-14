@@ -1,12 +1,9 @@
-import { salesService } from '$lib/services/sales.service';
+import { orderService } from '$lib/server/orders';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
-
+export const load: PageServerLoad = async () => {
 	try {
-		const orders = await salesService.getOrders(options).catch(() => []);
+		const { data: orders } = await orderService.findAll({}).catch(() => ({ data: [] }));
 
 		const today = new Date().toDateString();
 		const todayOrders = orders.filter(
@@ -14,7 +11,7 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 		);
 
 		const todaySalesTotal = todayOrders.reduce((sum: number, o: any) => sum + Number(o.total), 0);
-		
+
 		const activeOrdersCount = todayOrders.filter(
 			(o: any) => o.status === 'PENDING' || o.status === 'CONFIRMED'
 		).length;

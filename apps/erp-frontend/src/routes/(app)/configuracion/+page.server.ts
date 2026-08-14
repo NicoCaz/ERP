@@ -1,4 +1,4 @@
-import { api } from '$lib/services/api';
+import { settingsService } from '$lib/server/settings';
 import type { PageServerLoad } from './$types';
 
 export interface Settings {
@@ -10,13 +10,19 @@ export interface Settings {
 	cardSurchargePercent: number;
 }
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
-
+export const load: PageServerLoad = async () => {
 	try {
-		const settings = await api.get<Settings>('/settings', options);
-		return { settings, token };
+		const s = await settingsService.getSettings();
+		return {
+			settings: {
+				businessName: s.businessName,
+				address: s.address ?? '',
+				phone: s.phone ?? '',
+				ticketFooter: s.ticketFooter ?? '',
+				whatsappNumber: s.whatsappNumber ?? '',
+				cardSurchargePercent: Number(s.cardSurchargePercent)
+			} satisfies Settings
+		};
 	} catch (e) {
 		console.error('Error cargando configuración:', e);
 		return {
@@ -27,8 +33,7 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 				ticketFooter: '',
 				whatsappNumber: '',
 				cardSurchargePercent: 0
-			} satisfies Settings,
-			token
+			} satisfies Settings
 		};
 	}
 };

@@ -1,17 +1,15 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { logisticsService } from '$lib/services/logistics.service';
-import { salesService } from '$lib/services/sales.service';
+import { deliveryRouteService } from '$lib/server/logistics';
+import { orderService } from '$lib/server/orders';
 import type { PageServerLoad, Actions } from './$types';
 
-export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
+export const load: PageServerLoad = async ({ params }) => {
 	const { id } = params;
 
 	try {
-		const route = await logisticsService.getRouteById(id, options);
-		const orders = await salesService.getOrders(options).catch(() => []);
-		
+		const route = await deliveryRouteService.findById(id);
+		const { data: orders } = await orderService.findAll({}).catch(() => ({ data: [] }));
+
 		// Orders eligible for route assignment: CONFIRMED and without any route assigned
 		const eligibleOrders = orders.filter((o: any) => o.status === 'CONFIRMED' && !o.deliveryRouteId);
 
@@ -26,9 +24,7 @@ export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	updateStatus: async ({ params, request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
+	updateStatus: async ({ params, request }) => {
 		const { id } = params;
 
 		const data = await request.formData();
@@ -39,16 +35,14 @@ export const actions: Actions = {
 		}
 
 		try {
-			await logisticsService.updateRouteStatus(id, status as any, options);
+			await deliveryRouteService.updateStatus(id, status as any);
 			return { success: true };
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al cambiar estado de la ruta.' });
 		}
 	},
 
-	assignOrders: async ({ params, request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
+	assignOrders: async ({ params, request }) => {
 		const { id } = params;
 
 		const data = await request.formData();
@@ -61,7 +55,7 @@ export const actions: Actions = {
 		try {
 			const orderIds = JSON.parse(orderIdsJson) as string[];
 			if (orderIds.length > 0) {
-				await logisticsService.assignOrdersToRoute(id, orderIds, options);
+				await deliveryRouteService.assignOrders(id, orderIds);
 			}
 			return { success: true };
 		} catch (err: any) {
@@ -69,9 +63,7 @@ export const actions: Actions = {
 		}
 	},
 
-	removeOrder: async ({ params, request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
+	removeOrder: async ({ params, request }) => {
 		const { id } = params;
 
 		const data = await request.formData();
@@ -82,7 +74,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			await logisticsService.removeOrderFromRoute(id, orderId, options);
+			await deliveryRouteService.removeOrder(id, orderId);
 			return { success: true };
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al quitar pedido.' });

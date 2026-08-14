@@ -1,13 +1,10 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { catalogService } from '$lib/services/catalog.service';
-import { inventoryService } from '$lib/services/inventory.service';
+import { catalogService } from '$lib/server/catalog';
+import { inventoryService } from '$lib/server/inventory';
 import type { PageServerLoad, Actions } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
-
-	const products = await catalogService.getProducts(options).catch(() => []);
+export const load: PageServerLoad = async () => {
+	const { data: products } = await catalogService.getProducts().catch(() => ({ data: [] }));
 
 	return {
 		products
@@ -15,10 +12,7 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
-
+	default: async ({ request, locals }) => {
 		const data = await request.formData();
 		const reference = data.get('reference')?.toString();
 		const itemsJson = data.get('items')?.toString() || '[]';
@@ -34,7 +28,6 @@ export const actions: Actions = {
 			return fail(400, { error: 'Debe ingresar al menos un producto a la compra.' });
 		}
 
-		// Validation
 		for (const item of items) {
 			if (!item.productId) {
 				return fail(400, { error: 'Debe seleccionar un producto en todas las filas.' });
@@ -52,14 +45,14 @@ export const actions: Actions = {
 		try {
 			const purchaseData = {
 				reference: reference || undefined,
-				items: items.map(item => ({
+				items: items.map((item) => ({
 					productId: item.productId,
 					quantity: Number(item.quantity),
 					unitCost: Number(item.unitCost)
 				}))
 			};
 
-			await inventoryService.purchaseStock(purchaseData, options);
+			await inventoryService.purchaseStock(purchaseData, locals.user?.id);
 		} catch (err: any) {
 			console.error('Error recording purchase:', err);
 			return fail(400, {

@@ -1,20 +1,18 @@
-import { clientService } from '$lib/services/client.service';
-import { catalogService } from '$lib/services/catalog.service';
+import { clientService } from '$lib/server/clients';
+import { catalogService } from '$lib/server/catalog';
 import { superValidate } from 'sveltekit-superforms';
 import { zod } from 'sveltekit-superforms/adapters';
 import { clientSchema } from '../nuevo/schema';
 import type { PageServerLoad, Actions } from './$types';
 import { fail, redirect } from '@sveltejs/kit';
 
-export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
+export const load: PageServerLoad = async ({ params }) => {
 	const { id } = params;
 
 	try {
-		const client = await clientService.findById(id, options);
-		const priceTiers = await catalogService.getPriceTiers(options).catch(() => []);
-		const ledger = await clientService.getLedger(id, options).catch(() => null);
+		const client = await clientService.findById(id);
+		const priceTiers = await catalogService.getPriceTiers().catch(() => []);
+		const ledger = { balance: client.balance };
 
 		// @ts-expect-error Zod version mismatch
 		const form = await superValidate(client, zod(clientSchema));
@@ -32,9 +30,7 @@ export const load: PageServerLoad = async ({ params, cookies, fetch }) => {
 };
 
 export const actions: Actions = {
-	updateClient: async ({ params, request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
+	updateClient: async ({ params, request }) => {
 		const { id } = params;
 
 		// @ts-expect-error Zod version mismatch
@@ -45,7 +41,15 @@ export const actions: Actions = {
 		}
 
 		try {
-			await clientService.update(id, form.data, options);
+			const data = form.data as any;
+			await clientService.update(id, {
+				...data,
+				businessName: data.businessName || undefined,
+				phone: data.phone || undefined,
+				address: data.address || undefined,
+				cuit: data.cuit || undefined,
+				email: data.email || undefined
+			});
 		} catch (err: any) {
 			return fail(400, {
 				form,
@@ -56,9 +60,7 @@ export const actions: Actions = {
 		redirect(303, '/clientes');
 	},
 
-	registerPayment: async ({ params, request, cookies, fetch }) => {
-		const token = cookies.get('jwt');
-		const options = { token, fetch };
+	registerPayment: async ({ params, request }) => {
 		const { id } = params;
 
 		const data = await request.formData();
@@ -70,7 +72,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			await clientService.registerPayment(id, Number(amountStr), description, options);
+			await clientService.registerPayment(id, Number(amountStr), description);
 			return { success: true, message: 'Pago registrado exitosamente.' };
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al registrar el pago.' });

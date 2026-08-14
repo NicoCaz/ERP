@@ -1,4 +1,4 @@
-import { api } from '$lib/services/api';
+import { usersService } from '$lib/server/users';
 import type { PageServerLoad } from './$types';
 
 export interface User {
@@ -9,15 +9,12 @@ export interface User {
 	createdAt: string;
 }
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
-	const token = cookies.get('jwt');
-	const options = { token, fetch };
-
+export const load: PageServerLoad = async () => {
 	try {
-		const users = await api.get<User[]>('/users', options);
-		return { users, token };
+		const users = await usersService.findAll();
+		return { users };
 	} catch (e) {
 		console.error('Error cargando usuarios:', e);
-		return { users: [], token };
+		return { users: [] };
 	}
 };
