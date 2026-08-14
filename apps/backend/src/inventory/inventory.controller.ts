@@ -6,6 +6,7 @@ import { PurchaseStockDto } from './dto/purchase-stock.dto';
 import { ProductionStockDto } from './dto/production-stock.dto';
 import { SetAvgCostDto } from './dto/set-avg-cost.dto';
 import { CorrectPurchaseCostDto } from './dto/correct-purchase-cost.dto';
+import { CurrentUser } from '../auth/current-user.decorator';
 
 @ApiTags('Inventario')
 @ApiBearerAuth()
@@ -128,39 +129,47 @@ export class InventoryController {
   @ApiOperation({ summary: 'Ajuste manual de stock' })
   @ApiResponse({ status: 201, description: 'Ajuste realizado' })
   @ApiResponse({ status: 409, description: 'Conflicto de stock' })
-  adjustStock(@Body() dto: AdjustStockDto) {
-    return this.inventoryService.adjustStock(dto);
+  adjustStock(@Body() dto: AdjustStockDto, @CurrentUser() user: { id: string }) {
+    return this.inventoryService.adjustStock(dto, user?.id);
   }
 
   @Post('purchase')
   @ApiOperation({ summary: 'Ingreso por compra (bulk)' })
   @ApiResponse({ status: 201, description: 'Compra registrada' })
   @ApiResponse({ status: 409, description: 'Conflicto de stock' })
-  purchaseStock(@Body() dto: PurchaseStockDto) {
-    return this.inventoryService.purchaseStock(dto);
+  purchaseStock(@Body() dto: PurchaseStockDto, @CurrentUser() user: { id: string }) {
+    return this.inventoryService.purchaseStock(dto, user?.id);
   }
 
   @Post('production')
   @ApiOperation({ summary: 'Ingreso por producción' })
   @ApiResponse({ status: 201, description: 'Producción registrada' })
   @ApiResponse({ status: 409, description: 'Conflicto de stock' })
-  productionStock(@Body() dto: ProductionStockDto) {
-    return this.inventoryService.productionStock(dto);
+  productionStock(@Body() dto: ProductionStockDto, @CurrentUser() user: { id: string }) {
+    return this.inventoryService.productionStock(dto, user?.id);
   }
 
   @Patch('products/:productId/cost')
   @ApiOperation({ summary: 'Corregir avgCost manualmente' })
   @ApiResponse({ status: 200, description: 'Costo actualizado' })
   @ApiResponse({ status: 404, description: 'Producto no encontrado' })
-  setAvgCost(@Param('productId', ParseUUIDPipe) productId: string, @Body() dto: SetAvgCostDto) {
-    return this.inventoryService.setAvgCost(productId, dto);
+  setAvgCost(
+    @Param('productId', ParseUUIDPipe) productId: string,
+    @Body() dto: SetAvgCostDto,
+    @CurrentUser() user: { id: string },
+  ) {
+    return this.inventoryService.setAvgCost(productId, dto, user?.id);
   }
 
   @Patch('purchases/:movementId')
   @ApiOperation({ summary: 'Corregir el unitCost de una compra mal cargada' })
   @ApiResponse({ status: 200, description: 'Costo de compra actualizado' })
   @ApiResponse({ status: 400, description: 'El movimiento no es una compra' })
-  correctPurchaseCost(@Param('movementId', ParseUUIDPipe) movementId: string, @Body() dto: CorrectPurchaseCostDto) {
-    return this.inventoryService.correctPurchaseCost(movementId, dto);
+  correctPurchaseCost(
+    @Param('movementId', ParseUUIDPipe) movementId: string,
+    @Body() dto: CorrectPurchaseCostDto,
+    @CurrentUser() user: { id: string },
+  ) {
+    return this.inventoryService.correctPurchaseCost(movementId, dto, user?.id);
   }
 }

@@ -56,7 +56,8 @@
 		});
 	}
 
-	function formatMoney(value: number): string {
+	function formatMoney(value: number | null | undefined): string {
+		if (value === null || value === undefined) return '—';
 		return '$' + value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 	}
 
@@ -66,7 +67,8 @@
 			SALE: 'Venta',
 			ADJUSTMENT: 'Ajuste',
 			RETURN: 'Devolución',
-			TRANSFER: 'Transferencia'
+			PRODUCTION: 'Producción',
+			COST_CORRECTION: 'Corrección de Costo'
 		};
 		return map[type] || type;
 	}

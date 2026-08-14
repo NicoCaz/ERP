@@ -30,6 +30,7 @@ export class InventoryService {
     tx: Prisma.TransactionClient,
     items: Array<{ productId: string; quantity: number }>,
     reference?: string,
+    userId?: string,
   ): Promise<void> {
     for (const item of items) {
       const inv = await tx.inventory.findUnique({
@@ -66,6 +67,7 @@ export class InventoryService {
           quantity: -item.quantity,
           unitCost: inv.avgCost,
           reference,
+          userId,
         },
       });
     }
@@ -79,6 +81,7 @@ export class InventoryService {
     items: Array<{ productId: string; quantity: number; unitCost?: number }>,
     type: MovementType,
     reference?: string,
+    userId?: string,
   ): Promise<void> {
     for (const item of items) {
       const inv = await tx.inventory.findUnique({
@@ -133,6 +136,7 @@ export class InventoryService {
           quantity: item.quantity,
           unitCost: item.unitCost ?? null,
           reference,
+          userId,
         },
       });
     }
@@ -145,7 +149,7 @@ export class InventoryService {
     return inv?.avgCost ?? new Prisma.Decimal(0);
   }
 
-  async setAvgCost(productId: string, dto: SetAvgCostDto): Promise<Inventory> {
+  async setAvgCost(productId: string, dto: SetAvgCostDto, userId?: string): Promise<Inventory> {
     return this.db.$transaction(async (tx) => {
       const inv = await tx.inventory.findUnique({ where: { productId } });
       if (!inv) throw new ProductNotInInventoryException(productId);
@@ -166,6 +170,7 @@ export class InventoryService {
           quantity: 0,
           unitCost: newAvgCost,
           reference: dto.reason,
+          userId,
         },
       });
 
@@ -192,7 +197,10 @@ export class InventoryService {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
-        include: { product: true },
+        include: {
+          product: { select: { name: true, sku: true, barcode: true } },
+          user: { select: { username: true } },
+        },
       }),
       this.db.stockMovement.count({ where }),
     ]);
@@ -200,7 +208,7 @@ export class InventoryService {
     return { data, total, page, limit };
   }
 
-  async correctPurchaseCost(movementId: string, dto: CorrectPurchaseCostDto): Promise<StockMovement> {
+  async correctPurchaseCost(movementId: string, dto: CorrectPurchaseCostDto, userId?: string): Promise<StockMovement> {
     return this.db.$transaction(async (tx) => {
       const movement = await tx.stockMovement.findUnique({ where: { id: movementId } });
       if (!movement) throw new Error('Movimiento no encontrado');
@@ -243,6 +251,7 @@ export class InventoryService {
           quantity: 0,
           unitCost: newCost,
           reference: `Corrección compra ${movementId}: ${dto.reason}`,
+          userId,
         },
       });
 
@@ -374,7 +383,9 @@ export class InventoryService {
         take: limit,
         include: {
           product: {
-            include: {
+            select: {
+              name: true,
+              sku: true,
               prices: {
                 where: { priceTier: { isDefault: true } },
                 select: { price: true },
@@ -395,23 +406,28 @@ export class InventoryService {
       new Prisma.Decimal(0),
     );
 
-    const data = items.map((inv) => ({
-      productId: inv.productId,
-      productName: inv.product.name,
-      qty: inv.quantity,
-      avgCost: inv.avgCost.toFixed(2),
-      costValue: inv.avgCost.mul(inv.quantity).toFixed(2),
-      sellPrice: inv.product.prices[0]?.price.toFixed(2) ?? null,
-    }));
+    const data = items.map((inv) => {
+      const sellPrice = inv.product.prices[0]?.price ?? new Prisma.Decimal(0);
+      return {
+        productId: inv.productId,
+        productName: inv.product.name,
+        productSku: inv.product.sku,
+        stock: inv.quantity,
+        avgCost: inv.avgCost.toFixed(2),
+        stockValue: inv.avgCost.mul(inv.quantity).toFixed(2),
+        salePrice: sellPrice.toFixed(2),
+        saleValue: sellPrice.mul(inv.quantity).toFixed(2),
+      };
+    });
 
     return { data, total, page, limit, totalCostValue: totalCostValue.toFixed(2) };
   }
 
-  async adjustStock(dto: AdjustStockDto): Promise<StockMovement> {
+  async adjustStock(dto: AdjustStockDto, userId?: string): Promise<StockMovement> {
     return this.db.$transaction(async (tx) => {
       const isPositive = dto.quantity > 0;
       if (isPositive) {
-        await this.incrementStock(tx, [{ productId: dto.productId, quantity: dto.quantity }], MovementType.ADJUSTMENT, dto.reference);
+        await this.incrementStock(tx, [{ productId: dto.productId, quantity: dto.quantity }], MovementType.ADJUSTMENT, dto.reference, userId);
       } else {
         // adjustStock can leave stock negative, decrementStock throws if insufficient.
         // Wait, spec: "Los ajustes manuales (adjustStock) SÍ pueden dejar stock negativo a propósito".
@@ -444,6 +460,7 @@ export class InventoryService {
             quantity: dto.quantity,
             unitCost: inv?.avgCost ?? 0,
             reference: dto.reference,
+            userId,
           },
         });
       }
@@ -456,9 +473,9 @@ export class InventoryService {
     });
   }
 
-  async purchaseStock(dto: PurchaseStockDto): Promise<StockMovement[]> {
+  async purchaseStock(dto: PurchaseStockDto, userId?: string): Promise<StockMovement[]> {
     return this.db.$transaction(async (tx) => {
-      await this.incrementStock(tx, dto.items, MovementType.PURCHASE, dto.reference);
+      await this.incrementStock(tx, dto.items, MovementType.PURCHASE, dto.reference, userId);
       
       const productIds = dto.items.map(i => i.productId);
       return tx.stockMovement.findMany({
@@ -475,9 +492,9 @@ export class InventoryService {
     });
   }
 
-  async productionStock(dto: ProductionStockDto): Promise<StockMovement[]> {
+  async productionStock(dto: ProductionStockDto, userId?: string): Promise<StockMovement[]> {
     return this.db.$transaction(async (tx) => {
-      await this.incrementStock(tx, dto.items, MovementType.PRODUCTION, dto.reference);
+      await this.incrementStock(tx, dto.items, MovementType.PRODUCTION, dto.reference, userId);
       
       const productIds = dto.items.map(i => i.productId);
       return tx.stockMovement.findMany({

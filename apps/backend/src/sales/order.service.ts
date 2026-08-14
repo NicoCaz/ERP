@@ -36,7 +36,7 @@ export class OrderService {
     private readonly ledgerService: LedgerService,
   ) {}
 
-  async createOrder(dto: CreateOrderDto) {
+  async createOrder(dto: CreateOrderDto, userId?: string) {
     return this.db.$transaction(async (tx) => {
       // 1. Validaciones
       const client = await tx.client.findFirst({
@@ -124,6 +124,7 @@ export class OrderService {
         tx,
         order.items.map(i => ({ productId: i.productId, quantity: i.quantity })),
         `order:${order.id}`,
+        userId,
       );
 
       // 5. Procesar pagos
@@ -158,7 +159,7 @@ export class OrderService {
     });
   }
 
-  async cancelOrder(id: string, dto: CancelOrderDto) {
+  async cancelOrder(id: string, dto: CancelOrderDto, userId?: string) {
     return this.db.$transaction(async (tx) => {
       const order = await tx.order.findUnique({
         where: { id },
@@ -175,7 +176,8 @@ export class OrderService {
         tx,
         order.items.map(i => ({ productId: i.productId, quantity: i.quantity })),
         MovementType.RETURN,
-        `cancel-order:${order.id}`
+        `cancel-order:${order.id}`,
+        userId,
       );
 
       // Revertir deuda

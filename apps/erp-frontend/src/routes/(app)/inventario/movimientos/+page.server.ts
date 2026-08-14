@@ -8,13 +8,22 @@ export interface InventoryMovement {
 	productSku: string;
 	type: string;
 	quantity: number;
-	unitCost: number;
+	unitCost: number | null;
 	username: string;
 	reference: string;
 }
 
 interface MovementsResponse {
-	data: InventoryMovement[];
+	data: Array<{
+		id: string;
+		createdAt: string;
+		product?: { name: string; sku: string };
+		type: string;
+		quantity: number;
+		unitCost: number | null;
+		user?: { username: string } | null;
+		reference: string | null;
+	}>;
 	total: number;
 }
 
@@ -35,7 +44,18 @@ export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
 			`/inventory/movements?from=${from}&to=${to}&page=${page}&limit=${limit}`,
 			options
 		);
-		return { movements: result.data, total: result.total, from, to, page: Number(page), limit: Number(limit) };
+		const movements: InventoryMovement[] = result.data.map((m) => ({
+			id: m.id,
+			createdAt: m.createdAt,
+			productName: m.product?.name ?? '',
+			productSku: m.product?.sku ?? '',
+			type: m.type,
+			quantity: m.quantity,
+			unitCost: m.unitCost,
+			username: m.user?.username ?? '',
+			reference: m.reference ?? '',
+		}));
+		return { movements, total: result.total, from, to, page: Number(page), limit: Number(limit) };
 	} catch (e) {
 		console.error('Error cargando movimientos:', e);
 		return { movements: [], total: 0, from, to, page: Number(page), limit: Number(limit) };

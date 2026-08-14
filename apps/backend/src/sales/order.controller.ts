@@ -6,6 +6,7 @@ import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { Roles } from '../auth/roles.decorator';
+import { CurrentUser } from '../auth/current-user.decorator';
 
 @ApiTags('Ventas')
 @ApiBearerAuth()
@@ -17,8 +18,8 @@ export class OrderController {
   @Post()
   @ApiOperation({ summary: 'Crear pedido B2B', description: 'Flujo transaccional que reserva stock e impacta en cuenta corriente si el pago es ACCOUNT.' })
   @ApiResponse({ status: 201, description: 'Pedido creado exitosamente' })
-  create(@Body() dto: CreateOrderDto) {
-    return this.orderService.createOrder(dto);
+  create(@Body() dto: CreateOrderDto, @CurrentUser() user: { id: string }) {
+    return this.orderService.createOrder(dto, user?.id);
   }
 
   @Get()
@@ -67,7 +68,8 @@ export class OrderController {
   cancelOrder(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CancelOrderDto,
+    @CurrentUser() user: { id: string },
   ) {
-    return this.orderService.cancelOrder(id, dto);
+    return this.orderService.cancelOrder(id, dto, user?.id);
   }
 }

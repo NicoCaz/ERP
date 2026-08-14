@@ -146,7 +146,7 @@ export class PosService {
         .map((i) => ({ productId: i.productId, quantity: i.quantity }));
 
       if (stockItems.length > 0) {
-        await this.inventoryService.decrementStock(tx, stockItems, `pos-sale:${order.id}`);
+        await this.inventoryService.decrementStock(tx, stockItems, `pos-sale:${order.id}`, userId);
       }
 
       // 7. Procesar pagos (montos base, deben cubrir el total del pedido)

@@ -16,7 +16,16 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 	const options = { token, fetch };
 
 	try {
-		const items = await api.get<ValuedInventoryItem[]>('/inventory/valued', options);
+		const res = await api.get<{ data: any[] }>('/inventory/valued?limit=500', options);
+		const items: ValuedInventoryItem[] = res.data.map((row) => ({
+			productName: row.productName,
+			productSku: row.productSku,
+			stock: row.stock,
+			avgCost: Number(row.avgCost),
+			stockValue: Number(row.stockValue),
+			salePrice: Number(row.salePrice),
+			saleValue: Number(row.saleValue),
+		}));
 		return { items };
 	} catch (e) {
 		console.error('Error cargando inventario valorizado:', e);
