@@ -29,12 +29,14 @@
 		<h2 class="text-3xl font-bold tracking-tight">Pedidos</h2>
 		<p class="text-muted-foreground">Historial de órdenes de venta.</p>
 	</div>
-	<div class="flex items-center space-x-2">
-		<Button href="/ventas/pedidos/nuevo">
-			<PlusIcon class="mr-2 h-4 w-4" />
-			Nuevo Pedido B2B
-		</Button>
-	</div>
+	{#if data.user?.role !== 'ADMIN'}
+		<div class="flex items-center space-x-2">
+			<Button href="/ventas/pedidos/nuevo">
+				<PlusIcon class="mr-2 h-4 w-4" />
+				Nuevo Pedido B2B
+			</Button>
+		</div>
+	{/if}
 </div>
 
 <div class="flex items-center py-4">

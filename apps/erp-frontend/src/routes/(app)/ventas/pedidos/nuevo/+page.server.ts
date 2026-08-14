@@ -9,7 +9,11 @@ import type { PageServerLoad, Actions } from './$types';
 
 import { createOrderSchema } from './schema';
 
-export const load: PageServerLoad = async ({ cookies, fetch }) => {
+export const load: PageServerLoad = async ({ cookies, fetch, locals }) => {
+	if (locals.user?.role === 'ADMIN') {
+		redirect(303, '/ventas/pedidos?error=no_access');
+	}
+
 	const token = cookies.get('jwt');
 	const options = { token, fetch };
 

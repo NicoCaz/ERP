@@ -16,10 +16,19 @@ export class OrderController {
   constructor(private readonly orderService: OrderService) {}
 
   @Post()
+  @Roles(UserRole.PROPIETARIO, UserRole.CAJERO_DISTRIBUIDORA)
   @ApiOperation({ summary: 'Crear pedido B2B', description: 'Flujo transaccional que reserva stock e impacta en cuenta corriente si el pago es ACCOUNT.' })
   @ApiResponse({ status: 201, description: 'Pedido creado exitosamente' })
   create(@Body() dto: CreateOrderDto, @CurrentUser() user: { id: string }) {
     return this.orderService.createOrder(dto, user?.id);
+  }
+
+  @Get('products/search')
+  @Roles(UserRole.PROPIETARIO, UserRole.CAJERO_DISTRIBUIDORA)
+  @ApiOperation({ summary: 'Buscar productos con precio Mayorista (sin costo) para la caja B2B' })
+  @ApiQuery({ name: 'q', required: false })
+  searchProducts(@Query('q') q?: string) {
+    return this.orderService.searchProductsForB2B(q ?? '');
   }
 
   @Get()

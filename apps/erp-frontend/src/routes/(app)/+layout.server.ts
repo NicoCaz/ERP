@@ -1,7 +1,8 @@
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = async ({ cookies }) => {
+export const load: LayoutServerLoad = async ({ cookies, locals }) => {
 	return {
-		token: cookies.get('jwt') ?? ''
+		token: cookies.get('jwt') ?? '',
+		user: locals.user
 	};
 };

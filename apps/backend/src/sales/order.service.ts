@@ -3,6 +3,7 @@ import { Prisma, OrderStatus, MovementType } from '@sede/database';
 import { DatabaseService } from '../database/database.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../client/ledger.service';
+import { InvoiceService } from '../arca/invoice.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
@@ -34,10 +35,11 @@ export class OrderService {
     private readonly db: DatabaseService,
     private readonly inventoryService: InventoryService,
     private readonly ledgerService: LedgerService,
+    private readonly invoiceService: InvoiceService,
   ) {}
 
   async createOrder(dto: CreateOrderDto, userId?: string) {
-    return this.db.$transaction(async (tx) => {
+    const order = await this.db.$transaction(async (tx) => {
       // 1. Validaciones
       const client = await tx.client.findFirst({
         where: { id: dto.clientId, isActive: true },
@@ -154,9 +156,15 @@ export class OrderService {
 
       return tx.order.findUnique({
         where: { id: order.id },
-        include: { items: true, payments: true },
+        include: { items: { include: { product: true } }, payments: true },
       });
     });
+
+    if (dto.emitInvoice && order) {
+      await this.invoiceService.emitFacturaC(order.id);
+    }
+
+    return order;
   }
 
   async cancelOrder(id: string, dto: CancelOrderDto, userId?: string) {
@@ -255,5 +263,48 @@ export class OrderService {
     });
     if (!order) throw new OrderNotFoundException();
     return order;
+  }
+
+  /**
+   * Búsqueda de productos con precio Mayorista, sin costo — para la caja B2B.
+   */
+  async searchProductsForB2B(query: string) {
+    const isBarcode = /^\d{8,13}$/.test(query ?? '');
+
+    const where: Prisma.ProductWhereInput = { isActive: true };
+    if (query) {
+      if (isBarcode) {
+        where.barcode = query;
+      } else {
+        where.OR = [
+          { name: { contains: query, mode: 'insensitive' } },
+          { sku: { contains: query, mode: 'insensitive' } },
+        ];
+      }
+    }
+
+    const products = await this.db.product.findMany({
+      where,
+      take: 30,
+      orderBy: { name: 'asc' },
+      include: {
+        inventory: { select: { quantity: true } },
+        prices: {
+          where: { priceTier: { name: 'Mayorista' } },
+          select: { price: true },
+        },
+      },
+    });
+
+    return products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      sku: p.sku,
+      barcode: p.barcode,
+      unitLabel: p.unitLabel,
+      imageUrl: p.imageUrl,
+      stock: p.inventory?.quantity ?? 0,
+      price: p.prices[0]?.price ?? null,
+    }));
   }
 }

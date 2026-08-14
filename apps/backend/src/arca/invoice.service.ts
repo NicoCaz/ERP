@@ -65,6 +65,11 @@ export class InvoiceService {
     let requestPayload: string | undefined;
     let responsePayload: string | undefined;
 
+    const lastInvoice = await this.db.invoice.aggregate({
+      where: { puntoDeVenta, type: InvoiceType.FACTURA_C, status: InvoiceStatus.ISSUED },
+      _max: { numero: true },
+    });
+
     try {
       const params = {
         puntoDeVenta,
@@ -75,6 +80,7 @@ export class InvoiceService {
         importeTotal,
         importeNeto: importeTotal,
         fechaComprobante,
+        ultimoNumero: lastInvoice._max.numero ?? 0,
       };
       requestPayload = JSON.stringify(params);
 

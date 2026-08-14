@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { InventoryModule } from '../inventory/inventory.module';
 import { ClientModule } from '../client/client.module';
+import { ArcaModule } from '../arca/arca.module';
 
 import { OrderService } from './order.service';
 import { OrderController } from './order.controller';
@@ -12,7 +13,7 @@ import { ExpenseService } from './expense.service';
 import { ExpenseController } from './expense.controller';
 
 @Module({
-  imports: [InventoryModule, ClientModule],
+  imports: [InventoryModule, ClientModule, ArcaModule],
   controllers: [
     OrderController,
     DeliveryRouteController,

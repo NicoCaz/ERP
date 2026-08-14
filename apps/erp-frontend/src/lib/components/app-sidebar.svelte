@@ -140,7 +140,17 @@
 	import * as Sidebar from "$lib/components/ui/sidebar/index.js";
 	import GalleryVerticalEndIcon from "@lucide/svelte/icons/gallery-vertical-end";
 	import type { ComponentProps } from "svelte";
-	let { ref = $bindable(null), ...restProps }: ComponentProps<typeof Sidebar.Root> = $props();
+	let { ref = $bindable(null), role, ...restProps }: ComponentProps<typeof Sidebar.Root> & { role?: string } = $props();
+
+	let navMain = $derived(
+		data.navMain.map((item) => {
+			if (item.title !== "Ventas") return item;
+			return {
+				...item,
+				items: item.items.filter((sub) => sub.title !== "Nuevo Pedido" || role !== "ADMIN")
+			};
+		})
+	);
 </script>
 
 <Sidebar.Root {...restProps} bind:ref>
@@ -168,7 +178,7 @@
 	<Sidebar.Content>
 		<Sidebar.Group>
 			<Sidebar.Menu>
-				{#each data.navMain as item (item.title)}
+				{#each navMain as item (item.title)}
 					<Sidebar.MenuItem>
 						<Sidebar.MenuButton class="font-medium">
 							{#snippet child({ props })}

@@ -7,6 +7,12 @@ export interface SolicitarCAEParams {
   importeTotal: number;
   importeNeto: number;
   fechaComprobante: string;
+  /**
+   * Último número de comprobante emitido según nuestra DB (para este puntoDeVenta+tipo).
+   * Solo lo usa el adapter fake para no colisionar con `Invoice.numero` tras un restart
+   * (su contador es en memoria). El adapter real ignora este campo — consulta AFIP directo.
+   */
+  ultimoNumero?: number;
 }
 
 export interface CAEResponse {

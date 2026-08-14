@@ -2,6 +2,13 @@
 	import type { LayoutData } from './$types';
 
 	let { children, data }: { children: import('svelte').Snippet; data: LayoutData } = $props();
+
+	const ROLE_LABELS: Record<string, string> = {
+		PROPIETARIO: 'Propietario',
+		ADMIN: 'Administrador',
+		CAJERO_LOCAL: 'Cajero Local',
+		CAJERO_DISTRIBUIDORA: 'Cajero Distribuidora'
+	};
 </script>
 
 <div class="flex h-svh flex-col print:block">
@@ -12,13 +19,14 @@
 		</div>
 		<div class="flex items-center gap-4">
 			{#if data.user}
-				<span class="text-xs text-gray-500">{data.user.username}</span>
+				<span class="text-xs text-gray-500">
+					{data.user.username}
+					<span class="ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
+						{ROLE_LABELS[data.user.role] ?? data.user.role}
+					</span>
+				</span>
 			{/if}
-			<a
-				href="/login"
-				class="text-xs text-gray-400 hover:text-gray-600"
-				onclick={() => { document.cookie = 'jwt=;path=/;max-age=0'; }}
-			>
+			<a href="/logout" class="text-xs text-gray-400 hover:text-gray-600">
 				Salir
 			</a>
 		</div>

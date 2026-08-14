@@ -1,4 +1,4 @@
-import { IsUUID, IsOptional, IsArray, ValidateNested, ArrayMinSize, IsString, MaxLength, IsInt, Min, IsNumber, IsPositive, IsEnum } from 'class-validator';
+import { IsUUID, IsOptional, IsArray, ValidateNested, ArrayMinSize, IsString, MaxLength, IsInt, Min, IsNumber, IsPositive, IsEnum, IsBoolean } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 import { PaymentMethod, OrderStatus } from '@sede/database';
@@ -65,4 +65,9 @@ export class CreateOrderDto {
   @IsOptional()
   @IsEnum(OrderStatus)
   status?: 'PENDING' | 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
+
+  @ApiProperty({ required: false, description: 'Emitir Factura C automáticamente al crear el pedido' })
+  @IsOptional()
+  @IsBoolean()
+  emitInvoice?: boolean;
 }

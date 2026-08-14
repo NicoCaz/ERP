@@ -12,7 +12,7 @@ export class ArcaFakeAdapter implements ArcaPort {
   private lastNumber = 0;
 
   async solicitarCAE(params: SolicitarCAEParams): Promise<CAEResponse> {
-    this.lastNumber++;
+    this.lastNumber = Math.max(this.lastNumber, params.ultimoNumero ?? 0) + 1;
     const fakeCAE = `99${Date.now()}${String(this.lastNumber).padStart(4, '0')}`;
 
     this.logger.warn(
