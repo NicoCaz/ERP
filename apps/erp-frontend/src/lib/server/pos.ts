@@ -30,7 +30,7 @@ export const posService = {
   ) {
     const order = await db.transaction(async (tx: Tx) => {
       const session = await tx.query.cashSessions.findFirst({
-        where: and(eq(schema.cashSessions.userId, userId), eq(schema.cashSessions.status, 'OPEN')),
+        where: and(eq(schema.cashSessions.userId, userId), eq(schema.cashSessions.status, 'OPEN'), eq(schema.cashSessions.channel, 'LOCAL')),
       });
       if (!session) throw NoCashSessionOpenError();
 

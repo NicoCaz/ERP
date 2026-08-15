@@ -51,6 +51,7 @@ enum ExpenseCategory {
   RENT
   SALARIES
   MAINTENANCE
+  SUPPLIERS
   OTHER
 }
 
@@ -74,6 +75,17 @@ enum SalesChannel {
 enum CashSessionStatus {
   OPEN
   CLOSED
+}
+
+enum CashMovementType {
+  WITHDRAWAL
+  SUPPLIER
+  SALARY
+}
+
+enum CashMovementStatus {
+  ACTIVE
+  CANCELLED
 }
 
 enum IvaCondition {
@@ -366,6 +378,8 @@ model Expense {
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
+  cashMovement CashMovement?
+
   @@index([category, date])
   @@index([date])
   @@index([status, date])
@@ -401,9 +415,29 @@ model CashSession {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
-  orders Order[]
+  orders    Order[]
+  movements CashMovement[]
 
   @@index([userId, status])
+}
+
+// --- MOVIMIENTOS DE CAJA (retiros / pagos en el turno) ---
+
+model CashMovement {
+  id            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cashSessionId String             @db.Uuid
+  cashSession   CashSession        @relation(fields: [cashSessionId], references: [id])
+  type          CashMovementType
+  amount        Decimal            @db.Decimal(12, 2)
+  description   String
+  payee         String?
+  expenseId     String?            @unique @db.Uuid
+  expense       Expense?           @relation(fields: [expenseId], references: [id])
+  status        CashMovementStatus @default(ACTIVE)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([cashSessionId, status])
 }
 
 // --- FACTURACIÓN ARCA ---

@@ -1,4 +1,4 @@
-import { and, eq, ilike, or, count } from 'drizzle-orm';
+import { and, eq, ilike, ne, or, count } from 'drizzle-orm';
 import { db, schema } from './db';
 
 export class BusinessError extends Error {
@@ -21,8 +21,20 @@ export const CategoryHasProductsError = () =>
   );
 export const ProductNotFoundError = () =>
   new BusinessError('Producto no encontrado.', 404, 'PRODUCT_NOT_FOUND');
-export const DuplicateSkuError = () =>
-  new BusinessError('Ya existe un producto con el mismo SKU.', 409, 'DUPLICATE_SKU');
+export const DuplicateSkuError = (existing: { name: string; sku: string | null; isActive?: boolean }) =>
+  new BusinessError(
+    existing.isActive === false
+      ? `El SKU "${existing.sku}" ya está en "${existing.name}" (producto desactivado).`
+      : `El SKU "${existing.sku}" ya está cargado en "${existing.name}".`,
+    409,
+    'DUPLICATE_SKU',
+  );
+export const SkuLockedError = () =>
+  new BusinessError(
+    'El SKU MONTO-AJUSTE es interno de caja y no se puede cambiar.',
+    409,
+    'SKU_LOCKED',
+  );
 export const PriceTierNotFoundError = () =>
   new BusinessError('Lista de precios no encontrada.', 404, 'PRICE_TIER_NOT_FOUND');
 export const CannotDeactivateDefaultTierError = () =>
@@ -37,6 +49,20 @@ type NewProduct = Partial<typeof schema.products.$inferInsert> & {
   name: string;
   categoryId: string;
 };
+
+function normalizeSku(sku: string | null | undefined): string | null {
+  const trimmed = sku?.trim() ?? '';
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+async function findProductBySku(sku: string, excludeId?: string) {
+  return db.query.products.findFirst({
+    where: excludeId
+      ? and(eq(schema.products.sku, sku), ne(schema.products.id, excludeId))
+      : eq(schema.products.sku, sku),
+    columns: { id: true, name: true, sku: true, isActive: true },
+  });
+}
 
 export const catalogService = {
   // ─── CATEGORIES ───
@@ -150,11 +176,10 @@ export const catalogService = {
   },
 
   async createProduct(data: NewProduct) {
-    if (data.sku) {
-      const existing = await db.query.products.findFirst({
-        where: eq(schema.products.sku, data.sku),
-      });
-      if (existing) throw DuplicateSkuError();
+    const sku = normalizeSku(data.sku);
+    if (sku) {
+      const existing = await findProductBySku(sku);
+      if (existing) throw DuplicateSkuError(existing);
     }
 
     const category = await db.query.categories.findFirst({
@@ -162,7 +187,10 @@ export const catalogService = {
     });
     if (!category) throw CategoryNotFoundError();
 
-    const [product] = await db.insert(schema.products).values(data).returning();
+    const [product] = await db
+      .insert(schema.products)
+      .values({ ...data, sku })
+      .returning();
     return product;
   },
 
@@ -170,15 +198,26 @@ export const catalogService = {
     const product = await db.query.products.findFirst({ where: eq(schema.products.id, id) });
     if (!product) throw ProductNotFoundError();
 
-    if (data.categoryId) {
+    const patch: Partial<NewProduct> = { ...data };
+    if ('sku' in data) {
+      const sku = normalizeSku(data.sku);
+      if (product.sku === 'MONTO-AJUSTE' && sku !== 'MONTO-AJUSTE') throw SkuLockedError();
+      if (sku && sku !== product.sku) {
+        const existing = await findProductBySku(sku, id);
+        if (existing) throw DuplicateSkuError(existing);
+      }
+      patch.sku = sku;
+    }
+
+    if (patch.categoryId) {
       const category = await db.query.categories.findFirst({
-        where: eq(schema.categories.id, data.categoryId),
+        where: eq(schema.categories.id, patch.categoryId),
       });
       if (!category) throw CategoryNotFoundError();
     }
     const [updated] = await db
       .update(schema.products)
-      .set({ ...data, updatedAt: new Date() })
+      .set({ ...patch, updatedAt: new Date() })
       .where(eq(schema.products.id, id))
       .returning();
     return updated;

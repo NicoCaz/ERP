@@ -27,15 +27,27 @@
 	const { form: formData, enhance } = form;
 
 	// Estado del carrito (Point of Sale logic)
-	let cart = $state<{ product: any; quantity: number; unitPrice: number }[]>([]);
+	let cart = $state<{ product: any; quantity: number; unitPrice: number; listPrice: number }[]>([]);
 	let selectedProductId = $state("");
 	let selectedQuantity = $state(1);
 	let selectedPrice = $state(0);
+	let selectedListPrice = $state(0);
+	let lastSelectedProductId = $state("");
 
 	let cartTotal = $derived(cart.reduce((acc, item) => acc + (item.quantity * item.unitPrice), 0));
 
+	function mayoristaPrice(prod: {
+		prices?: Array<{ price: string | number; priceTier?: { name: string; isDefault: boolean } | null }>;
+	} | undefined): number {
+		if (!prod?.prices?.length) return 0;
+		const named = prod.prices.find((p) => p.priceTier?.name === 'Mayorista');
+		if (named) return Number(named.price);
+		const notDefault = prod.prices.find((p) => p.priceTier && !p.priceTier.isDefault);
+		if (notDefault) return Number(notDefault.price);
+		return 0;
+	}
+
 	$effect(() => {
-		// Sincronizar el carrito local con el campo oculto de superforms
 		$formData.cartJson = JSON.stringify(
 			cart.map(i => ({
 				productId: i.product.id,
@@ -46,47 +58,41 @@
 	});
 
 	$effect(() => {
+		if (selectedProductId === lastSelectedProductId) return;
+		lastSelectedProductId = selectedProductId;
 		if (!selectedProductId) {
 			selectedPrice = 0;
+			selectedListPrice = 0;
 			return;
 		}
-		const prod = data.products.find((p: any) => p.id === selectedProductId);
-		if (prod) {
-			const client = data.clients.find((c: any) => c.id === $formData.clientId);
-			let matchedPrice = null;
-			
-			if (client?.priceTierId) {
-				matchedPrice = prod.prices?.find((p: any) => p.priceTierId === client.priceTierId);
-			}
-			
-			if (!matchedPrice) {
-				matchedPrice = prod.prices?.find((p: any) => p.priceTier?.isDefault);
-			}
-			
-			selectedPrice = matchedPrice ? Number(matchedPrice.price) : (prod.prices?.[0]?.price ? Number(prod.prices[0].price) : 0);
-		}
+		const prod = data.products.find((p: { id: string }) => p.id === selectedProductId);
+		const ref = mayoristaPrice(prod);
+		selectedListPrice = ref;
+		selectedPrice = ref;
 	});
 
 	function addToCart() {
 		if (!selectedProductId || selectedQuantity <= 0) return;
-		const prod = data.products.find((p: any) => p.id === selectedProductId);
+		const prod = data.products.find((p: { id: string }) => p.id === selectedProductId);
 		if (!prod) return;
 
 		const existing = cart.find(i => i.product.id === prod.id);
 		if (existing) {
 			existing.quantity += selectedQuantity;
+			existing.unitPrice = selectedPrice;
 		} else {
 			cart.push({
 				product: prod,
 				quantity: selectedQuantity,
-				unitPrice: selectedPrice
+				unitPrice: selectedPrice,
+				listPrice: selectedListPrice
 			});
 		}
 
-		// Reset form
 		selectedProductId = "";
 		selectedQuantity = 1;
 		selectedPrice = 0;
+		selectedListPrice = 0;
 	}
 
 	function removeFromCart(productId: string) {
@@ -207,9 +213,18 @@
 					<label for="product-qty" class="text-sm font-medium">Cant.</label>
 					<Input id="product-qty" type="number" bind:value={selectedQuantity} min="1" />
 				</div>
-				<div class="w-32 space-y-1">
-					<label for="product-price" class="text-sm font-medium">Precio ($)</label>
-					<Input id="product-price" type="number" bind:value={selectedPrice} min="0" />
+				<div class="w-36 space-y-1">
+					<label for="product-price" class="text-sm font-medium">Precio mayorista ($)</label>
+					<Input id="product-price" type="number" step="0.01" bind:value={selectedPrice} min="0" />
+					{#if selectedProductId}
+						<p class="text-[0.7rem] text-muted-foreground">
+							{#if selectedListPrice > 0}
+								Lista: ${selectedListPrice.toLocaleString('es-AR', { minimumFractionDigits: 2 })} — podés cambiarlo
+							{:else}
+								Sin precio mayorista cargado
+							{/if}
+						</p>
+					{/if}
 				</div>
 				<Button onclick={addToCart} disabled={!selectedProductId}>
 					<PlusIcon class="h-4 w-4 mr-2" /> Agregar
@@ -232,7 +247,12 @@
 						<Table.Row>
 							<Table.Cell class="py-3">
 								<div class="font-medium text-sm">{item.product.name}</div>
-								<div class="text-xs text-muted-foreground">{item.quantity} x ${item.unitPrice}</div>
+								<div class="text-xs text-muted-foreground">
+									{item.quantity} x ${item.unitPrice.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+									{#if item.listPrice > 0 && Math.abs(item.unitPrice - item.listPrice) > 0.009}
+										<span class="text-amber-700"> (lista ${item.listPrice.toLocaleString('es-AR', { minimumFractionDigits: 2 })})</span>
+									{/if}
+								</div>
 							</Table.Cell>
 							<Table.Cell class="text-right font-bold py-3">
 								${(item.quantity * item.unitPrice).toLocaleString('es-AR')}

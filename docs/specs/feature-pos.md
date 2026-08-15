@@ -47,6 +47,10 @@ Esto permite reusar toda la lógica de `InventoryService.decrementStock`, los re
 | `POST` | `/api/cash-sessions/close` | Autenticado | Cerrar sesión de caja | `CloseCashSessionDto` | `CashSession` |
 | `GET` | `/api/cash-sessions/active` | Autenticado | Obtener sesión activa del usuario | — | `CashSession \| null` |
 | `GET` | `/api/cash-sessions/:id` | `PROPIETARIO`, `ADMIN` | Detalle de sesión | — | `CashSession & { sales }` |
+| `GET` | `/api/cash-sessions/summary` | Autenticado | Resumen del turno (incluye retiros) | — | `SessionSummary` |
+| `GET` | `/api/cash-sessions/movements` | Autenticado | Listar retiros/pagos del turno | — | `{ movements, employees }` |
+| `POST` | `/api/cash-sessions/movements` | Autenticado | Registrar retiro, pago proveedor o sueldo | `CreateCashMovementDto` | `CashMovement` |
+| `POST` | `/api/cash-sessions/movements/:id/cancel` | Autenticado | Anular movimiento (y el gasto si había) | — | `CashMovement` |
 
 ### Ventas POS
 
@@ -218,9 +222,38 @@ model CashSession {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
-  orders Order[]
+  orders    Order[]
+  movements CashMovement[]
 
   @@index([userId, status])
+}
+
+enum CashMovementType {
+  WITHDRAWAL  // Sacar plata (no es gasto operativo)
+  SUPPLIER    // Pago a proveedor → crea Expense SUPPLIERS
+  SALARY      // Pago diario a Maxi/Nico/Gero → crea Expense SALARIES
+}
+
+enum CashMovementStatus {
+  ACTIVE
+  CANCELLED
+}
+
+model CashMovement {
+  id            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cashSessionId String             @db.Uuid
+  cashSession   CashSession        @relation(fields: [cashSessionId], references: [id])
+  type          CashMovementType
+  amount        Decimal            @db.Decimal(12, 2)
+  description   String
+  payee         String?
+  expenseId     String?            @unique @db.Uuid
+  expense       Expense?           @relation(fields: [expenseId], references: [id])
+  status        CashMovementStatus @default(ACTIVE)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([cashSessionId, status])
 }
 ```
 
@@ -262,7 +295,8 @@ model Product {
 3. Cuando termina, presiona Enter vacío o botón Cobrar.
 4. Modal de pago: efectivo (con vuelto calculado) o tarjeta.
 5. Confirmar → venta registrada, carrito limpia, listo para siguiente cliente.
-6. Al final del turno: cierra sesión (cuenta efectivo).
+6. Durante el turno: F6 registra retiros, pagos a proveedor o sueldos diarios. Baja el efectivo esperado.
+7. Al final del turno: cierra sesión (cuenta efectivo). `expectedCash = apertura + cobros cash − retiros`.
 
 ### Búsqueda
 
@@ -279,6 +313,8 @@ model Product {
 | `NoCashSessionOpenException` | 400 | Intentar venta sin sesión de caja abierta |
 | `CashSessionAlreadyOpenException` | 409 | Intentar abrir sesión cuando ya hay una abierta |
 | `CashSessionAlreadyClosedException` | 409 | Intentar cerrar sesión ya cerrada |
+| `CashMovementNotFoundException` | 404 | Anular un movimiento inexistente o de otra sesión |
+| `CashMovementNotCancellableException` | 409 | Anular un movimiento ya CANCELLED o con caja cerrada |
 
 ---
 
@@ -290,3 +326,4 @@ model Product {
 4. **Sesión requerida:** Toda venta POS requiere una `CashSession` abierta para el usuario.
 5. **Precio mostrador:** Se usa el PriceTier default (Mostrador). Sin override manual de precio en POS local.
 6. **Factura C opcional:** Por defecto, el ticket POS es NO fiscal. Si `emitInvoice=true`, se emite Factura C via ARCA.
+7. **Retiros del turno:** `WITHDRAWAL` solo mueve efectivo (no entra a P&L). `SUPPLIER` y `SALARY` también crean `Expense` para que ganancia = ventas − COGS − gastos. No duplicar esos pagos en Gastos del admin.

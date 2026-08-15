@@ -67,6 +67,7 @@ enum ExpenseCategory {
   RENT         // Alquiler
   SALARIES     // Sueldos
   MAINTENANCE  // Mantenimiento (vehículos, freezers)
+  SUPPLIERS    // Pagos a proveedores desde caja
   OTHER        // Otros
 }
 
@@ -453,7 +454,7 @@ model Expense {
 }
 ```
 
-Registro simple de gastos (todos en efectivo). `date` es la fecha del gasto (puede cargarse retroactivo), `createdAt` cuándo se registró. **Nunca DELETE físico:** anular con `status=CANCELLED`. Reportes solo suman `ACTIVE`. Sin proveedor, sin comprobantes adjuntos, sin cuotas — agregar cuando duela.
+Registro simple de gastos (todos en efectivo). `date` es la fecha del gasto (puede cargarse retroactivo), `createdAt` cuándo se registró. **Nunca DELETE físico:** anular con `status=CANCELLED`. Reportes solo suman `ACTIVE`. Pagos a proveedores y sueldos diarios cargados desde la caja POS crean un `Expense` + `CashMovement` para que el efectivo esperado del turno cuadre.
 
 ---
 

@@ -71,6 +71,12 @@ export const expenseService = {
       .set({ status: 'CANCELLED', updatedAt: new Date() })
       .where(eq(schema.expenses.id, id))
       .returning();
+
+    await db
+      .update(schema.cashMovements)
+      .set({ status: 'CANCELLED', updatedAt: new Date() })
+      .where(and(eq(schema.cashMovements.expenseId, id), eq(schema.cashMovements.status, 'ACTIVE')));
+
     return updated;
   },
 };

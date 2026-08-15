@@ -33,6 +33,7 @@
 		RENT: 'Alquiler',
 		SALARIES: 'Sueldos',
 		MAINTENANCE: 'Mantenimiento',
+		SUPPLIERS: 'Proveedores',
 		OTHER: 'Otro'
 	};
 

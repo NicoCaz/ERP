@@ -52,6 +52,7 @@ export const expenseCategoryEnum = pgEnum("ExpenseCategory", [
   "RENT",
   "SALARIES",
   "MAINTENANCE",
+  "SUPPLIERS",
   "OTHER",
 ]);
 export const expenseStatusEnum = pgEnum("ExpenseStatus", ["ACTIVE", "CANCELLED"]);
@@ -63,6 +64,12 @@ export const userRoleEnum = pgEnum("UserRole", [
 ]);
 export const salesChannelEnum = pgEnum("SalesChannel", ["LOCAL", "DISTRIBUIDORA"]);
 export const cashSessionStatusEnum = pgEnum("CashSessionStatus", ["OPEN", "CLOSED"]);
+export const cashMovementTypeEnum = pgEnum("CashMovementType", [
+  "WITHDRAWAL",
+  "SUPPLIER",
+  "SALARY",
+]);
+export const cashMovementStatusEnum = pgEnum("CashMovementStatus", ["ACTIVE", "CANCELLED"]);
 export const ivaConditionEnum = pgEnum("IvaCondition", [
   "CONSUMIDOR_FINAL",
   "MONOTRIBUTO",
@@ -321,6 +328,20 @@ export const cashSessions = pgTable("CashSession", {
   ...timestamps,
 });
 
+export const cashMovements = pgTable("CashMovement", {
+  id: uuidPk(),
+  cashSessionId: uuid("cashSessionId")
+    .notNull()
+    .references(() => cashSessions.id),
+  type: cashMovementTypeEnum("type").notNull(),
+  amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+  description: text("description").notNull(),
+  payee: text("payee"),
+  expenseId: uuid("expenseId").unique().references(() => expenses.id),
+  status: cashMovementStatusEnum("status").notNull().default("ACTIVE"),
+  ...timestamps,
+});
+
 // --- FACTURACION ARCA ---
 
 export const invoices = pgTable("Invoice", {
@@ -470,6 +491,25 @@ export const usersRelations = relations(users, ({ many }) => ({
 export const cashSessionsRelations = relations(cashSessions, ({ one, many }) => ({
   user: one(users, { fields: [cashSessions.userId], references: [users.id] }),
   orders: many(orders),
+  movements: many(cashMovements),
+}));
+
+export const cashMovementsRelations = relations(cashMovements, ({ one }) => ({
+  cashSession: one(cashSessions, {
+    fields: [cashMovements.cashSessionId],
+    references: [cashSessions.id],
+  }),
+  expense: one(expenses, {
+    fields: [cashMovements.expenseId],
+    references: [expenses.id],
+  }),
+}));
+
+export const expensesRelations = relations(expenses, ({ one }) => ({
+  cashMovement: one(cashMovements, {
+    fields: [expenses.id],
+    references: [cashMovements.expenseId],
+  }),
 }));
 
 export const invoicesRelations = relations(invoices, ({ one }) => ({

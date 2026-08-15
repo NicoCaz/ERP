@@ -24,6 +24,20 @@ export interface CashSession {
 	closedAt: string | null;
 }
 
+export type CashMovementType = 'WITHDRAWAL' | 'SUPPLIER' | 'SALARY';
+
+export interface CashMovement {
+	id: string;
+	cashSessionId: string;
+	type: CashMovementType;
+	amount: string | number;
+	description: string;
+	payee: string | null;
+	expenseId: string | null;
+	status: 'ACTIVE' | 'CANCELLED';
+	createdAt: string;
+}
+
 export interface SessionSummary {
 	sessionId: string;
 	openedAt: string;
@@ -32,6 +46,10 @@ export interface SessionSummary {
 	salesTotal: number;
 	totalCash: number;
 	totalCard: number;
+	totalTransfer: number;
+	totalAccount: number;
+	totalWithdrawn: number;
+	movements: CashMovement[];
 	expectedCash: number;
 }
 
@@ -96,18 +114,51 @@ export const posService = {
 	},
 
 	async closeCashSession(
-		data: { closingCash: number },
+		data: { closingCash: number; channel: 'LOCAL' | 'DISTRIBUIDORA' },
 		options?: FetchOptions
 	): Promise<CashSession> {
 		return api.post<CashSession>('/cash-sessions/close', data, options);
 	},
 
-	async getActiveSession(options?: FetchOptions): Promise<CashSession | null> {
-		return api.get<CashSession | null>('/cash-sessions/active', options);
+	async getActiveSession(
+		channel: 'LOCAL' | 'DISTRIBUIDORA',
+		options?: FetchOptions
+	): Promise<CashSession | null> {
+		return api.get<CashSession | null>(`/cash-sessions/active?channel=${channel}`, options);
 	},
 
-	async getSessionSummary(options?: FetchOptions): Promise<SessionSummary | null> {
-		return api.get<SessionSummary | null>('/cash-sessions/summary', options);
+	async getSessionSummary(
+		channel: 'LOCAL' | 'DISTRIBUIDORA',
+		options?: FetchOptions
+	): Promise<SessionSummary | null> {
+		return api.get<SessionSummary | null>(`/cash-sessions/summary?channel=${channel}`, options);
+	},
+
+	async listCashMovements(
+		channel: 'LOCAL' | 'DISTRIBUIDORA',
+		options?: FetchOptions
+	): Promise<{
+		movements: CashMovement[];
+		employees: string[];
+	}> {
+		return api.get(`/cash-sessions/movements?channel=${channel}`, options);
+	},
+
+	async createCashMovement(
+		data: {
+			channel: 'LOCAL' | 'DISTRIBUIDORA';
+			type: CashMovementType;
+			amount: number;
+			description?: string;
+			payee?: string;
+		},
+		options?: FetchOptions
+	): Promise<CashMovement> {
+		return api.post('/cash-sessions/movements', data, options);
+	},
+
+	async cancelCashMovement(id: string, options?: FetchOptions): Promise<CashMovement> {
+		return api.post(`/cash-sessions/movements/${id}/cancel`, {}, options);
 	},
 
 	async createSale(
