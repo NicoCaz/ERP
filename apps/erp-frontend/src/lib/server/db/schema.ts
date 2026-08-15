@@ -69,6 +69,7 @@ export const ivaConditionEnum = pgEnum("IvaCondition", [
   "RESPONSABLE_INSCRIPTO",
   "EXENTO",
 ]);
+export const offerTypeEnum = pgEnum("OfferType", ["QTY_BREAK", "COMBO"]);
 export const invoiceTypeEnum = pgEnum("InvoiceType", ["FACTURA_C"]);
 export const invoiceStatusEnum = pgEnum("InvoiceStatus", ["PENDING", "ISSUED", "ERROR"]);
 
@@ -126,6 +127,27 @@ export const productPrices = pgTable("ProductPrice", {
     .references(() => priceTiers.id),
   price: numeric("price", { precision: 12, scale: 2 }).notNull(),
   ...timestamps,
+});
+
+// Precio fijo total cuando el carrito cumple las cantidades de todos los OfferItem.
+export const offers = pgTable("Offer", {
+  id: uuidPk(),
+  name: text("name").notNull(),
+  type: offerTypeEnum("type").notNull(),
+  totalPrice: numeric("totalPrice", { precision: 12, scale: 2 }).notNull(),
+  isActive: boolean("isActive").notNull().default(true),
+  ...timestamps,
+});
+
+export const offerItems = pgTable("OfferItem", {
+  id: uuidPk(),
+  offerId: uuid("offerId")
+    .notNull()
+    .references(() => offers.id, { onDelete: "cascade" }),
+  productId: uuid("productId")
+    .notNull()
+    .references(() => products.id),
+  quantity: integer("quantity").notNull(),
 });
 
 // --- CLIENTES ---
@@ -359,6 +381,7 @@ export const productsRelations = relations(products, ({ one, many }) => ({
   }),
   stockMovements: many(stockMovements),
   orderItems: many(orderItems),
+  offerItems: many(offerItems),
 }));
 
 export const priceTiersRelations = relations(priceTiers, ({ many }) => ({
@@ -373,6 +396,15 @@ export const productPricesRelations = relations(productPrices, ({ one }) => ({
     fields: [productPrices.priceTierId],
     references: [priceTiers.id],
   }),
+}));
+
+export const offersRelations = relations(offers, ({ many }) => ({
+  items: many(offerItems),
+}));
+
+export const offerItemsRelations = relations(offerItems, ({ one }) => ({
+  offer: one(offers, { fields: [offerItems.offerId], references: [offers.id] }),
+  product: one(products, { fields: [offerItems.productId], references: [products.id] }),
 }));
 
 export const clientsRelations = relations(clients, ({ one, many }) => ({

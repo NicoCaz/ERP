@@ -18,10 +18,13 @@ export const load: PageServerLoad = async ({ params }) => {
 		if (!defaultTier) {
 			defaultTier = priceTiers.find((t) => t.isActive);
 		}
+		const wholesaleTier = priceTiers.find((t) => !t.isDefault && t.isActive);
 
-		// Find current price for the default tier
+		// Find current price for each tier
 		const defaultPriceItem = product.prices?.find((p) => p.priceTierId === defaultTier?.id);
 		const price = defaultPriceItem ? Number(defaultPriceItem.price) : 0;
+		const wholesalePriceItem = product.prices?.find((p) => p.priceTierId === wholesaleTier?.id);
+		const wholesalePrice = wholesalePriceItem ? Number(wholesalePriceItem.price) : undefined;
 
 		const productData = {
 			sku: product.sku,
@@ -29,6 +32,7 @@ export const load: PageServerLoad = async ({ params }) => {
 			categoryId: product.categoryId,
 			unitLabel: product.unitLabel,
 			price,
+			wholesalePrice,
 			imageUrl: product.imageUrl ?? '',
 			minStock: product.minStock ?? 0
 		};
@@ -60,7 +64,7 @@ export const actions: Actions = {
 
 		try {
 			const data = form.data as any;
-			const { price, imageUrl, minStock, ...productData } = data;
+			const { price, wholesalePrice, imageUrl, minStock, ...productData } = data;
 			await catalogService.updateProduct(id, {
 				...productData,
 				imageUrl: imageUrl || undefined,
@@ -81,6 +85,17 @@ export const actions: Actions = {
 					await catalogService.setProductPrice(id, {
 						priceTierId: defaultTier.id,
 						price: Number(price)
+					});
+				}
+			}
+
+			if (wholesalePrice !== undefined && wholesalePrice !== null && wholesalePrice >= 0) {
+				const priceTiers2 = await catalogService.getPriceTiers().catch(() => []);
+				const wholesaleTier = priceTiers2.find((t) => !t.isDefault && t.isActive);
+				if (wholesaleTier) {
+					await catalogService.setProductPrice(id, {
+						priceTierId: wholesaleTier.id,
+						price: Number(wholesalePrice)
 					});
 				}
 			}

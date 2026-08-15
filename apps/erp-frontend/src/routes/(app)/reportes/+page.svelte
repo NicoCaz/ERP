@@ -29,16 +29,47 @@
 		topProducts: TopProduct[];
 	}
 
+	interface DailySegmentSummary {
+		segment: string;
+		total: number;
+		count: number;
+	}
+
+	interface DailyBreakdown {
+		date: string;
+		totalRevenue: number;
+		salesCount: number;
+		segments: DailySegmentSummary[];
+	}
+
 	interface PageData {
 		report: SalesSummary;
 		from: string;
 		to: string;
+		dailyBreakdown: DailyBreakdown;
 	}
 
 	let { data }: { data: PageData } = $props();
 
 	let fromDate = $state(data.from);
 	let toDate = $state(data.to);
+	let dayDate = $state(data.dailyBreakdown.date);
+
+	function translateSegment(segment: string): string {
+		const map: Record<string, string> = {
+			GOBIERNO: 'Facturado (Gobierno)',
+			MAYORISTA: 'Mayorista',
+			EFECTIVO: 'Efectivo',
+			POSNET: 'Posnet (QR/Tarjeta)'
+		};
+		return map[segment] || segment;
+	}
+
+	function applyDayFilter() {
+		const params = new URLSearchParams(window.location.search);
+		params.set('day', dayDate);
+		window.location.href = `/reportes?${params.toString()}`;
+	}
 
 	function formatMoney(value: number): string {
 		return '$' + Number(value).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -71,6 +102,12 @@
 		rows.push(`Margen %,${data.report.marginPercent}`);
 		rows.push(`Ticket Promedio,${data.report.averageTicket}`);
 		rows.push(`Cantidad de Ventas,${data.report.totalSales}`);
+		rows.push('');
+
+		rows.push(`Resumen del Día,${data.dailyBreakdown.date}`);
+		for (const s of data.dailyBreakdown.segments) {
+			rows.push(`${translateSegment(s.segment)},${s.total},${s.count}`);
+		}
 		rows.push('');
 
 		rows.push('Método de Pago,Total,Cantidad');
@@ -158,6 +195,48 @@
 			<p class="text-2xl font-bold">{data.report.totalSales}</p>
 		</Card.Content>
 	</Card.Root>
+</div>
+
+<div class="mb-6">
+	<div class="flex items-end justify-between mb-3">
+		<h3 class="text-lg font-semibold">Resumen del Día por Tipo de Venta</h3>
+		<div class="flex items-end gap-4">
+			<div class="space-y-1">
+				<label for="day-date" class="text-sm font-medium">Día</label>
+				<Input id="day-date" type="date" bind:value={dayDate} />
+			</div>
+			<Button onclick={applyDayFilter} size="sm">Ver día</Button>
+		</div>
+	</div>
+	<div class="rounded-md border bg-card">
+		<Table.Root>
+			<Table.Header>
+				<Table.Row>
+					<Table.Head>Tipo de Venta</Table.Head>
+					<Table.Head class="text-right">Total</Table.Head>
+					<Table.Head class="text-right">Operaciones</Table.Head>
+				</Table.Row>
+			</Table.Header>
+			<Table.Body>
+				{#each data.dailyBreakdown.segments as s}
+					<Table.Row>
+						<Table.Cell class="font-medium">{translateSegment(s.segment)}</Table.Cell>
+						<Table.Cell class="text-right">{formatMoney(s.total)}</Table.Cell>
+						<Table.Cell class="text-right">{s.count}</Table.Cell>
+					</Table.Row>
+				{:else}
+					<Table.Row>
+						<Table.Cell colspan={3} class="h-16 text-center">Sin datos</Table.Cell>
+					</Table.Row>
+				{/each}
+				<Table.Row class="font-semibold border-t-2">
+					<Table.Cell>Total del día</Table.Cell>
+					<Table.Cell class="text-right">{formatMoney(data.dailyBreakdown.totalRevenue)}</Table.Cell>
+					<Table.Cell class="text-right">{data.dailyBreakdown.salesCount}</Table.Cell>
+				</Table.Row>
+			</Table.Body>
+		</Table.Root>
+	</div>
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">

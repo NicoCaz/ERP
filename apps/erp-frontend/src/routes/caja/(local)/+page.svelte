@@ -204,6 +204,45 @@
 
 	function clearCart() { cart = []; focusSearch(); }
 
+	// --- Ofertas (aplicación manual del cajero) ---
+	const offers = data.offers ?? [];
+
+	// ponytail: exige cantidad EXACTA por producto (no reparte oferta+precio normal en una misma línea).
+	function offerAppliesToCart(offer: (typeof offers)[number]) {
+		return offer.items.every((oi: any) => {
+			const line = cart.find((c) => c.product?.id === oi.productId);
+			return line !== undefined && line.quantity === oi.quantity;
+		});
+	}
+
+	const applicableOffers = $derived(offers.filter((o: any) => offerAppliesToCart(o)));
+
+	function applyOffer(offer: (typeof offers)[number]) {
+		const matchedLines = offer.items.map((oi: any) => ({
+			oi,
+			line: cart.find((c) => c.product?.id === oi.productId)!
+		}));
+		const normalTotal = matchedLines.reduce(
+			(sum, m) => sum + m.line.unitPrice * m.line.quantity,
+			0
+		);
+		const target = Number(offer.totalPrice);
+		let assigned = 0;
+		matchedLines.forEach((m, idx) => {
+			const isLast = idx === matchedLines.length - 1;
+			const originalSubtotal = m.line.unitPrice * m.line.quantity;
+			const share = isLast
+				? target - assigned
+				: normalTotal > 0
+					? Math.round((originalSubtotal / normalTotal) * target * 100) / 100
+					: 0;
+			assigned += share;
+			m.line.unitPrice = Math.round((share / m.line.quantity) * 100) / 100;
+			m.line.description = `${m.line.description} (oferta: ${offer.name})`;
+		});
+		cart = [...cart];
+	}
+
 	function focusSearch() { setTimeout(() => searchInputEl?.focus(), 50); }
 
 	// --- Cobrar ---
@@ -506,6 +545,22 @@
 					</div>
 				{/if}
 			</div>
+
+			{#if applicableOffers.length > 0}
+				<div class="border-t bg-amber-50 px-4 py-2 space-y-1">
+					{#each applicableOffers as offer}
+						<div class="flex items-center justify-between gap-2">
+							<span class="text-xs text-amber-800">
+								Oferta disponible: <strong>{offer.name}</strong> → ${formatMoney(Number(offer.totalPrice))}
+							</span>
+							<button onclick={() => applyOffer(offer)}
+								class="rounded bg-amber-500 px-2 py-1 text-xs font-bold text-white hover:bg-amber-600">
+								Aplicar
+							</button>
+						</div>
+					{/each}
+				</div>
+			{/if}
 
 			<div class="border-t">
 				<div class="flex items-center justify-between bg-gray-900 px-5 py-4 text-white">
