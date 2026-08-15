@@ -7,12 +7,21 @@
 		type OrderResponse,
 		type CreateOrderItem
 	} from '$lib/services/b2b-sales.service';
+	import { posService } from '$lib/services/pos.service';
+	import CajaMovementModal from '$lib/components/caja/caja-movement-modal.svelte';
+	import CajaCloseModal from '$lib/components/caja/caja-close-modal.svelte';
 
 	let { data }: { data: PageData } = $props();
 
 	const token = data.token ?? undefined;
 	const opts = { token };
 	const settings = data.settings;
+
+	let session = $state(data.session);
+	let openingCashInput = $state('');
+	let openError = $state('');
+	let showMovementModal = $state(false);
+	let showCloseModal = $state(false);
 
 	type CartItem = {
 		product: B2BProduct;
@@ -166,6 +175,28 @@
 		selectedClient = null;
 	}
 
+	async function openSession() {
+		const amount = parseFloat(openingCashInput);
+		if (isNaN(amount) || amount < 0) {
+			openError = 'Ingresá un monto válido.';
+			return;
+		}
+		openError = '';
+		try {
+			session = await posService.openCashSession(
+				{ openingCash: amount, channel: 'DISTRIBUIDORA' },
+				opts
+			);
+		} catch (err) {
+			openError = err instanceof Error ? err.message : 'Error al abrir la caja.';
+		}
+	}
+
+	function onSessionClosed() {
+		session = null;
+		showCloseModal = false;
+	}
+
 	function formatMoney(value: string | number | null | undefined): string {
 		return Number(value ?? 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 	}
@@ -178,7 +209,31 @@
 	};
 </script>
 
-{#if showTicket && lastOrder}
+{#if !session}
+	<div class="flex flex-1 items-center justify-center bg-amber-50/40">
+		<div class="w-full max-w-md space-y-5 rounded-2xl border bg-white p-10 shadow-lg">
+			<div class="text-center">
+				<h2 class="text-xl font-bold text-gray-900">Abrir Caja Mayorista</h2>
+				<p class="mt-1 text-sm text-gray-500">Contá el efectivo inicial para comenzar el turno.</p>
+			</div>
+			{#if openError}
+				<div class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{openError}</div>
+			{/if}
+			<div>
+				<label for="opening-b2b" class="mb-1 block text-sm font-medium text-gray-700">Efectivo inicial</label>
+				<div class="relative">
+					<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+					<input id="opening-b2b" type="number" step="0.01" min="0" bind:value={openingCashInput}
+						class="w-full rounded-lg border py-3 pl-8 pr-4 text-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-200 focus:outline-none"
+						placeholder="0.00" onkeydown={(e) => e.key === 'Enter' && openSession()} autofocus />
+				</div>
+			</div>
+			<button onclick={openSession} class="w-full rounded-lg bg-amber-700 py-3 text-base font-semibold text-white hover:bg-amber-800">
+				Abrir Caja
+			</button>
+		</div>
+	</div>
+{:else if showTicket && lastOrder}
 	<div class="flex flex-1 items-center justify-center bg-gray-100">
 		<div class="w-full max-w-sm">
 			<div class="rounded-xl border bg-white p-6 shadow-lg">
@@ -386,13 +441,33 @@
 					<span class="text-lg font-bold">TOTAL</span>
 					<span class="text-3xl font-black tabular-nums">${formatMoney(cartTotal)}</span>
 				</div>
-				<div class="p-3">
+				<div class="flex gap-2 p-3">
 					<button
 						onclick={startPayment}
 						disabled={!selectedClient || cart.length === 0}
-						class="w-full rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-40"
+						class="flex-1 rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						Confirmar Pedido
+					</button>
+					<button
+						onclick={() => { showMovementModal = true; }}
+						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
+						title="Retiro / pago"
+						aria-label="Retiro o pago desde caja"
+					>
+						<svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+						</svg>
+					</button>
+					<button
+						onclick={() => { showCloseModal = true; }}
+						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
+						title="Cerrar caja"
+						aria-label="Cerrar caja"
+					>
+						<svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+						</svg>
 					</button>
 				</div>
 			</div>
@@ -436,4 +511,21 @@
 			</div>
 		</div>
 	{/if}
+{/if}
+
+{#if session}
+	<CajaCloseModal
+		open={showCloseModal}
+		channel="DISTRIBUIDORA"
+		{token}
+		onclose={() => { showCloseModal = false; }}
+		onclosed={onSessionClosed}
+	/>
+	<CajaMovementModal
+		open={showMovementModal}
+		channel="DISTRIBUIDORA"
+		{token}
+		accent="amber"
+		onclose={() => { showMovementModal = false; }}
+	/>
 {/if}

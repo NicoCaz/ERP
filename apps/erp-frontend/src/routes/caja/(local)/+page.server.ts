@@ -7,7 +7,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const userId = locals.user!.id;
 
 	const [session, settings, offers] = await Promise.all([
-		cashSessionService.getActive(userId).catch(() => null),
+		cashSessionService.getActive(userId, 'LOCAL').catch(() => null),
 		settingsService.getSettings().catch(() => ({
 			businessName: 'Sede de Bebidas',
 			address: null,

@@ -86,7 +86,7 @@ Spec detallado: [`docs/specs/feature-surfaces.md`](docs/specs/feature-surfaces.m
 | Optimistic locking | Campo `version` en `Inventory` | Previene sobreventa / WAC corrupto bajo concurrencia |
 | Auth + Roles | `User` con `role` enum + JWT Bearer. Guard global + RolesGuard | Cuatro roles: PROPIETARIO, ADMIN, CAJERO_LOCAL, CAJERO_DISTRIBUIDORA |
 | POS como Order | La venta POS genera un `Order` con `channel=LOCAL`, no un modelo separado | Reutiliza inventory, reports, y auditoría. Se distingue por `SalesChannel` |
-| Sesiones de caja | `CashSession` con apertura/cierre de efectivo, vinculada a usuario y canal | Cada caja física = un usuario. Control de efectivo por turno |
+| Sesiones de caja | `CashSession` con apertura/cierre + `CashMovement` (retiro, proveedor, sueldo diario) | Cada caja física = un usuario. Efectivo esperado = apertura + cash − retiros |
 | Facturación ARCA | Solo Factura C (tipo 11). Monotributista. Port/adapter pattern | WSAA + WSFEv1. Adapter fake para dev sin certs. Opcional por venta |
 
 ---

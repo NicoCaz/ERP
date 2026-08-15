@@ -104,6 +104,10 @@
 						title: "Gastos Operativos",
 						url: "/gastos",
 					},
+					{
+						title: "Pagos a empleados",
+						url: "/gastos/empleados",
+					},
 				],
 			},
 			{
