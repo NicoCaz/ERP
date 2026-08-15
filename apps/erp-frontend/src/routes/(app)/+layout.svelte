@@ -1,8 +1,8 @@
 <script lang="ts">
 	import AppSidebar from "$lib/components/app-sidebar.svelte";
+	import NavUser from "$lib/components/nav-user.svelte";
 	import * as Sidebar from "$lib/components/ui/sidebar/index.js";
 	import { Separator } from "$lib/components/ui/separator/index.js";
-	import { Badge } from "$lib/components/ui/badge/index.js";
 	let { children, data } = $props();
 
 	const ROLE_LABELS: Record<string, string> = {
@@ -16,14 +16,21 @@
 <Sidebar.Provider>
 	<AppSidebar role={data.user?.role} />
 	<Sidebar.Inset>
-		<header class="flex h-16 shrink-0 items-center gap-2 border-b px-3">
-			<Sidebar.Trigger />
-			<Separator orientation="vertical" class="me-2 h-4" />
-			<span class="font-semibold">Sede de Bebidas</span>
+		<header class="bg-background flex h-14 shrink-0 items-center gap-3 border-b px-4">
+			<Sidebar.Trigger class="size-11 cursor-pointer" />
+			<Separator orientation="vertical" class="h-5" />
+			<a
+				href="/"
+				class="text-foreground min-w-0 cursor-pointer truncate text-sm font-semibold outline-none transition-opacity duration-200 hover:opacity-80 focus-visible:ring-ring/50 rounded-sm focus-visible:ring-3"
+			>
+				Sede de Bebidas
+			</a>
 			{#if data.user}
-				<div class="ms-auto flex items-center gap-2">
-					<span class="text-sm font-medium">{data.user.username}</span>
-					<Badge variant="secondary">{ROLE_LABELS[data.user.role] ?? data.user.role}</Badge>
+				<div class="ms-auto">
+					<NavUser
+						user={data.user}
+						roleLabel={ROLE_LABELS[data.user.role] ?? data.user.role}
+					/>
 				</div>
 			{/if}
 		</header>

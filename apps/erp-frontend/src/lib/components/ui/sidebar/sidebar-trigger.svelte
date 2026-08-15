@@ -23,7 +23,7 @@
 	data-slot="sidebar-trigger"
 	variant="ghost"
 	size="icon-sm"
-	class={cn("cn-sidebar-trigger", className)}
+	class={cn("cn-sidebar-trigger cursor-pointer", className)}
 	type="button"
 	onclick={(e) => {
 		onclick?.(e);
@@ -32,5 +32,5 @@
 	{...restProps}
 >
 	<PanelLeftIcon  />
-	<span class="sr-only">Toggle Sidebar</span>
+	<span class="sr-only">Abrir navegación</span>
 </Button>

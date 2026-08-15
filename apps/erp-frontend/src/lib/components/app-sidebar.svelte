@@ -142,7 +142,7 @@
 
 <script lang="ts">
 	import * as Sidebar from "$lib/components/ui/sidebar/index.js";
-	import GalleryVerticalEndIcon from "@lucide/svelte/icons/gallery-vertical-end";
+	import WarehouseIcon from "@lucide/svelte/icons/warehouse";
 	import type { ComponentProps } from "svelte";
 	let { ref = $bindable(null), role, ...restProps }: ComponentProps<typeof Sidebar.Root> & { role?: string } = $props();
 
@@ -163,15 +163,15 @@
 			<Sidebar.MenuItem>
 				<Sidebar.MenuButton size="lg">
 					{#snippet child({ props })}
-						<a href="##" {...props}>
+						<a href="/" {...props}>
 							<div
 								class="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg"
 							>
-								<GalleryVerticalEndIcon class="size-4" />
+								<WarehouseIcon class="size-4" />
 							</div>
 							<div class="flex flex-col gap-0.5 leading-none">
-								<span class="font-medium">Documentation</span>
-								<span class="">v1.0.0</span>
+								<span class="font-medium">Sede de Bebidas</span>
+								<span class="text-muted-foreground">Admin</span>
 							</div>
 						</a>
 					{/snippet}
