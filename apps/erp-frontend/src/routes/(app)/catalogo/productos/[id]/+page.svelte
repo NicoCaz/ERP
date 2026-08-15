@@ -71,9 +71,9 @@
 				<Form.Field {form} name="sku">
 					<Form.Control>
 						{#snippet children({ props })}
-							<Form.Label>Código (SKU) *</Form.Label>
-							<Input {...props} bind:value={$formData.sku} readonly class="font-mono uppercase bg-muted cursor-not-allowed" />
-							<p class="text-[0.8rem] text-muted-foreground mt-1">El SKU es inmutable y no se puede cambiar.</p>
+							<Form.Label>Código (SKU)</Form.Label>
+							<Input {...props} bind:value={$formData.sku} placeholder="Ej. 7790895000430" class="font-mono uppercase" />
+							<p class="text-[0.8rem] text-muted-foreground mt-1">Único. Si está mal cargado, corregilo acá.</p>
 						{/snippet}
 					</Form.Control>
 					<Form.FieldErrors />

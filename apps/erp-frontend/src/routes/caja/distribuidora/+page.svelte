@@ -27,6 +27,7 @@
 		product: B2BProduct;
 		quantity: number;
 		unitPrice: number;
+		listPrice: number;
 	};
 
 	// --- Cliente ---
@@ -87,12 +88,13 @@
 	}
 
 	function addToCart(product: B2BProduct) {
+		const listPrice = Number(product.price ?? 0);
 		const existing = cart.find((i) => i.product.id === product.id);
 		if (existing) {
 			existing.quantity += 1;
 			cart = [...cart];
 		} else {
-			cart = [...cart, { product, quantity: 1, unitPrice: Number(product.price ?? 0) }];
+			cart = [...cart, { product, quantity: 1, unitPrice: listPrice, listPrice }];
 		}
 		searchQuery = '';
 		searchResults = [];
@@ -359,6 +361,7 @@
 									</div>
 									<div class="ml-3 text-right flex-shrink-0">
 										<p class="text-sm font-bold text-gray-900">${formatMoney(product.price)}</p>
+										<p class="text-[11px] text-gray-400">precio lista</p>
 										<p class="text-[11px] {product.stock > 0 ? 'text-green-600' : 'text-red-500'}">
 											{product.stock > 0 ? `${product.stock} en stock` : 'Sin stock'}
 										</p>
@@ -407,6 +410,9 @@
 											onchange={(e) => updatePrice(i, parseFloat((e.target as HTMLInputElement).value))}
 										/>
 										<span class="text-xs text-gray-400">c/u</span>
+										{#if item.listPrice > 0 && Math.abs(item.unitPrice - item.listPrice) > 0.009}
+											<span class="text-[10px] text-amber-700">lista ${formatMoney(item.listPrice)}</span>
+										{/if}
 									</div>
 								</div>
 								<div class="flex items-center gap-1">
