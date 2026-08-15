@@ -39,6 +39,10 @@
 					{
 						title: "Categorías",
 						url: "/catalogo/categorias",
+					},
+					{
+						title: "Ofertas",
+						url: "/catalogo/ofertas",
 					}
 				],
 			},

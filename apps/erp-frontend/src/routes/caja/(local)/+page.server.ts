@@ -1,11 +1,12 @@
 import { cashSessionService } from '$lib/server/cash-session';
 import { settingsService } from '$lib/server/settings';
+import { offersService } from '$lib/server/offers';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const userId = locals.user!.id;
 
-	const [session, settings] = await Promise.all([
+	const [session, settings, offers] = await Promise.all([
 		cashSessionService.getActive(userId).catch(() => null),
 		settingsService.getSettings().catch(() => ({
 			businessName: 'Sede de Bebidas',
@@ -13,8 +14,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 			phone: null,
 			ticketFooter: null,
 			cardSurchargePercent: 0
-		}))
+		})),
+		offersService.getOffers(false).catch(() => [])
 	]);
 
-	return { session, settings };
+	return { session, settings, offers };
 };
