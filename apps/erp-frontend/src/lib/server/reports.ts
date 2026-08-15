@@ -26,6 +26,15 @@ export interface SalesSummary {
 
 const PAYMENT_METHODS = schema.paymentMethodEnum.enumValues;
 
+export type DailySalesSegment = 'GOBIERNO' | 'MAYORISTA' | 'EFECTIVO' | 'POSNET';
+
+export interface DailySalesBreakdown {
+  date: string;
+  segments: Array<{ segment: DailySalesSegment; total: string; count: number }>;
+  totalRevenue: string;
+  salesCount: number;
+}
+
 export const reportsService = {
   async getSalesSummary(from: string, to: string): Promise<SalesSummary> {
     const fromDate = new Date(from);
@@ -118,6 +127,62 @@ export const reportsService = {
       salesCount,
       byPaymentMethod,
       topProducts,
+    };
+  },
+
+  // Clasifica cada venta del día en UN segmento excluyente, en orden de prioridad:
+  // 1) facturada a gobierno (tiene Invoice) 2) mayorista (tier no-default) 3) efectivo 4) posnet (resto)
+  async getDailySalesBreakdown(date: string): Promise<DailySalesBreakdown> {
+    const fromDate = new Date(date);
+    const toDate = endOfDay(date);
+
+    const orders = await db.query.orders.findMany({
+      where: and(
+        inArray(schema.orders.status, ['CONFIRMED', 'DELIVERED']),
+        gte(schema.orders.createdAt, fromDate),
+        lte(schema.orders.createdAt, toDate),
+      ),
+      with: {
+        priceTier: true,
+        invoices: { columns: { id: true } },
+        payments: { columns: { method: true } },
+      },
+    });
+
+    const totals = new Map<DailySalesSegment, { total: number; count: number }>();
+    let totalRevenue = 0;
+
+    for (const order of orders) {
+      const amount = Number(order.total);
+      totalRevenue += amount;
+
+      let segment: DailySalesSegment;
+      if (order.invoices.length > 0) {
+        segment = 'GOBIERNO';
+      } else if (!order.priceTier?.isDefault) {
+        segment = 'MAYORISTA';
+      } else if (order.payments.some((p) => p.method === 'CASH')) {
+        segment = 'EFECTIVO';
+      } else {
+        segment = 'POSNET';
+      }
+
+      const current = totals.get(segment) ?? { total: 0, count: 0 };
+      totals.set(segment, { total: current.total + amount, count: current.count + 1 });
+    }
+
+    const segments = (['GOBIERNO', 'MAYORISTA', 'EFECTIVO', 'POSNET'] as DailySalesSegment[]).map(
+      (segment) => {
+        const entry = totals.get(segment) ?? { total: 0, count: 0 };
+        return { segment, total: entry.total.toFixed(2), count: entry.count };
+      },
+    );
+
+    return {
+      date,
+      segments,
+      totalRevenue: totalRevenue.toFixed(2),
+      salesCount: orders.length,
     };
   },
 };

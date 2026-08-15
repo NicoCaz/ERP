@@ -25,12 +25,36 @@ export interface TopProduct {
 	margin: number;
 }
 
+export interface DailySegmentSummary {
+	segment: string;
+	total: number;
+	count: number;
+}
+
 export const load: PageServerLoad = async ({ url }) => {
 	const now = new Date();
 	const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
 	const from = url.searchParams.get('from') || thirtyDaysAgo.toISOString().split('T')[0];
 	const to = url.searchParams.get('to') || now.toISOString().split('T')[0];
+	const day = url.searchParams.get('day') || now.toISOString().split('T')[0];
+
+	const dailyBreakdown = await reportsService
+		.getDailySalesBreakdown(day)
+		.then((d) => ({
+			date: d.date,
+			totalRevenue: Number(d.totalRevenue),
+			salesCount: d.salesCount,
+			segments: d.segments.map((s) => ({
+				segment: s.segment,
+				total: Number(s.total),
+				count: s.count
+			})) satisfies DailySegmentSummary[]
+		}))
+		.catch((e) => {
+			console.error('Error cargando resumen diario:', e);
+			return { date: day, totalRevenue: 0, salesCount: 0, segments: [] as DailySegmentSummary[] };
+		});
 
 	try {
 		const r = await reportsService.getSalesSummary(from, to);
@@ -53,7 +77,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				margin: Number(p.margin)
 			}))
 		};
-		return { report, from, to };
+		return { report, from, to, dailyBreakdown };
 	} catch (e) {
 		console.error('Error cargando reporte:', e);
 		return {
@@ -67,7 +91,8 @@ export const load: PageServerLoad = async ({ url }) => {
 				topProducts: []
 			} satisfies SalesSummary,
 			from,
-			to
+			to,
+			dailyBreakdown
 		};
 	}
 };
