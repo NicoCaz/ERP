@@ -9,10 +9,14 @@
 	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import TrashIcon from "@lucide/svelte/icons/trash-2";
+	import EntityCombobox, { toClientItems, toProductItems } from "$lib/components/entity-combobox.svelte";
 
 	import type { z } from "zod";
 	
 	let { data, form: pageForm } = $props();
+
+	const clientItems = $derived(toClientItems(data.clients));
+	const productItems = $derived(toProductItems(data.products));
 
 	// svelte-ignore state_referenced_locally
 	const form = superForm<z.infer<typeof createOrderSchema>>(data.form as any, {
@@ -118,16 +122,13 @@
 				<Form.Field {form} name="clientId">
 					<Form.Control>
 						{#snippet children({ props })}
-							<select 
-								class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-								{...props} 
+							<EntityCombobox
+								{...props}
 								bind:value={$formData.clientId}
-							>
-								<option value="" disabled selected>Elegí un cliente...</option>
-								{#each data.clients as client}
-									<option value={client.id}>{client.businessName || client.name}</option>
-								{/each}
-							</select>
+								items={clientItems}
+								placeholder="Escribí nombre o CUIT..."
+								emptyText="No se encontró el cliente."
+							/>
 						{/snippet}
 					</Form.Control>
 					<Form.FieldErrors />
@@ -194,16 +195,13 @@
 			<div class="flex items-end gap-2">
 				<div class="flex-1 space-y-1">
 					<label for="product-select" class="text-sm font-medium">Producto</label>
-					<select
-						id="product-select" 
-						class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm"
+					<EntityCombobox
+						id="product-select"
 						bind:value={selectedProductId}
-					>
-						<option value="" disabled selected>Buscar...</option>
-						{#each data.products as product}
-							<option value={product.id}>[{product.sku}] {product.name}</option>
-						{/each}
-					</select>
+						items={productItems}
+						placeholder="Escribí SKU o nombre..."
+						emptyText="No se encontró el producto."
+					/>
 				</div>
 				<div class="w-24 space-y-1">
 					<label for="product-qty" class="text-sm font-medium">Cant.</label>

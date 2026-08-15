@@ -5,8 +5,11 @@
 	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import TrashIcon from "@lucide/svelte/icons/trash";
+	import EntityCombobox, { toProductItems } from "$lib/components/entity-combobox.svelte";
 
 	let { data, form } = $props();
+
+	const productItems = $derived(toProductItems(data.products));
 
 	// Dynamic purchase items
 	let items = $state<Array<{ productId: string; quantity: number; unitCost: number }>>([
@@ -82,16 +85,13 @@
 							{#each items as item, index}
 								<Table.Row>
 									<Table.Cell>
-										<select 
-											class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+										<EntityCombobox
 											bind:value={item.productId}
+											items={productItems}
+											placeholder="Escribí SKU o nombre..."
+											emptyText="No se encontró el producto."
 											required
-										>
-											<option value="" disabled selected>Seleccione producto...</option>
-											{#each data.products as product}
-												<option value={product.id}>[{product.sku}] {product.name}</option>
-											{/each}
-										</select>
+										/>
 									</Table.Cell>
 									<Table.Cell class="text-right">
 										<Input 

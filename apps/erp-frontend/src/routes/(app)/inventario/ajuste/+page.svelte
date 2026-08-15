@@ -6,10 +6,13 @@
 	import { superForm } from "sveltekit-superforms";
 	import { zodClient } from "sveltekit-superforms/adapters";
 	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
+	import EntityCombobox, { toProductItems } from "$lib/components/entity-combobox.svelte";
 
 	import type { z } from "zod";
 
 	let { data, form: pageForm } = $props();
+
+	const productItems = $derived(toProductItems(data.products));
 
 	// svelte-ignore state_referenced_locally
 	const form = superForm<z.infer<typeof adjustStockSchema>>(data.form as any, {
@@ -57,16 +60,13 @@
 				<Form.Control>
 					{#snippet children({ props })}
 						<Form.Label>Producto *</Form.Label>
-						<select 
-							class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-							{...props} 
+						<EntityCombobox
+							{...props}
 							bind:value={$formData.productId}
-						>
-							<option value="" disabled selected>Seleccione un producto...</option>
-							{#each data.products as product}
-								<option value={product.id}>[{product.sku}] {product.name}</option>
-							{/each}
-						</select>
+							items={productItems}
+							placeholder="Escribí SKU o nombre..."
+							emptyText="No se encontró el producto."
+						/>
 					{/snippet}
 				</Form.Control>
 				<Form.FieldErrors />

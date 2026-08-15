@@ -9,10 +9,13 @@
 	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import TrashIcon from "@lucide/svelte/icons/trash-2";
+	import EntityCombobox, { toProductItems } from "$lib/components/entity-combobox.svelte";
 
 	import type { z } from "zod";
 
 	let { data, form: pageForm } = $props();
+
+	const productItems = $derived(toProductItems(data.products));
 
 	// svelte-ignore state_referenced_locally
 	const form = superForm<z.infer<typeof offerSchema>>(data.form as any, {
@@ -123,16 +126,13 @@
 			<div class="flex items-end gap-2">
 				<div class="flex-1 space-y-1">
 					<label for="offer-product" class="text-sm font-medium">Producto</label>
-					<select
+					<EntityCombobox
 						id="offer-product"
-						class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm"
 						bind:value={selectedProductId}
-					>
-						<option value="" disabled selected>Buscar...</option>
-						{#each data.products as product}
-							<option value={product.id}>[{product.sku}] {product.name}</option>
-						{/each}
-					</select>
+						items={productItems}
+						placeholder="Escribí SKU o nombre..."
+						emptyText="No se encontró el producto."
+					/>
 				</div>
 				<div class="w-24 space-y-1">
 					<label for="offer-qty" class="text-sm font-medium">Cant.</label>
