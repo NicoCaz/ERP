@@ -4,6 +4,7 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
+	import { formatPriceUpdated } from "$lib/format-price";
 
 	let { data } = $props();
 
@@ -12,14 +13,18 @@
 	const pageUrl = (page: number) =>
 		`/catalogo/productos?q=${encodeURIComponent(data.q)}&page=${page}&limit=${data.limit}`;
 
-	function getDefaultPrice(product: any) {
-		const priceItem = product.prices?.find((p: any) => p.priceTier?.isDefault);
-		return priceItem ? `$${Number(priceItem.price).toLocaleString('es-AR')}` : '-';
+	type PriceRow = {
+		price: string | number;
+		updatedAt?: Date | string | null;
+		priceTier?: { isDefault?: boolean } | null;
+	};
+
+	function findPrice(product: { prices?: PriceRow[] }, wholesale: boolean): PriceRow | undefined {
+		return product.prices?.find((p) => (wholesale ? !p.priceTier?.isDefault : Boolean(p.priceTier?.isDefault)));
 	}
 
-	function getWholesalePrice(product: any) {
-		const priceItem = product.prices?.find((p: any) => !p.priceTier?.isDefault);
-		return priceItem ? `$${Number(priceItem.price).toLocaleString('es-AR')}` : '-';
+	function formatMoney(value: string | number): string {
+		return `$${Number(value).toLocaleString('es-AR')}`;
 	}
 </script>
 
@@ -67,7 +72,9 @@
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each data.products as product}
+			{#each data.products as product (product.id)}
+				{@const retail = findPrice(product, false)}
+				{@const wholesale = findPrice(product, true)}
 				<Table.Row>
 					<Table.Cell class="font-medium font-mono text-sm">{product.sku}</Table.Cell>
 					<Table.Cell>{product.name}</Table.Cell>
@@ -78,11 +85,25 @@
 							<span class="text-muted-foreground">-</span>
 						{/if}
 					</Table.Cell>
-					<Table.Cell class="font-medium">
-						{getDefaultPrice(product)}
+					<Table.Cell>
+						{#if retail}
+							<div class="font-medium">{formatMoney(retail.price)}</div>
+							<div class="text-xs text-muted-foreground" title="Última modificación del precio minorista">
+								act. {formatPriceUpdated(retail.updatedAt)}
+							</div>
+						{:else}
+							<span class="text-muted-foreground">-</span>
+						{/if}
 					</Table.Cell>
-					<Table.Cell class="font-medium">
-						{getWholesalePrice(product)}
+					<Table.Cell>
+						{#if wholesale}
+							<div class="font-medium">{formatMoney(wholesale.price)}</div>
+							<div class="text-xs text-muted-foreground" title="Última modificación del precio mayorista">
+								act. {formatPriceUpdated(wholesale.updatedAt)}
+							</div>
+						{:else}
+							<span class="text-muted-foreground">-</span>
+						{/if}
 					</Table.Cell>
 					<Table.Cell class="text-right font-semibold">
 						{product.inventory?.quantity ?? 0}

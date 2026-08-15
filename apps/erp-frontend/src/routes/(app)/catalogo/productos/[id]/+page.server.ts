@@ -6,6 +6,13 @@ import type { PageServerLoad, Actions } from './$types';
 
 import { productSchema } from '../nuevo/schema';
 
+function toIso(value: Date | string | null | undefined): string | null {
+	if (!value) return null;
+	if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+	const parsed = new Date(value);
+	return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
 export const load: PageServerLoad = async ({ params }) => {
 	const { id } = params;
 
@@ -25,6 +32,8 @@ export const load: PageServerLoad = async ({ params }) => {
 		const price = defaultPriceItem ? Number(defaultPriceItem.price) : 0;
 		const wholesalePriceItem = product.prices?.find((p) => p.priceTierId === wholesaleTier?.id);
 		const wholesalePrice = wholesalePriceItem ? Number(wholesalePriceItem.price) : undefined;
+		const retailPriceUpdatedAt = toIso(defaultPriceItem?.updatedAt);
+		const wholesalePriceUpdatedAt = toIso(wholesalePriceItem?.updatedAt);
 
 		const productData = {
 			sku: product.sku,
@@ -43,7 +52,9 @@ export const load: PageServerLoad = async ({ params }) => {
 		return {
 			product,
 			categories,
-			form
+			form,
+			retailPriceUpdatedAt,
+			wholesalePriceUpdatedAt
 		};
 	} catch (e) {
 		console.error("Error loading product details:", e);

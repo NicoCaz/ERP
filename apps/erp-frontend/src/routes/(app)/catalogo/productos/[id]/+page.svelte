@@ -6,6 +6,7 @@
 	import { superForm } from "sveltekit-superforms";
 	import { zodClient } from "sveltekit-superforms/adapters";
 	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
+	import { formatPriceUpdated } from "$lib/format-price";
 
 	import type { z } from "zod";
 
@@ -127,6 +128,13 @@
 						{#snippet children({ props })}
 							<Form.Label>Precio Minorista ($) *</Form.Label>
 							<Input type="number" step="0.01" {...props} bind:value={$formData.price} placeholder="Ej. 1500.00" />
+							<p class="text-[0.8rem] text-muted-foreground mt-1">
+								{#if data.retailPriceUpdatedAt}
+									Última modificación: {formatPriceUpdated(data.retailPriceUpdatedAt)}
+								{:else}
+									Sin fecha — precio minorista nunca cargado
+								{/if}
+							</p>
 						{/snippet}
 					</Form.Control>
 					<Form.FieldErrors />
@@ -137,6 +145,13 @@
 						{#snippet children({ props })}
 							<Form.Label>Precio Mayorista ($)</Form.Label>
 							<Input type="number" step="0.01" {...props} bind:value={$formData.wholesalePrice} placeholder="Ej. 1200.00" />
+							<p class="text-[0.8rem] text-muted-foreground mt-1">
+								{#if data.wholesalePriceUpdatedAt}
+									Última modificación: {formatPriceUpdated(data.wholesalePriceUpdatedAt)}
+								{:else}
+									Sin fecha — precio mayorista nunca cargado
+								{/if}
+							</p>
 						{/snippet}
 					</Form.Control>
 					<Form.FieldErrors />
