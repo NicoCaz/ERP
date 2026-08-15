@@ -29,7 +29,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			const { price, imageUrl, minStock, sku, ...productData } = form.data;
+			const { price, wholesalePrice, imageUrl, minStock, sku, ...productData } = form.data;
 			const product = await catalogService.createProduct({
 				...productData,
 				sku: sku || undefined,
@@ -52,6 +52,17 @@ export const actions: Actions = {
 						priceTierId: defaultTier.id,
 						price
 					});
+				}
+
+				if (wholesalePrice !== undefined && wholesalePrice >= 0) {
+					const priceTiers2 = await catalogService.getPriceTiers().catch(() => []);
+					const wholesaleTier = priceTiers2.find((t) => !t.isDefault && t.isActive);
+					if (wholesaleTier) {
+						await catalogService.setProductPrice(product.id, {
+							priceTierId: wholesaleTier.id,
+							price: wholesalePrice
+						});
+					}
 				}
 			}
 		} catch (err: any) {

@@ -97,13 +97,25 @@
 				<Form.Field {form} name="price">
 					<Form.Control>
 						{#snippet children({ props })}
-							<Form.Label>Precio Base (General) ($) *</Form.Label>
+							<Form.Label>Precio Minorista ($) *</Form.Label>
 							<Input type="number" step="0.01" {...props} bind:value={$formData.price} placeholder="Ej. 1500.00" />
 						{/snippet}
 					</Form.Control>
 					<Form.FieldErrors />
 				</Form.Field>
 
+				<Form.Field {form} name="wholesalePrice">
+					<Form.Control>
+						{#snippet children({ props })}
+							<Form.Label>Precio Mayorista ($)</Form.Label>
+							<Input type="number" step="0.01" {...props} bind:value={$formData.wholesalePrice} placeholder="Ej. 1200.00" />
+						{/snippet}
+					</Form.Control>
+					<Form.FieldErrors />
+				</Form.Field>
+			</div>
+
+			<div class="grid grid-cols-2 gap-4">
 				<Form.Field {form} name="minStock">
 					<Form.Control>
 						{#snippet children({ props })}
