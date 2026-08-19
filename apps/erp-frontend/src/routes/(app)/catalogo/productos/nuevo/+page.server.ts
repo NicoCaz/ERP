@@ -1,8 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { superValidate } from 'sveltekit-superforms';
+import { setError, superValidate } from 'sveltekit-superforms';
 import { zod } from 'sveltekit-superforms/adapters';
 import { z } from 'zod';
-import { catalogService } from '$lib/server/catalog';
+import { BusinessError, catalogService } from '$lib/server/catalog';
 import type { PageServerLoad, Actions } from './$types';
 
 import { productSchema } from './schema';
@@ -25,7 +25,7 @@ export const actions: Actions = {
 		const form = await superValidate<z.infer<typeof productSchema>, any>(request, zod(productSchema));
 
 		if (!form.valid) {
-			return fail(400, { form, error: "" });
+			return fail(400, { form, error: '' });
 		}
 
 		try {
@@ -65,11 +65,13 @@ export const actions: Actions = {
 					}
 				}
 			}
-		} catch (err: any) {
-			return fail(400, {
-				form,
-				error: err.message || 'Error al crear el producto'
-			});
+		} catch (err: unknown) {
+			if (err instanceof BusinessError && err.code === 'DUPLICATE_SKU') {
+				setError(form, 'sku', err.message);
+				return fail(err.status, { form });
+			}
+			const message = err instanceof Error ? err.message : 'Error al crear el producto';
+			return fail(400, { form, error: message });
 		}
 
 		redirect(303, '/catalogo/productos');
