@@ -18,7 +18,7 @@
 <div class="flex items-center justify-between space-y-2 mb-4">
 	<div>
 		<h2 class="text-3xl font-bold tracking-tight">Ofertas</h2>
-		<p class="text-muted-foreground">Descuentos por cantidad y combos aplicables en caja.</p>
+		<p class="text-muted-foreground">Descuentos por cantidad (varias escalas) y combos aplicables en caja.</p>
 	</div>
 	<Button href="/catalogo/ofertas/nueva">
 		<PlusIcon class="mr-2 h-4 w-4" />

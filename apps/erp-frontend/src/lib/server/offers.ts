@@ -38,21 +38,46 @@ export const offersService = {
   }) {
     if (!data.items.length) throw OfferNeedsItemsError();
 
+    const created = await this.createOffers([data]);
+    const offer = created[0];
+    if (!offer) throw OfferNeedsItemsError();
+    return offer;
+  },
+
+  async createOffers(
+    offers: Array<{
+      name: string;
+      type: 'QTY_BREAK' | 'COMBO';
+      totalPrice: number;
+      items: OfferItemInput[];
+    }>,
+  ) {
+    if (offers.some((o) => !o.items.length)) throw OfferNeedsItemsError();
+
     return db.transaction(async (tx) => {
-      const [offer] = await tx
-        .insert(schema.offers)
-        .values({ name: data.name, type: data.type, totalPrice: String(data.totalPrice) })
-        .returning();
+      const created = [];
+      const now = new Date();
+      for (const data of offers) {
+        const [offer] = await tx
+          .insert(schema.offers)
+          .values({
+            name: data.name,
+            type: data.type,
+            totalPrice: String(data.totalPrice),
+            updatedAt: now,
+          })
+          .returning();
 
-      await tx.insert(schema.offerItems).values(
-        data.items.map((item) => ({
-          offerId: offer.id,
-          productId: item.productId,
-          quantity: item.quantity,
-        })),
-      );
-
-      return offer;
+        await tx.insert(schema.offerItems).values(
+          data.items.map((item) => ({
+            offerId: offer.id,
+            productId: item.productId,
+            quantity: item.quantity,
+          })),
+        );
+        created.push(offer);
+      }
+      return created;
     });
   },
 
