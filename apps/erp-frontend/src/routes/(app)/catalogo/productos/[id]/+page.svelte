@@ -7,6 +7,8 @@
 	import { zodClient } from "sveltekit-superforms/adapters";
 	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import { formatPriceUpdated } from "$lib/format-price";
+	import SkuConflictNotice from "$lib/components/sku-conflict-notice.svelte";
+	import { createSkuChecker } from "$lib/sku-lookup.svelte";
 
 	import type { z } from "zod";
 
@@ -19,6 +21,7 @@
 	});
 
 	const { form: formData, enhance } = form;
+	const skuCheck = createSkuChecker(() => data.product.id);
 
 	let costInput = $state(0);
 	let marginInput = $state(30);
@@ -73,8 +76,20 @@
 					<Form.Control>
 						{#snippet children({ props })}
 							<Form.Label>Código (SKU)</Form.Label>
-							<Input {...props} bind:value={$formData.sku} placeholder="Ej. 7790895000430" class="font-mono uppercase" />
+							<Input
+								{...props}
+								bind:value={$formData.sku}
+								placeholder="Ej. 7790895000430"
+								class="font-mono uppercase"
+								aria-busy={skuCheck.checking}
+								oninput={() => skuCheck.schedule($formData.sku)}
+							/>
 							<p class="text-[0.8rem] text-muted-foreground mt-1">Único. Si está mal cargado, corregilo acá.</p>
+							{#if skuCheck.conflict}
+								<div class="mt-2">
+									<SkuConflictNotice conflict={skuCheck.conflict} />
+								</div>
+							{/if}
 						{/snippet}
 					</Form.Control>
 					<Form.FieldErrors />
@@ -204,7 +219,7 @@
 
 		<div class="flex justify-end gap-4">
 			<Button variant="outline" href="/catalogo/productos">Cancelar</Button>
-			<Form.Button>Guardar Cambios</Form.Button>
+			<Form.Button disabled={!!skuCheck.conflict}>Guardar Cambios</Form.Button>
 		</div>
 	</form>
 </div>

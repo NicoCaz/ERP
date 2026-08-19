@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { superValidate } from 'sveltekit-superforms';
+import { setError, superValidate } from 'sveltekit-superforms';
 import { zod } from 'sveltekit-superforms/adapters';
-import { catalogService } from '$lib/server/catalog';
+import { BusinessError, catalogService } from '$lib/server/catalog';
 import type { PageServerLoad, Actions } from './$types';
 
 import { productSchema } from '../nuevo/schema';
@@ -110,11 +110,13 @@ export const actions: Actions = {
 					});
 				}
 			}
-		} catch (err: any) {
-			return fail(400, {
-				form,
-				error: err.message || 'Error al actualizar el producto'
-			});
+		} catch (err: unknown) {
+			if (err instanceof BusinessError && err.code === 'DUPLICATE_SKU') {
+				setError(form, 'sku', err.message);
+				return fail(err.status, { form });
+			}
+			const message = err instanceof Error ? err.message : 'Error al actualizar el producto';
+			return fail(400, { form, error: message });
 		}
 
 		redirect(303, '/catalogo/productos');

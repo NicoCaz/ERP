@@ -2,6 +2,8 @@
 	import * as Form from "$lib/components/ui/form/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
+	import SkuConflictNotice from "$lib/components/sku-conflict-notice.svelte";
+	import { createSkuChecker } from "$lib/sku-lookup.svelte";
 	import { productSchema } from "./schema";
 	import { superForm } from "sveltekit-superforms";
 	import { zodClient } from "sveltekit-superforms/adapters";
@@ -18,6 +20,7 @@
 	});
 
 	const { form: formData, enhance } = form;
+	const skuCheck = createSkuChecker();
 </script>
 
 <div class="flex items-center space-x-4 mb-6">
@@ -44,8 +47,20 @@
 					<Form.Control>
 						{#snippet children({ props })}
 							<Form.Label>Código (SKU / EAN)</Form.Label>
-							<Input {...props} bind:value={$formData.sku} placeholder="Ej. 7790895000430" class="font-mono uppercase" />
+							<Input
+								{...props}
+								bind:value={$formData.sku}
+								placeholder="Ej. 7790895000430"
+								class="font-mono uppercase"
+								aria-busy={skuCheck.checking}
+								oninput={() => skuCheck.schedule($formData.sku)}
+							/>
 							<Form.Description>Opcional. Dejalo vacío en líneas genéricas (ej. "SKYY SABORIZADOS").</Form.Description>
+							{#if skuCheck.conflict}
+								<div class="mt-2">
+									<SkuConflictNotice conflict={skuCheck.conflict} />
+								</div>
+							{/if}
 						{/snippet}
 					</Form.Control>
 					<Form.FieldErrors />
@@ -140,7 +155,7 @@
 
 		<div class="flex justify-end gap-4">
 			<Button variant="outline" href="/catalogo/productos">Cancelar</Button>
-			<Form.Button>Crear Producto</Form.Button>
+			<Form.Button disabled={!!skuCheck.conflict}>Crear Producto</Form.Button>
 		</div>
 	</form>
 </div>

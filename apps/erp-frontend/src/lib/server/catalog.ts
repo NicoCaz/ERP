@@ -1,4 +1,4 @@
-import { and, eq, ilike, ne, or, count } from 'drizzle-orm';
+import { and, eq, ilike, ne, or, count, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 
 export class BusinessError extends Error {
@@ -21,14 +21,24 @@ export const CategoryHasProductsError = () =>
   );
 export const ProductNotFoundError = () =>
   new BusinessError('Producto no encontrado.', 404, 'PRODUCT_NOT_FOUND');
-export const DuplicateSkuError = (existing: { name: string; sku: string | null; isActive?: boolean }) =>
-  new BusinessError(
+export type SkuLookup = {
+  id: string;
+  name: string;
+  sku: string | null;
+  barcode: string | null;
+  isActive: boolean;
+};
+
+export const DuplicateSkuError = (existing: SkuLookup, attempted?: string) => {
+  const code = attempted ?? existing.sku ?? existing.barcode;
+  return new BusinessError(
     existing.isActive === false
-      ? `El SKU "${existing.sku}" ya está en "${existing.name}" (producto desactivado).`
-      : `El SKU "${existing.sku}" ya está cargado en "${existing.name}".`,
+      ? `El código "${code}" ya está en "${existing.name}" (producto desactivado).`
+      : `El código "${code}" ya está cargado en "${existing.name}".`,
     409,
     'DUPLICATE_SKU',
   );
+};
 export const SkuLockedError = () =>
   new BusinessError(
     'El SKU MONTO-AJUSTE es interno de caja y no se puede cambiar.',
@@ -52,15 +62,18 @@ type NewProduct = Partial<typeof schema.products.$inferInsert> & {
 
 function normalizeSku(sku: string | null | undefined): string | null {
   const trimmed = sku?.trim() ?? '';
-  return trimmed.length > 0 ? trimmed : null;
+  return trimmed.length > 0 ? trimmed.toUpperCase() : null;
 }
 
-async function findProductBySku(sku: string, excludeId?: string) {
+async function findProductBySku(sku: string, excludeId?: string): Promise<SkuLookup | undefined> {
+  const skuLower = sku.toLowerCase();
+  const match = or(
+    sql`lower(${schema.products.sku}) = ${skuLower}`,
+    sql`lower(${schema.products.barcode}) = ${skuLower}`,
+  );
   return db.query.products.findFirst({
-    where: excludeId
-      ? and(eq(schema.products.sku, sku), ne(schema.products.id, excludeId))
-      : eq(schema.products.sku, sku),
-    columns: { id: true, name: true, sku: true, isActive: true },
+    where: excludeId ? and(match, ne(schema.products.id, excludeId)) : match,
+    columns: { id: true, name: true, sku: true, barcode: true, isActive: true },
   });
 }
 
@@ -166,6 +179,12 @@ export const catalogService = {
     return { data, total, page, limit };
   },
 
+  async lookupBySku(sku: string, excludeId?: string) {
+    const normalized = normalizeSku(sku);
+    if (!normalized) return null;
+    return (await findProductBySku(normalized, excludeId)) ?? null;
+  },
+
   async getProductById(id: string) {
     const product = await db.query.products.findFirst({
       where: eq(schema.products.id, id),
@@ -179,7 +198,7 @@ export const catalogService = {
     const sku = normalizeSku(data.sku);
     if (sku) {
       const existing = await findProductBySku(sku);
-      if (existing) throw DuplicateSkuError(existing);
+      if (existing) throw DuplicateSkuError(existing, sku);
     }
 
     const category = await db.query.categories.findFirst({
@@ -204,7 +223,7 @@ export const catalogService = {
       if (product.sku === 'MONTO-AJUSTE' && sku !== 'MONTO-AJUSTE') throw SkuLockedError();
       if (sku && sku !== product.sku) {
         const existing = await findProductBySku(sku, id);
-        if (existing) throw DuplicateSkuError(existing);
+        if (existing) throw DuplicateSkuError(existing, sku);
       }
       patch.sku = sku;
     }
