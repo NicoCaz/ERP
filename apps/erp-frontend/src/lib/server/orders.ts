@@ -4,6 +4,7 @@ import { BusinessError } from './catalog';
 import { inventoryService } from './inventory';
 import { ledgerService } from './ledger';
 import { arcaService } from './arca';
+import { barcodeQueryVariants } from '$lib/barcode-query';
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
@@ -302,13 +303,16 @@ export const orderService = {
 
   /** Búsqueda de productos con precio Mayorista, sin costo — para la caja B2B. */
   async searchProductsForB2B(query: string) {
-    const isBarcode = /^\d{8,13}$/.test(query ?? '');
+    const barcodeVariants = barcodeQueryVariants(query ?? '');
 
     const conditions = [eq(schema.products.isActive, true)];
     if (query) {
       conditions.push(
-        isBarcode
-          ? eq(schema.products.barcode, query)
+        barcodeVariants
+          ? or(
+              inArray(schema.products.barcode, barcodeVariants),
+              inArray(schema.products.sku, barcodeVariants),
+            )!
           : (sql`(${schema.products.name} ILIKE ${'%' + query + '%'} OR ${schema.products.sku} ILIKE ${'%' + query + '%'})` as any),
       );
     }

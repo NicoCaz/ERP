@@ -8,6 +8,7 @@
 	} from '$lib/services/pos.service';
 	import CajaMovementModal from '$lib/components/caja/caja-movement-modal.svelte';
 	import CajaCloseModal from '$lib/components/caja/caja-close-modal.svelte';
+	import { isBarcodeQuery } from '$lib/barcode-query';
 
 	let { data }: { data: PageData } = $props();
 
@@ -141,7 +142,7 @@
 		isSearching = true;
 		try {
 			searchResults = await posService.searchProducts(query, opts);
-			const isBarcode = /^\d{8,13}$/.test(query);
+			const isBarcode = isBarcodeQuery(query);
 			if (isBarcode && searchResults.length === 1 && !consultarPrecio) {
 				addToCart(searchResults[0]);
 				return;
@@ -153,7 +154,7 @@
 	function onSearchInput() {
 		if (searchTimeout) clearTimeout(searchTimeout);
 		const query = searchQuery.trim();
-		const isBarcode = /^\d{8,13}$/.test(query);
+		const isBarcode = isBarcodeQuery(query);
 		searchTimeout = setTimeout(() => doSearch(query), isBarcode ? 50 : 200);
 	}
 

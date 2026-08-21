@@ -1,9 +1,10 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db, schema, type DB } from './db';
 import { BusinessError } from './catalog';
 import { inventoryService } from './inventory';
 import { arcaService } from './arca';
 import { PaymentMismatchError, PriceNotFoundError } from './orders';
+import { barcodeQueryVariants } from '$lib/barcode-query';
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 
@@ -179,12 +180,15 @@ export const posService = {
   },
 
   async searchProducts(query: string) {
-    const isBarcode = /^\d{8,13}$/.test(query);
+    const barcodeVariants = barcodeQueryVariants(query);
 
     const conditions = [eq(schema.products.isActive, true)];
     conditions.push(
-      isBarcode
-        ? eq(schema.products.barcode, query)
+      barcodeVariants
+        ? or(
+            inArray(schema.products.barcode, barcodeVariants),
+            inArray(schema.products.sku, barcodeVariants),
+          )!
         : (sql`(${schema.products.name} ILIKE ${'%' + query + '%'} OR ${schema.products.sku} ILIKE ${'%' + query + '%'})` as any),
     );
 
