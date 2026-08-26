@@ -2,9 +2,11 @@ import { fail, redirect } from '@sveltejs/kit';
 import { setError, superValidate } from 'sveltekit-superforms';
 import { zod } from 'sveltekit-superforms/adapters';
 import { BusinessError, catalogService } from '$lib/server/catalog';
+import { inventoryService } from '$lib/server/inventory';
 import type { PageServerLoad, Actions } from './$types';
 
 import { productSchema } from '../nuevo/schema';
+import { productStockAdjustSchema } from './schema';
 
 function toIso(value: Date | string | null | undefined): string | null {
 	if (!value) return null;
@@ -46,13 +48,23 @@ export const load: PageServerLoad = async ({ params }) => {
 			minStock: product.minStock ?? 0
 		};
 
+		const currentStock = await inventoryService.getStock(id);
+
 		// @ts-expect-error Zod version mismatch
-		const form = await superValidate(productData, zod(productSchema));
+		const form = await superValidate(productData, zod(productSchema), { id: 'product' });
+		// @ts-expect-error Zod version mismatch
+		const stockForm = await superValidate(
+			{ quantity: currentStock, reference: '' },
+			zod(productStockAdjustSchema),
+			{ id: 'stock' }
+		);
 
 		return {
 			product,
 			categories,
 			form,
+			stockForm,
+			currentStock,
 			retailPriceUpdatedAt,
 			wholesalePriceUpdatedAt
 		};
@@ -67,7 +79,7 @@ export const actions: Actions = {
 		const { id } = params;
 
 		// @ts-expect-error Zod version mismatch
-		const form = await superValidate(request, zod(productSchema));
+		const form = await superValidate(request, zod(productSchema), { id: 'product' });
 
 		if (!form.valid) {
 			return fail(400, { form, error: "" });
@@ -127,6 +139,52 @@ export const actions: Actions = {
 
 		const product = await catalogService.getProductById(id);
 		await catalogService.updateProduct(id, { isActive: !product.isActive });
+
+		redirect(303, `/catalogo/productos/${id}`);
+	},
+
+	adjustStock: async ({ params, request, locals }) => {
+		const { id } = params;
+		const product = await catalogService.getProductById(id);
+
+		// @ts-expect-error Zod version mismatch
+		const stockForm = await superValidate(request, zod(productStockAdjustSchema), { id: 'stock' });
+
+		if (!stockForm.valid) {
+			return fail(400, { stockForm, stockError: '' });
+		}
+
+		if (!product.isStockManaged) {
+			return fail(400, {
+				stockForm,
+				stockError: 'Este producto no maneja stock.'
+			});
+		}
+
+		const currentStock = await inventoryService.getStock(id);
+		const nextStock = stockForm.data.quantity;
+		const delta = nextStock - currentStock;
+
+		if (delta === 0) {
+			return fail(400, {
+				stockForm,
+				stockError: 'El stock no cambió. Modificá la cantidad y el motivo.'
+			});
+		}
+
+		try {
+			await inventoryService.adjustStock(
+				{
+					productId: id,
+					quantity: delta,
+					reference: stockForm.data.reference.trim()
+				},
+				locals.user?.id
+			);
+		} catch (err: unknown) {
+			const message = err instanceof Error ? err.message : 'Error al ajustar el stock';
+			return fail(400, { stockForm, stockError: message });
+		}
 
 		redirect(303, `/catalogo/productos/${id}`);
 	}

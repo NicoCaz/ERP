@@ -3,6 +3,7 @@
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { productSchema } from "../nuevo/schema";
+	import { productStockAdjustSchema } from "./schema";
 	import { superForm } from "sveltekit-superforms";
 	import { zodClient } from "sveltekit-superforms/adapters";
 	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
@@ -16,12 +17,23 @@
 
 	// svelte-ignore state_referenced_locally
 	const form = superForm<z.infer<typeof productSchema>>(data.form as any, {
+		id: 'product',
 		// @ts-expect-error Zod version mismatch
 		validators: zodClient(productSchema)
 	});
 
 	const { form: formData, enhance } = form;
 	const skuCheck = createSkuChecker(() => data.product.id);
+
+	// svelte-ignore state_referenced_locally
+	const stockForm = superForm<z.infer<typeof productStockAdjustSchema>>(data.stockForm as any, {
+		id: 'stock',
+		// @ts-expect-error Zod version mismatch
+		validators: zodClient(productStockAdjustSchema)
+	});
+	const { form: stockFormData, enhance: stockEnhance } = stockForm;
+
+	const stockDelta = $derived($stockFormData.quantity - data.currentStock);
 
 	let costInput = $state(0);
 	let marginInput = $state(30);
@@ -222,4 +234,66 @@
 			<Form.Button disabled={!!skuCheck.conflict}>Guardar Cambios</Form.Button>
 		</div>
 	</form>
+
+	{#if data.product.isStockManaged}
+		<form method="POST" action="?/adjustStock" use:stockEnhance class="border rounded-md p-6 space-y-4 bg-card mt-6">
+			<h3 class="text-lg font-semibold">Stock</h3>
+			<p class="text-sm text-muted-foreground">
+				Stock actual: <strong>{data.currentStock}</strong> {data.product.unitLabel}
+				{#if data.product.minStock > 0}
+					· mínimo {data.product.minStock}
+				{/if}
+			</p>
+
+			{#if (pageForm as any)?.stockError}
+				<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
+					{(pageForm as any).stockError}
+				</div>
+			{/if}
+
+			<div class="grid grid-cols-2 gap-4">
+				<Form.Field form={stockForm} name="quantity">
+					<Form.Control>
+						{#snippet children({ props })}
+							<Form.Label>Nueva cantidad *</Form.Label>
+							<Input type="number" step="1" {...props} bind:value={$stockFormData.quantity} />
+							<p class="text-[0.8rem] text-muted-foreground mt-1">
+								{#if stockDelta === 0}
+									Sin cambio respecto al stock actual
+								{:else if stockDelta > 0}
+									Ingreso de {stockDelta} unidades
+								{:else}
+									Egreso de {Math.abs(stockDelta)} unidades
+								{/if}
+							</p>
+						{/snippet}
+					</Form.Control>
+					<Form.FieldErrors />
+				</Form.Field>
+			</div>
+
+			<Form.Field form={stockForm} name="reference">
+				<Form.Control>
+					{#snippet children({ props })}
+						<Form.Label>Motivo del ajuste *</Form.Label>
+						<Input
+							{...props}
+							bind:value={$stockFormData.reference}
+							placeholder="Ej. merma, conteo físico, rotura"
+						/>
+					{/snippet}
+				</Form.Control>
+				<Form.FieldErrors />
+			</Form.Field>
+
+			<div class="flex justify-end">
+				<Button type="submit" disabled={stockDelta === 0}>Guardar stock</Button>
+			</div>
+		</form>
+	{:else}
+		<div class="border rounded-md p-6 bg-card mt-6">
+			<h3 class="text-lg font-semibold">Stock</h3>
+			<p class="text-sm text-muted-foreground mt-1">Este producto no maneja stock.</p>
+		</div>
+	{/if}
 </div>
