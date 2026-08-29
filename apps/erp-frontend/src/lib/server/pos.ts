@@ -24,10 +24,33 @@ interface PosPayment {
   amount: number;
 }
 
+const InvalidCardSurchargeError = () =>
+  new BusinessError(
+    'El recargo de tarjeta debe ser un porcentaje entre 0 y 100.',
+    400,
+    'INVALID_CARD_SURCHARGE',
+  );
+
+function parseCardSurchargePercent(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === '') return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n > 100) throw InvalidCardSurchargeError();
+  return Math.round(n * 100) / 100;
+}
+
+function roundMoney(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 export const posService = {
   async createSale(
     userId: string,
-    input: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean },
+    input: {
+      items: PosSaleItem[];
+      payments: PosPayment[];
+      emitInvoice?: boolean;
+      cardSurchargePercent?: number;
+    },
   ) {
     const order = await db.transaction(async (tx: Tx) => {
       const session = await tx.query.cashSessions.findFirst({
@@ -148,16 +171,16 @@ export const posService = {
       const paymentTotal = input.payments.reduce((sum, p) => sum + p.amount, 0);
       if (Math.abs(paymentTotal - total) > 0.001) throw PaymentMismatchError(total, paymentTotal);
 
-      // Recargo por tarjeta: se suma sobre el monto base de esos pagos
-      const settings = await tx.query.settings.findFirst();
-      const surchargePercent = settings ? Number(settings.cardSurchargePercent) : 0;
+      // Recargo por tarjeta: % de esta cobrada (no Settings global). Siempre recargo (>= 0).
+      const surchargePercent = parseCardSurchargePercent(input.cardSurchargePercent);
 
       for (const payment of input.payments) {
-        const surcharge = payment.method === 'CARD' ? (payment.amount * surchargePercent) / 100 : 0;
+        const surcharge =
+          payment.method === 'CARD' ? roundMoney((payment.amount * surchargePercent) / 100) : 0;
         await tx.insert(schema.payments).values({
           orderId: order.id,
           method: payment.method,
-          amount: String(payment.amount + surcharge),
+          amount: String(roundMoney(payment.amount + surcharge)),
           surcharge: String(surcharge),
         });
       }

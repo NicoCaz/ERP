@@ -50,6 +50,7 @@
 	let emitFactura = $state(false);
 	let saleError = $state('');
 	let isSaving = $state(false);
+	let cardSurchargePercent = $state(0);
 
 	// Ticket post-venta
 	let lastSale = $state<SaleResponse | null>(null);
@@ -82,15 +83,20 @@
 		return cartTotal - c - d;
 	});
 
-	const cardSurchargePercent = Number(settings.cardSurchargePercent) || 0;
-
 	const cardPortion = $derived(() => {
+		if (payMode === 'CASH') return 0;
 		if (payMode === 'CARD') return cartTotal;
 		if (payMode === 'SPLIT') return parseFloat(splitCard) || 0;
 		return 0;
 	});
 
-	const cardSurcharge = $derived(() => cardPortion() * (cardSurchargePercent / 100));
+	const surchargePercent = $derived.by(() => {
+		const n = Number(cardSurchargePercent);
+		if (!Number.isFinite(n) || n < 0) return 0;
+		return n;
+	});
+
+	const cardSurcharge = $derived(() => cardPortion() * (surchargePercent / 100));
 
 	const totalToCharge = $derived(() => cartTotal + cardSurcharge());
 
@@ -100,11 +106,13 @@
 			const received = parseFloat(cashReceived);
 			return !isNaN(received) && received >= cartTotal;
 		}
-		if (payMode === 'CARD') return true;
+		if (payMode === 'CARD') {
+			return surchargePercent >= 0 && surchargePercent <= 100;
+		}
 		if (payMode === 'SPLIT') {
 			const c = parseFloat(splitCash) || 0;
 			const d = parseFloat(splitCard) || 0;
-			return Math.abs(c + d - cartTotal) < 0.01 && c >= 0 && d >= 0;
+			return Math.abs(c + d - cartTotal) < 0.01 && c >= 0 && d >= 0 && surchargePercent >= 0 && surchargePercent <= 100;
 		}
 		return false;
 	});
@@ -243,7 +251,8 @@
 	function startPayment() {
 		if (cart.length === 0) return;
 		saleError = ''; payMode = 'CASH'; cashReceived = String(cartTotal);
-		splitCash = ''; splitCard = ''; emitFactura = false; showPayModal = true;
+		splitCash = ''; splitCard = ''; cardSurchargePercent = 0;
+		emitFactura = false; showPayModal = true;
 		setTimeout(() => {
 			const el = document.getElementById('pay-cash-input');
 			if (el) { (el as HTMLInputElement).select(); el.focus(); }
@@ -273,7 +282,15 @@
 		}
 
 		try {
-			lastSale = await posService.createSale({ items, payments, emitInvoice: emitFactura }, opts);
+			lastSale = await posService.createSale(
+				{
+					items,
+					payments,
+					emitInvoice: emitFactura,
+					cardSurchargePercent: payMode === 'CASH' ? 0 : surchargePercent
+				},
+				opts
+			);
 			lastPayMode = payMode;
 			lastCashReceived = payMode === 'CASH' ? (parseFloat(cashReceived) || 0) : 0;
 			showPayModal = false; showTicket = true; cart = []; saleCount += 1;
@@ -611,7 +628,7 @@
 					<p class="text-xs text-gray-400">Total a cobrar</p>
 					<p class="text-3xl font-black text-white tabular-nums">${formatMoney(totalToCharge())}</p>
 					{#if cardSurcharge() > 0}
-						<p class="text-[11px] text-amber-400">incluye recargo tarjeta ${formatMoney(cardSurcharge())} ({cardSurchargePercent}%)</p>
+						<p class="text-[11px] text-amber-400">incluye recargo tarjeta ${formatMoney(cardSurcharge())} ({surchargePercent}%)</p>
 					{/if}
 				</div>
 				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
@@ -619,6 +636,22 @@
 					<button onclick={() => { payMode = 'CARD'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Tarjeta</button>
 					<button onclick={() => { payMode = 'SPLIT'; splitCash = ''; splitCard = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Mixto</button>
 				</div>
+
+				{#if payMode === 'CARD' || payMode === 'SPLIT'}
+					<div class="mb-4">
+						<label for="pay-card-surcharge" class="mb-1 block text-xs font-medium text-gray-500">Recargo tarjeta (%)</label>
+						<input
+							id="pay-card-surcharge"
+							type="number"
+							step="0.01"
+							min="0"
+							max="100"
+							bind:value={cardSurchargePercent}
+							class="w-full rounded-lg border py-2.5 px-3 text-sm font-medium focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+						/>
+						<p class="mt-1 text-[11px] text-gray-400">Se suma a esta venta. 0 = sin recargo. Nunca descuento.</p>
+					</div>
+				{/if}
 
 				{#if payMode === 'CASH'}
 					<div class="space-y-3">
@@ -644,7 +677,7 @@
 					<div class="rounded-lg bg-blue-50 p-4 text-center">
 						<p class="text-sm text-blue-700">Se cobrará <span class="font-bold">${formatMoney(totalToCharge())}</span> con tarjeta.</p>
 						{#if cardSurcharge() > 0}
-							<p class="text-xs text-blue-500 mt-1">Base ${formatMoney(cartTotal)} + recargo {cardSurchargePercent}% (${formatMoney(cardSurcharge())})</p>
+							<p class="text-xs text-blue-500 mt-1">Base ${formatMoney(cartTotal)} + recargo {surchargePercent}% (${formatMoney(cardSurcharge())})</p>
 						{/if}
 					</div>
 				{:else}
@@ -673,7 +706,7 @@
 							</p>
 						{/if}
 						{#if cardSurcharge() > 0}
-							<p class="text-center text-xs text-blue-600">Recargo tarjeta {cardSurchargePercent}%: ${formatMoney(cardSurcharge())} → total ${formatMoney(totalToCharge())}</p>
+							<p class="text-center text-xs text-blue-600">Recargo tarjeta {surchargePercent}%: ${formatMoney(cardSurcharge())} → total ${formatMoney(totalToCharge())}</p>
 						{/if}
 					</div>
 				{/if}

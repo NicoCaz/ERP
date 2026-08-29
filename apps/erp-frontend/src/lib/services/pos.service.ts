@@ -162,7 +162,12 @@ export const posService = {
 	},
 
 	async createSale(
-		data: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean },
+		data: {
+			items: PosSaleItem[];
+			payments: PosPayment[];
+			emitInvoice?: boolean;
+			cardSurchargePercent?: number;
+		},
 		options?: FetchOptions
 	): Promise<SaleResponse> {
 		return api.post<SaleResponse>('/pos/sales', data, options);
