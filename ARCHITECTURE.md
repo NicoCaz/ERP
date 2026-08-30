@@ -5,12 +5,13 @@
 Sistema ERP para distribuidora de bebidas y hielo en Argentina.
 Opera dos canales: **B2B** (distribución mayorista con cuentas corrientes, hojas de ruta y listas de precios diferenciadas) y **Local** (venta minorista en mostrador con POS rápido).
 
-Tres superficies de usuario separadas:
-- **Admin / Backoffice** — gestión completa (catálogo, inventario, clientes, logística, reportes, ARCA)
-- **Caja Local (POS)** — venta rápida minorista estilo cobrando.app
-- **Caja Distribuidora** — venta mayorista con sesión de caja, cuenta corriente, Factura C
+Tres superficies de usuario, **servidas por una sola aplicación**:
+- **Admin / Backoffice** (`/`) — gestión completa (catálogo, inventario, clientes, logística, gastos, reportes)
+- **Caja Local (POS)** (`/caja`) — venta rápida minorista estilo cobrando.app
+- **Caja Distribuidora** (`/caja/distribuidora`) — venta mayorista con sesión de caja y cuenta corriente
 
-Facturación electrónica opcional ante **ARCA** (ex-AFIP): Factura C para monotributista.
+Facturación electrónica ante **ARCA** (ex-AFIP): Factura C para monotributista.
+**Hoy corre mockeada** — ver [Facturación ARCA](#facturación-arca) más abajo.
 
 ---
 
@@ -18,11 +19,33 @@ Facturación electrónica opcional ante **ARCA** (ex-AFIP): Factura C para monot
 
 | Capa | Tecnología |
 |------|-----------|
-| Backend API | NestJS, TypeScript strict |
-| Frontend Admin | SvelteKit, Svelte 5, Tailwind CSS (`erp-frontend`) |
-| Frontend POS | SvelteKit, Svelte 5, Tailwind CSS (`pos-frontend`) |
-| Base de datos | PostgreSQL + Prisma ORM |
+| App (UI + API + lógica) | **SvelteKit 2 · Svelte 5 runes · TypeScript** (`apps/erp-frontend`) |
+| Estilos / UI | Tailwind CSS 4 (solo plugin de Vite) + shadcn-svelte |
+| Acceso a datos en runtime | **Drizzle ORM** sobre `postgres-js` |
+| Base de datos | PostgreSQL |
+| Migraciones + seed | **Prisma** (`packages/database`) — no se usa en runtime |
+| Deploy | Docker, `@sveltejs/adapter-node` |
 | Monorepo | pnpm workspaces + Turborepo |
+
+> **Una sola app.** No hay backend NestJS ni una app de POS separada: todo
+> (backoffice y cajas) vive en `apps/erp-frontend` y se separa por ruta y por rol.
+> El monorepo se conserva porque `packages/database` sigue siendo el dueño de las
+> migraciones.
+
+### Por qué conviven Drizzle y Prisma
+
+| | Prisma (`packages/database`) | Drizzle (`apps/erp-frontend/src/lib/server/db`) |
+|---|---|---|
+| Rol | Migraciones (`prisma/migrations/`) y seed (`prisma/seed.ts`) | **Todas** las consultas de la app |
+| Fuente de verdad | `prisma/schema.prisma` — define lo que existe en la base | `db/schema.ts` — espeja esas tablas para tipar las queries |
+| Se ejecuta | A mano, antes de deployar | En cada request |
+
+Las dos definiciones **tienen que moverse juntas**. `db/schema.ts` no crea nada:
+si una columna está ahí pero no en una migración aplicada, la query explota en
+producción. Ver [Cambios de schema](#cambios-de-schema).
+
+`packages/database/index.ts` exporta un `PrismaClient` que **hoy no importa
+nadie** — queda solo como utilería para scripts.
 
 ---
 
@@ -30,35 +53,256 @@ Facturación electrónica opcional ante **ARCA** (ex-AFIP): Factura C para monot
 
 ```
 apps/
-  backend/           → API REST (NestJS)
-  erp-frontend/      → Panel de gestión / Backoffice (SvelteKit)
-  pos-frontend/      → Caja Local + Caja Distribuidora (SvelteKit)
+  erp-frontend/           → LA app: backoffice + Caja Local + Caja Distribuidora
+    src/
+      hooks.server.ts     → auth por cookie JWT, ruteo por host, guardas de rol
+      lib/
+        server/           → capa de dominio (solo servidor)
+        services/         → clientes fetch del browser (solo los usa la caja)
+        components/       → UI compartida (`ui/` = shadcn-svelte)
+        *.js / *.ts       → helpers puros, compartidos server+cliente
+      routes/
+        (app)/            → backoffice
+        caja/             → Caja Local + Caja Distribuidora + su API
+        api/              → endpoints del backoffice (settings, users)
+    scripts/              → utilidades y autochequeos sin framework
 packages/
-  database/          → Schema Prisma + PrismaClient (@sede/database)
+  database/               → schema Prisma, migraciones SQL y seed
 docs/
-  specs/             → Feature specs para desarrollo guiado por especificación
+  specs/                  → specs funcionales por dominio
+  features/               → notas de features y trabajo pendiente
+  migracion-odoo/         → scripts one-shot de la migración inicial de datos
+  manual-uso.html/.pdf    → manual para el usuario final
 ```
 
 ---
 
 ## Superficies y Roles
 
-| Superficie | App | Roles Permitidos | Puerto Dev |
-|-----------|-----|-----------------|------------|
-| Admin / Backoffice | `erp-frontend` | `PROPIETARIO`, `ADMIN` | 5173 |
-| Caja Local (POS) | `pos-frontend` `/` | `PROPIETARIO`, `ADMIN`, `CAJERO_LOCAL` | 5174 |
-| Caja Distribuidora | `pos-frontend` `/distribuidora` | `PROPIETARIO`, `ADMIN`, `CAJERO_DISTRIBUIDORA` | 5174 |
+Una sola app, tres superficies. `src/hooks.server.ts` decide qué se sirve:
+
+| Superficie | Ruta | Roles permitidos |
+|-----------|------|-----------------|
+| Admin / Backoffice | `/` | `PROPIETARIO`, `ADMIN` |
+| Caja Local (POS) | `/caja` | `PROPIETARIO`, `ADMIN`, `CAJERO_LOCAL` |
+| Caja Distribuidora | `/caja/distribuidora` | `PROPIETARIO`, `ADMIN`, `CAJERO_DISTRIBUIDORA` |
+
+### Ruteo por host
+
+Un mismo deploy responde a dos hostnames:
+
+| Host | Sirve | Todo lo demás |
+|------|-------|---------------|
+| `caja.sededebebidas.com.ar` | solo `/caja/*` (`/` redirige a `/caja`) | 404 |
+| `admin.sededebebidas.com.ar` | todo menos `/caja/*` | 404 |
+| Cualquier otro (dev, preview) | todo, sin restricción de host | — |
+
+Por eso el Dockerfile no fija `ORIGIN`: usa `PROTOCOL_HEADER` / `HOST_HEADER`
+para que adapter-node derive el origen de los headers de Traefik.
 
 ### Roles
 
 ```
 PROPIETARIO          → Acceso total a las tres superficies
-ADMIN                → Acceso total (sin config de owner, para futuro)
-CAJERO_LOCAL         → Solo caja local (POS minorista)
+ADMIN                → Acceso total
+CAJERO_LOCAL         → Solo caja local (si entra a otra ruta, lo redirige a /caja)
 CAJERO_DISTRIBUIDORA → Solo caja distribuidora
 ```
 
+Auth: usuario + password (bcrypt) → JWT firmado guardado en una cookie httpOnly
+`jwt`. `hooks.server.ts` la verifica en cada request y llena `locals.user`.
+No hay Bearer tokens: `FetchOptions.token` en `src/lib/services/` es un no-op que
+quedó de la época en que el POS era una app aparte.
+
 Spec detallado: [`docs/specs/feature-surfaces.md`](docs/specs/feature-surfaces.md)
+
+---
+
+## Cómo se habla con el servidor
+
+Hay **dos** mecanismos, y no son intercambiables:
+
+| Superficie | Mecanismo | Por qué |
+|-----------|-----------|---------|
+| Backoffice (`(app)/`) | `+page.server.ts` — `load` para leer, form actions para escribir. Llama a los servicios **directo**, sin HTTP | Es el default de SvelteKit: menos capas, tipado de punta a punta |
+| Cajas (`caja/`) | `fetch` del browser contra `/caja/api/*`, vía `src/lib/services/*.service.ts` | El POS es una SPA: agrega al carrito, busca y cobra sin recargar la página |
+
+Endpoints HTTP que **sí** existen:
+
+```
+/api/settings                                GET, PATCH
+/api/users                                   GET, POST
+/api/users/[id]                              PATCH
+/catalogo/productos/sku-lookup               GET   (chequeo de SKU duplicado en vivo)
+/caja/api/settings                           GET
+/caja/api/clients                            GET
+/caja/api/pos/products                       GET
+/caja/api/pos/sales                          POST
+/caja/api/pos/day-report                     GET   (CSV del día)
+/caja/api/orders                             POST  (venta de caja distribuidora)
+/caja/api/orders/products/search             GET
+/caja/api/cash-sessions/open|close|active    POST/POST/GET
+/caja/api/cash-sessions/summary              GET
+/caja/api/cash-sessions/movements            GET, POST
+/caja/api/cash-sessions/movements/[id]/cancel POST
+```
+
+Todo lo demás del backoffice **no tiene endpoint HTTP**: se resuelve dentro del
+`load` o la action de su página.
+
+---
+
+## Capa de Dominio (`src/lib/server/`)
+
+Cada archivo exporta un objeto `<algo>Service` y sus errores de negocio. Reemplaza
+a los módulos NestJS del diseño original — mismas fronteras, sin la ceremonia de DI.
+
+| Archivo | Exporta | Rol | Spec |
+|---|---|---|---|
+| `catalog.ts` | `catalogService`, `BusinessError` | Productos, categorías, listas de precios. **Define `BusinessError`, la clase base de errores de todos los demás** | [catalog](docs/specs/feature-catalog.md) |
+| `clients.ts` | `clientService` | ABM de clientes B2B | [client](docs/specs/feature-client.md) |
+| `ledger.ts` | `ledgerService` | Cuenta corriente. **Único que escribe `AccountTransaction`** | [client](docs/specs/feature-client.md) |
+| `inventory.ts` | `inventoryService` | Stock, WAC, compras, producción, ajustes. **Único que toca `Inventory`** | [inventory](docs/specs/feature-inventory.md) |
+| `orders.ts` | `orderService` | Pedidos B2B. Orquesta stock + ledger + pagos | [sales](docs/specs/feature-sales.md) |
+| `pos.ts` | `posService` | Venta de mostrador, búsqueda POS, resumen diario | [pos](docs/specs/feature-pos.md) |
+| `cash-session.ts` | `cashSessionService` | Apertura/cierre de caja, retiros y pagos desde caja | [pos](docs/specs/feature-pos.md) |
+| `offers.ts` | `offersService` | Ofertas por cantidad y combos | [combos](docs/specs/feature-combos-peso.md) |
+| `logistics.ts` | `driverService`, `deliveryRouteService` | Repartidores y hojas de ruta | [sales](docs/specs/feature-sales.md) |
+| `expenses.ts` | `expenseService` | Gastos operativos | [sales](docs/specs/feature-sales.md) |
+| `arca.ts` | `arcaService` | Factura C ante ARCA (port/adapter) | [arca](docs/specs/feature-arca.md) |
+| `reports.ts` | `reportsService` | Solo lectura. No muta nada | [reports](docs/specs/feature-reports.md) |
+| `auth.ts` | `login`, `signToken`, `verifyToken` | JWT + bcrypt | [auth](docs/specs/feature-auth.md) |
+| `users.ts` | `usersService` | ABM de usuarios (admin) | [auth](docs/specs/feature-auth.md) |
+| `settings.ts` | `settingsService` | Config del negocio y del ticket | — |
+| `env.ts` | `env` | Validación de variables de entorno con Zod, al primer acceso | — |
+| `db/index.ts` | `db`, `schema` | Cliente Drizzle (singleton perezoso) | — |
+| `db/schema.ts` | tablas + relaciones | Espejo tipado del schema de Prisma | — |
+
+### Reglas de dependencia
+
+- `orders.ts` usa `inventory` + `ledger` + `arca`.
+- `pos.ts` usa `inventory` + `arca`.
+- `reports.ts` es **solo lectura**: no importa servicios, va directo a `db`.
+- Nadie importa `orders.ts`, `pos.ts` ni `reports.ts`.
+- `catalog.ts` es la raíz: define `BusinessError` y no depende de ningún servicio.
+
+```mermaid
+graph TD
+    Orders["orders.ts<br/>(B2B)"]
+    Pos["pos.ts<br/>(mostrador)"]
+    Arca["arca.ts<br/>(Factura C)"]
+    Inventory["inventory.ts<br/>(stock + WAC)"]
+    Ledger["ledger.ts<br/>(cuenta corriente)"]
+    Catalog["catalog.ts<br/>(catálogo + BusinessError)"]
+    Reports["reports.ts<br/>(solo lectura)"]
+    CashSession["cash-session.ts<br/>(caja)"]
+    DB["db<br/>(Drizzle)"]
+
+    Orders --> Inventory
+    Orders --> Ledger
+    Orders --> Arca
+    Pos --> Inventory
+    Pos --> Arca
+    Orders --> DB
+    Pos --> DB
+    Arca --> DB
+    Inventory --> DB
+    Ledger --> DB
+    Catalog --> DB
+    CashSession --> DB
+    Reports -->|solo lectura| DB
+```
+
+### Errores de negocio
+
+`BusinessError` (en `catalog.ts`) lleva `message`, `status` HTTP y un `code`
+estable. Las páginas y endpoints la traducen al borde:
+
+```ts
+try {
+  ...
+} catch (err) {
+  if (err instanceof BusinessError) error(err.status, err.message);
+  throw err;
+}
+```
+
+Nunca se devuelve un 500 genérico por una regla de negocio.
+
+---
+
+## Patrón Transaccional
+
+Crear un pedido B2B o una venta POS toca varias tablas de forma atómica.
+
+### Pedido B2B (`orderService.createOrder`)
+```
+┌─────────────────────────────────────────────────────────┐
+│                  db.transaction(async (tx) => {          │
+│  1. Resolver precios (cascada de PriceTier)              │
+│  2. Crear Order + OrderItems                             │
+│  3. inventoryService.decrementStock(tx, items)           │
+│  4. Crear Payments                                       │
+│  5. Si el pago es ACCOUNT → ledgerService.charge(tx)     │
+│  ROLLBACK automático si cualquier paso falla             │
+│  })                                                      │
+└─────────────────────────────────────────────────────────┘
+   6. (fuera de la tx) Si emitInvoice → arcaService.emitFacturaC
+```
+
+### Venta POS (`posService.createSale`)
+```
+┌─────────────────────────────────────────────────────────┐
+│                  db.transaction(async (tx) => {          │
+│  1. Verificar CashSession abierta (canal LOCAL)          │
+│  2. Resolver Consumidor Final + PriceTier default        │
+│  3. Resolver precios y avgCost de cada item              │
+│  4. Crear Order (channel=LOCAL, status=CONFIRMED)        │
+│  5. inventoryService.decrementStock(tx, items)           │
+│  6. Validar sum(payments) === total y crear Payments     │
+│     (recargo de tarjeta calculado por venta)             │
+│  ROLLBACK automático si cualquier paso falla             │
+│  })                                                      │
+└─────────────────────────────────────────────────────────┘
+   7. (fuera de la tx) Si corresponde → arcaService.emitFacturaC
+```
+
+**Dos reglas obligatorias:**
+
+1. `inventoryService` y `ledgerService` reciben el `tx` como **primer
+   parámetro**. Nunca usan el `db` global dentro de una transacción.
+2. **La llamada a ARCA queda fuera de la transacción.** Es I/O contra un tercero:
+   adentro tendría la transacción abierta durante todo el round-trip, y un
+   timeout haría rollback de una venta ya cobrada con la mercadería entregada.
+   Afuera, si ARCA falla queda una `Invoice` en `ERROR` y la venta sobrevive.
+
+---
+
+## Facturación ARCA
+
+Port/adapter en `src/lib/server/arca.ts`. `getArcaPort()` elige según el entorno:
+
+| Condición | Adapter | `Invoice.isMock` |
+|---|---|---|
+| `ARCA_CERT_PATH` **y** `ARCA_KEY_PATH` presentes | `arcaSoapAdapter` | `false` |
+| Cualquier otro caso (**hoy**) | `arcaFakeAdapter` | `true` |
+
+**Estado actual: mockeado.** No hay delegación de claves, así que corre el fake y
+los CAE son ficticios. `arcaSoapAdapter` está declarado pero **sin implementar**:
+tira un error a propósito. Falta WSAA + WSFEv1 con firma CMS.
+
+`Invoice.isMock` tiene **default `true`** justamente para eso: si algún día se
+inserta un comprobante sin declarar origen, se asume simulado y no real. El
+ticket impreso y el resumen detallado avisan cuando el comprobante es simulado.
+
+Cuándo se factura, hoy:
+
+| Origen | Regla |
+|---|---|
+| Caja Local | Automático si algún cobro **no es efectivo** (tarjeta/QR). Con efectivo puro lo decide el cajero. La decisión la toma el **servidor**, no el navegador |
+| Caja Distribuidora / pedidos B2B | Opt-in explícito (`emitInvoice`) |
+
+Detalle y pasos para pasar a real: [`docs/features/facturacion-caja-local.md`](docs/features/facturacion-caja-local.md).
 
 ---
 
@@ -66,284 +310,127 @@ Spec detallado: [`docs/specs/feature-surfaces.md`](docs/specs/feature-surfaces.m
 
 | Decisión | Resolución | Justificación |
 |----------|-----------|---------------|
-| Solo unidades | Cada SKU = una unidad de stock. Sin packs / BOM | El negocio vende unidades; packs no se usan |
-| Envases retornables | **No se modelan.** El negocio no maneja retornables | Decidido 2026-07: si aparecen, se agregan como producto |
-| Producción de hielo | Ingreso manual/batch del producto final, sin BOM. El batch registra `unitCost` (hoy ≈ $200/bolsa, editable) para alimentar el WAC | No justifica un módulo de producción; el costo se carga por batch |
-| Costo de mercadería | Promedio ponderado (WAC) en `Inventory.avgCost`, recalculado en cada compra. Snapshot congelado en `OrderItem.unitCost` | Margen real por venta sin trackear lotes (FIFO se descartó por complejidad) |
-| Descuentos visibles | `OrderItem.listPrice` (precio de cascada) se congela siempre, además del `unitPrice` cobrado | Análisis de descuentos: cuánto se regala, a quién |
-| Gastos operativos | Modelo `Expense` plano con categorías (combustible, luz, alquiler, sueldos, mantenimiento) | Ganancia real = ventas − COGS − gastos. Todo en efectivo |
-| Repartidores | Entidad `Driver` mínima (nombre, teléfono) referenciada por `DeliveryRoute` | Reportes por repartidor sin texto libre. Sin login/usuarios |
-| Listas de precios | Solo dos: **Local** (default, POS) y **Mayorista** (todo B2B). Sin precio especial por cliente | Simplifica gestión; el negocio solo necesita precio minorista y mayorista |
-| Fotos de productos | `Product.imageUrl` (URL). Se muestra en admin y POS | Sin upload server, URL directa |
-| Stock mínimo | `Product.minStock`. Alerta en admin y POS cuando stock < minStock | Control de reposición |
-| Montos sueltos | Producto genérico "Monto Ajuste" (`isStockManaged=false`) | POS puede cobrar montos libres sin decrementar stock |
-| Configuración | Modelo `Settings`: businessName, address, phone, ticketFooter, whatsappNumber | Ticket imprimible y catálogo WhatsApp |
-| Cuentas corrientes | Ledger con `AccountTransaction` y running balance | Lectura O(1) del saldo; escrituras serializadas por cliente |
-| Rutas de reparto | `DeliveryRoute` agrupa `Order` por chofer/vehículo/fecha | Permite trackear mercadería en la calle |
-| Claves primarias | UUID v4 vía `gen_random_uuid()` de PostgreSQL | IDs estables sin depender de secuencias compartidas |
-| Soft deletes | `isActive` catálogo; `status=CANCELLED` pedidos y gastos | Nunca DELETE físico en datos transaccionales |
-| Dinero | `Decimal(12,2)` en pesos argentinos (ARS). Sin multi-moneda | Todo monto monetario ≥ 0, salvo `AccountTransaction.balance` (puede ser negativo = saldo a favor del cliente; raro). El sentido debe/haber lo da el `type` del ledger, no un signo en `amount` |
-| Optimistic locking | Campo `version` en `Inventory` | Previene sobreventa / WAC corrupto bajo concurrencia |
-| Auth + Roles | `User` con `role` enum + JWT Bearer. Guard global + RolesGuard | Cuatro roles: PROPIETARIO, ADMIN, CAJERO_LOCAL, CAJERO_DISTRIBUIDORA |
-| POS como Order | La venta POS genera un `Order` con `channel=LOCAL`, no un modelo separado | Reutiliza inventory, reports, y auditoría. Se distingue por `SalesChannel` |
-| Sesiones de caja | `CashSession` con apertura/cierre + `CashMovement` (retiro, proveedor, sueldo diario) | Cada caja física = un usuario. Efectivo esperado = apertura + cash − retiros |
-| Facturación ARCA | Solo Factura C (tipo 11). Monotributista. Port/adapter pattern | WSAA + WSFEv1. Adapter fake para dev sin certs. Opcional por venta |
+| Una sola app | Backoffice y cajas en `apps/erp-frontend`, separadas por ruta, rol y host | El backend NestJS y la app POS aparte se descartaron: un solo negocio, un solo deploy, cero contratos de API que mantener |
+| ORM en runtime | Drizzle | Consultas tipadas sin generación de cliente ni engine binario. Prisma quedó para migraciones |
+| Solo unidades | Cada SKU = una unidad de stock. Sin BOM | El negocio vende unidades |
+| Ofertas | `Offer` + `OfferItem`: precio total fijo cuando el carrito cumple las cantidades. Las aplica el cajero a mano | Cubre combos y descuento por cantidad sin tocar el stock ni inventar packs |
+| Venta por peso | **No implementada.** `OfferItem.quantity` y `OrderItem.quantity` son enteros | Requiere cantidad decimal en toda la cadena; ver `feature-combos-peso.md` |
+| Envases retornables | **No se modelan** | Decidido 2026-07: si aparecen, se agregan como producto |
+| Producción de hielo | `inventoryService.productionStock` — ingreso por batch con `unitCost`, sin BOM | El costo se carga por batch y alimenta el WAC |
+| Costo de mercadería | Promedio ponderado (WAC) en `Inventory.avgCost`, recalculado en cada compra. Congelado en `OrderItem.unitCost` | Margen real por venta sin trackear lotes |
+| Descuentos visibles | `OrderItem.listPrice` se congela siempre, además del `unitPrice` cobrado | Analizar cuánto se regala y a quién |
+| Gastos operativos | `Expense` plano con categorías | Ganancia real = ventas − COGS − gastos |
+| Pagos desde caja | `CashMovement` (retiro / proveedor / sueldo). Proveedor y sueldo crean además un `Expense` | El retiro solo mueve efectivo; los otros dos sí son gasto |
+| Empleados que cobran de caja | Lista fija en `src/lib/cash-employees.ts` (Maxi, Nico, Gero) | Son tres; una tabla sería ceremonia |
+| Repartidores | `Driver` mínima (nombre, teléfono), sin login | Reportes por repartidor sin texto libre |
+| Listas de precios | **Local** (default, POS) y **Mayorista** (B2B). El ABM permite crear más, pero el negocio usa dos | Simplifica gestión |
+| Fotos de productos | `Product.imageUrl` (URL). Sin upload | Sin servidor de archivos |
+| SKU opcional | `Product.sku` es nullable y único | Las líneas agrupadoras no tienen EAN propio |
+| Montos sueltos | Producto `MONTO-AJUSTE` (`isStockManaged=false`) | Cobrar importes libres sin tocar stock |
+| Recargo de tarjeta | Porcentaje **por venta**, cargado en el cobro. Se guarda en `Payment.surcharge` | Cambia por promoción y por tarjeta; un valor global en Settings mentía |
+| Configuración | `Settings`: nombre, dirección, teléfono, pie de ticket, WhatsApp | Ticket imprimible |
+| Cuentas corrientes | Ledger `AccountTransaction` con balance corrido | Saldo O(1) |
+| Claves primarias | UUID v4 vía `gen_random_uuid()` | IDs estables |
+| Soft deletes | `isActive` en catálogo; `status=CANCELLED` en pedidos, gastos y movimientos | Nunca DELETE físico en datos transaccionales |
+| Dinero | `numeric(12,2)` en ARS. Sin multi-moneda | En el ledger, `amount` va **con signo** (los pagos y notas de crédito se guardan negativos) y `balance` es el saldo corrido |
+| Optimistic locking | Campo `version` en `Inventory` | Previene sobreventa y WAC corrupto |
+| POS como Order | La venta POS es un `Order` con `channel=LOCAL` | Reusa inventario, reportes y auditoría |
+| Zona horaria | La base guarda timestamps **naive en UTC** (el contenedor no fija `TZ`). Los cortes por día se hacen a UTC−3 fijo | Argentina no usa DST desde 2009. Un corte en UTC mandaría las ventas de la noche al día siguiente |
 
 ---
 
-## Bounded Contexts (Módulos NestJS)
+## Cambios de Schema
 
-El backend se divide en módulos de dominio, cada uno con responsabilidades estrictas:
+Dos reglas que no se negocian:
 
-### 1. CatalogModule — El Catálogo
-- **Spec:** [`docs/specs/feature-catalog.md`](docs/specs/feature-catalog.md)
-- **Modelos:** `Category`, `Product`, `PriceTier`, `ProductPrice`
-- **Rol:** ABM de productos, categorías y listas de precios. Solo unidades (sin packs). Soft-delete de listas vía `isActive`.
-- **Dependencias:** Ninguna.
+> **La app no migra sola.** La migración se aplica contra producción **antes** de
+> pushear a `main`.
+>
+> **Nunca** `drizzle-kit push` ni `drizzle-kit migrate`. `drizzle.config.ts` existe
+> para `db:studio` e introspección. Drizzle no es dueño del schema.
 
-### 2. ClientModule — Los Clientes
-- **Spec:** [`docs/specs/feature-client.md`](docs/specs/feature-client.md)
-- **Modelos:** `Client`, `AccountTransaction`
-- **Rol:** CRUD de clientes y gestión del ledger de cuentas corrientes. **Único módulo autorizado a tocar `AccountTransaction`.**
-- **Exporta:** `LedgerService`
-
-### 3. InventoryModule — El Stock
-- **Spec:** [`docs/specs/feature-inventory.md`](docs/specs/feature-inventory.md)
-- **Modelos:** `Inventory`, `StockMovement`
-- **Rol:** Guardián del stock. Implementa optimistic locking. **Único módulo que toca la tabla `Inventory`.**
-- **Exporta:** `InventoryService`
-
-### 4. SalesModule — Las Ventas B2B
-- **Spec:** [`docs/specs/feature-sales.md`](docs/specs/feature-sales.md)
-- **Modelos:** `Order`, `OrderItem`, `Payment`, `DeliveryRoute`, `Driver`, `Expense`
-- **Rol:** Orquestador de ventas B2B. Coordina transacciones distribuidas entre módulos. También ABM de repartidores y gastos.
-- **Importa:** `InventoryModule`, `ClientModule`
-
-### 5. PosModule — La Caja (POS)
-- **Spec:** [`docs/specs/feature-pos.md`](docs/specs/feature-pos.md)
-- **Modelos:** `CashSession`
-- **Rol:** Venta rápida en mostrador (local) y caja distribuidora. Sesiones de caja. Genera `Order` con channel LOCAL/DISTRIBUIDORA.
-- **Importa:** `InventoryModule`, `ArcaModule` (opcional)
-
-### 6. ArcaModule — Facturación Electrónica
-- **Spec:** [`docs/specs/feature-arca.md`](docs/specs/feature-arca.md)
-- **Modelos:** `Invoice`
-- **Rol:** Emisión de Factura C ante ARCA (WSAA + WSFEv1). Port/adapter pattern.
-- **Exporta:** `ArcaService`
-
-### 7. ReportsModule — Las Analíticas
-- **Spec:** [`docs/specs/feature-reports.md`](docs/specs/feature-reports.md)
-- **Modelos:** Ninguno. Solo lectura sobre las tablas de los demás módulos.
-- **Rol:** Ventas por producto/cliente/día, márgenes, descuentos, P&L (ganancia real), desempeño de repartidores, valorización de stock.
-- **Importa:** Solo `@sede/database`. No muta datos.
-
-### 8. AuthModule — Acceso
-- **Spec:** [`docs/specs/feature-auth.md`](docs/specs/feature-auth.md)
-- **Modelos:** `User`
-- **Rol:** Login JWT con roles. Guard global + RolesGuard sobre el resto de módulos.
-- **Importa:** Solo `@sede/database`.
-
-### 9. UsersModule — Gestión de Usuarios
-- **Rol:** CRUD de usuarios (crear, listar, cambiar rol, activar/desactivar). Admin-only.
-- **Importa:** Solo `@sede/database`.
-
-### 10. SettingsModule — Configuración del Negocio
-- **Modelos:** `Settings`
-- **Rol:** Configuración del ticket (nombre, dirección, footer), WhatsApp para catálogo público.
-- **Importa:** Solo `@sede/database`.
-
-### Grafo de Dependencias
-
-```mermaid
-graph TD
-    Sales["SalesModule<br/>(B2B Orquestador)"]
-    Pos["PosModule<br/>(Caja/POS)"]
-    Arca["ArcaModule<br/>(Facturación)"]
-    Inventory["InventoryModule<br/>(Stock)"]
-    Client["ClientModule<br/>(Cuentas)"]
-    Catalog["CatalogModule<br/>(Catálogo)"]
-    Auth["AuthModule<br/>(JWT + Roles)"]
-    DB["@sede/database<br/>(PrismaClient)"]
-
-    Reports["ReportsModule<br/>(Analíticas, read-only)"]
-
-    Sales -->|importa| Inventory
-    Sales -->|importa| Client
-    Pos -->|importa| Inventory
-    Pos -->|importa| Arca
-    Sales --> DB
-    Pos --> DB
-    Arca --> DB
-    Inventory --> DB
-    Client --> DB
-    Catalog --> DB
-    Reports -->|solo lectura| DB
-    Auth --> DB
-    Auth -.->|guarda| Sales
-    Auth -.->|guarda| Pos
-    Auth -.->|guarda| Inventory
-    Auth -.->|guarda| Client
-    Auth -.->|guarda| Catalog
-    Auth -.->|guarda| Reports
-    Auth -.->|guarda| Arca
-```
-
-> **Regla:** `SalesModule` importa Inventory + Client. `PosModule` importa Inventory + Arca. Ningún módulo importa a `SalesModule`, `PosModule`, ni `ReportsModule`. Catálogo e Inventory son independientes (solo unidades). `AuthModule` no importa dominio; el resto exige JWT + roles.
+El procedimiento completo (los 5 pasos, la idempotencia y la trampa del
+`updatedAt` sin default) vive en **un solo lugar**:
+[`packages/database/prisma/migrations/README.md`](packages/database/prisma/migrations/README.md).
 
 ---
 
-## Patrón Transaccional
+## Desarrollo
 
-El desafío técnico principal: crear un pedido B2B o una venta POS toca múltiples tablas atómicamente.
+```bash
+pnpm install
+docker compose up -d postgres                          # Postgres local en :5432
 
-### Pedido B2B
-```
-┌─────────────────────────────────────────────────────────┐
-│                  prisma.$transaction(tx)                │
-│                                                         │
-│  1. Crear Order + OrderItems (tx)                       │
-│  2. InventoryService.decrementStock(tx, items)          │
-│  3. LedgerService.charge(tx, clientId, total)           │
-│  4. Crear Payments (tx)                                 │
-│                                                         │
-│  ROLLBACK automático si cualquier paso falla            │
-└─────────────────────────────────────────────────────────┘
-```
+# La app lee su .env desde apps/erp-frontend/ (raíz de Vite)
+cp apps/erp-frontend/.env.example apps/erp-frontend/.env
 
-### Venta POS
-```
-┌─────────────────────────────────────────────────────────┐
-│                  prisma.$transaction(tx)                │
-│                                                         │
-│  1. Verificar CashSession abierta                       │
-│  2. Resolver precios (PriceTier default)                │
-│  3. Crear Order (channel=LOCAL) + Items (tx)            │
-│  4. InventoryService.decrementStock(tx, items)          │
-│  5. Crear Payments (tx)                                 │
-│  6. (Opcional) Solicitar CAE via ArcaService            │
-│                                                         │
-│  ROLLBACK automático si cualquier paso falla            │
-└─────────────────────────────────────────────────────────┘
+# Prisma NO lee ese archivo: necesita DATABASE_URL en el entorno
+export DATABASE_URL="postgresql://postgres:password@localhost:5432/erp?schema=public"
+pnpm --filter @sede/database exec prisma migrate deploy
+SEED_ADMIN_PASSWORD=cambiar pnpm --filter @sede/database exec ts-node \
+  --compiler-options '{"module":"commonjs","moduleResolution":"node"}' prisma/seed.ts
+
+pnpm dev                                               # http://localhost:5173
 ```
 
-**Requisito obligatorio:** Los servicios `InventoryService` y `LedgerService` deben aceptar un `PrismaClient` transaccional (`tx`) como primer parámetro. Nunca usan el cliente global dentro de una transacción.
+> Dos archivos `.env` distintos: `apps/erp-frontend/.env` para la app (lo carga
+> Vite) y `packages/database/.env` —o la variable exportada— para Prisma. Es la
+> trampa más común al levantar el proyecto por primera vez.
+
+El seed crea: usuario `marisol` (PROPIETARIO) y `cajero1` (CAJERO_LOCAL), las
+listas **Local** y **Mayorista**, el cliente **Consumidor Final** (CUIT
+`00000000000`, lo necesita el POS) y el producto **MONTO-AJUSTE**.
+
+### Variables de entorno
+
+| Variable | Obligatoria | Para qué |
+|---|---|---|
+| `DATABASE_URL` | sí | Postgres |
+| `JWT_SECRET` | sí (≥16 chars) | Firma de la cookie de sesión |
+| `JWT_EXPIRES_IN` | no (`12h`) | Vida del token |
+| `ARCA_ENV` | no (`homologacion`) | `homologacion` \| `produccion` |
+| `ARCA_CUIT` | no | CUIT del emisor |
+| `ARCA_PUNTO_DE_VENTA` | no (`1`) | Punto de venta |
+| `ARCA_CERT_PATH` / `ARCA_KEY_PATH` | no | **Si faltan, ARCA corre mockeada** |
+| `SEED_ADMIN_PASSWORD` | solo para el seed | Password del usuario `marisol` |
+
+Se validan con Zod en `src/lib/server/env.ts` al primer acceso: si falta algo
+obligatorio, la app no arranca.
+
+### Comandos
+
+| Comando | Dónde | Qué hace |
+|---|---|---|
+| `pnpm dev` | raíz | Levanta la app (Turborepo) |
+| `pnpm build` | raíz | Build de producción |
+| `pnpm check` | `apps/erp-frontend` | `svelte-check` (tipos + a11y) |
+| `pnpm db:studio` | `apps/erp-frontend` | Drizzle Studio (solo lectura recomendada) |
+| `node scripts/check-pos-invoicing.mjs` | `apps/erp-frontend` | Regla de comprobante y corte del día |
+| `node scripts/check-day-report.mjs` | `apps/erp-frontend` | Armado de los CSV de caja |
+
+No hay framework de tests. Los autochequeos son scripts sueltos con
+`node:assert`, sin dependencias — se corren a mano.
 
 ---
 
-## Resolución de Precios — Dos Listas
+## Estado de Features
 
-Solo existen dos listas de precios: **Local** (default, POS) y **Mayorista** (B2B).
-
-### POS Local
-Siempre usa la lista **Local** (`isDefault=true`). Sin override manual de precio.
-
-### Pedido B2B
-Cascada de prioridad para resolver `listPrice` (sin precio especial por cliente):
-1. **`ProductPrice` del tier Mayorista** → precio mayorista estándar
-2. **`ProductPrice` del tier Local** → fallback si Mayorista no tiene precio
-3. **`unitPrice` en el DTO** (si viene) → override manual del vendedor; si no, `unitPrice = listPrice`
-
-El `listPrice` siempre se congela para análisis de descuentos.
-
----
-
-## Estructura del Backend (NestJS)
-
-```
-apps/backend/src/
-├── main.ts
-├── app.module.ts                      ← Importa Auth + módulos de dominio
-├── common/
-│   ├── exceptions/                    ← Excepciones de negocio personalizadas
-│   ├── filters/                       ← BusinessExceptionFilter
-│   └── types/                         ← Tipos compartidos (PrismaTransaction, etc.)
-├── auth/
-│   ├── auth.module.ts
-│   ├── auth.controller.ts
-│   ├── auth.service.ts
-│   ├── jwt.strategy.ts
-│   ├── auth.guard.ts                  ← Global / Bearer
-│   ├── roles.guard.ts                 ← RolesGuard por endpoint
-│   ├── roles.decorator.ts             ← @Roles(...)
-│   └── dto/
-├── catalog/
-│   ├── catalog.module.ts
-│   ├── catalog.service.ts
-│   ├── controllers/
-│   └── dto/
-├── client/
-│   ├── client.module.ts
-│   ├── client.controller.ts
-│   ├── client.service.ts
-│   ├── ledger.service.ts              ← Exportado para SalesModule
-│   └── dto/
-├── inventory/
-│   ├── inventory.module.ts
-│   ├── inventory.controller.ts
-│   ├── inventory.service.ts           ← Exportado para SalesModule y PosModule
-│   └── dto/
-├── sales/
-│   ├── sales.module.ts
-│   ├── order.controller.ts
-│   ├── order.service.ts               ← Orquestador transaccional B2B
-│   ├── delivery-route.controller.ts
-│   ├── delivery-route.service.ts
-│   ├── driver.controller.ts
-│   ├── driver.service.ts
-│   ├── expense.controller.ts
-│   ├── expense.service.ts
-│   └── dto/
-├── pos/
-│   ├── pos.module.ts
-│   ├── pos.controller.ts
-│   ├── pos.service.ts                 ← Orquestador POS
-│   ├── cash-session.controller.ts
-│   ├── cash-session.service.ts
-│   ├── dto/
-│   └── exceptions/
-├── arca/
-│   ├── arca.module.ts
-│   ├── arca.service.ts
-│   ├── invoice.controller.ts
-│   ├── invoice.service.ts
-│   ├── ports/
-│   │   └── arca.port.ts               ← Interface
-│   ├── adapters/
-│   │   ├── arca-soap.adapter.ts       ← Real SOAP
-│   │   └── arca-fake.adapter.ts       ← Tests/dev
-│   ├── dto/
-│   └── exceptions/
-└── reports/
-    ├── reports.module.ts
-    ├── reports.controller.ts
-    └── reports.service.ts             ← Solo lectura, queries agregadas
-```
-
----
-
-## Workflow de Desarrollo (Spec-Driven)
-
-1. Leer el feature spec del módulo (`docs/specs/feature-*.md`).
-2. Generar código con el agente de IA usando el spec como contexto.
-3. Verificar que el código generado cumple con las reglas de `AGENTS.md`.
-4. Correr tests y validaciones.
-5. Marcar tareas completadas en `TODO.md`.
-
----
-
-## Pendientes de Definición
-
-- [x] Auth básica `User` + password (JWT) — ver `feature-auth.md`
-- [x] Roles / permisos por usuario — ver `feature-surfaces.md`
-- [x] POS / Caja local y distribuidora — ver `feature-pos.md`
-- [x] Integración con ARCA (Factura C) — ver `feature-arca.md`
-- [x] Dos listas de precios: Local + Mayorista
-- [x] Fotos, stock mínimo, montos sueltos, configuración de ticket
-- [x] Gestión de usuarios (CRUD admin)
-- [x] Reportes con export CSV
-- [x] Historial de compras con usuario, movimientos con resumen, inventario valorizado
-- [x] Consultar precio en POS, monto suelto
-- [ ] Catálogo público + WhatsApp — ver `feature-catalog-publico.md` (specced)
-- [ ] Combos / venta por peso — ver `feature-combos-peso.md` (specced)
-- [ ] Estrategia multi-sucursal (si aplica)
-- [ ] Factura A/B (Responsable Inscripto) — futuro
+| Feature | Estado |
+|---|---|
+| Auth JWT + 4 roles + ABM de usuarios | ✅ |
+| Catálogo, categorías, dos listas de precios | ✅ |
+| Inventario: WAC, compras, producción, ajustes, valorizado | ✅ |
+| Clientes B2B + cuenta corriente | ✅ |
+| Pedidos B2B + hojas de ruta + repartidores | ✅ |
+| Caja Local (POS) + sesiones + retiros/pagos | ✅ |
+| Caja Distribuidora | ✅ |
+| Ofertas (cantidad y combos) | ✅ |
+| Gastos operativos + pagos a empleados | ✅ |
+| Reportes + export CSV | ✅ |
+| Resúmenes diarios de caja (todas / detallado) | ✅ |
+| **Facturación ARCA** | ⚠️ **Mockeada** — falta el adapter SOAP real y la delegación de claves |
+| Reintento de comprobante en `ERROR` desde el backoffice | ❌ Hoy se hace por base |
+| Catálogo público + pedidos por WhatsApp | ❌ Specced, no implementado |
+| Venta por peso (cantidad decimal) | ❌ Specced, no implementado |
+| Multi-sucursal | ❌ Sin definir |
+| Factura A/B (Responsable Inscripto) | ❌ Fuera de alcance |

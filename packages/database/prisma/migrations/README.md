@@ -33,8 +33,40 @@ levantar el proyecto.
 ## Regla para no volver a romperlo
 
 `db push` solo contra una base descartable. Todo cambio de schema que vaya a
-producción se genera con:
+producción deja una migración en este directorio.
+
+Con una base de desarrollo a mano, generala:
 
 ```bash
-npx prisma migrate dev --name descripcion_corta
+export DATABASE_URL="postgresql://postgres:password@localhost:5432/erp?schema=public"
+pnpm --filter @sede/database exec prisma migrate dev --name descripcion_corta
 ```
+
+Sin base de desarrollo, escribí el `migration.sql` a mano en una carpeta
+`<timestamp>_<nombre>/`. En los dos casos, **idempotente**: `ADD COLUMN IF NOT
+EXISTS`, `ALTER TYPE ... ADD VALUE IF NOT EXISTS`, `CREATE TYPE` dentro de un
+bloque `DO`. Producción viene de un pasado con `db push`, así que una migración
+que asume el estado exacto se rompe.
+
+## Orden de un cambio de schema
+
+La app corre sobre **Drizzle**, no sobre Prisma: Prisma solo es dueño de las
+migraciones y del seed. Los dos schemas tienen que moverse juntos.
+
+1. `packages/database/prisma/schema.prisma`
+2. La migración SQL acá
+3. Espejarlo en `apps/erp-frontend/src/lib/server/db/schema.ts`
+4. Aplicar contra producción (`prisma migrate deploy`)
+5. Recién ahí, push a `main` — **la app no migra sola**
+
+Nunca `drizzle-kit push` ni `drizzle-kit migrate`. `drizzle.config.ts` existe para
+`db:studio` e introspección.
+
+### `updatedAt` necesita DEFAULT
+
+Prisma resuelve `@updatedAt` del lado del cliente y genera la columna **sin
+default**; Drizzle la omite en el INSERT y espera que la base la complete. Toda
+tabla nueva necesita `DEFAULT now()` explícito en `updatedAt` o todo INSERT de la
+app falla con `null value in column "updatedAt" violates not-null`.
+`20260814190000_updated_at_default_now` existe por exactamente eso — y
+`migrate diff` **no** lo detecta.

@@ -1,8 +1,20 @@
-# Feature Spec: CatalogModule
+# Feature Spec: Catálogo
 
 ## Propósito
 
 Administra el catálogo de productos, categorías y listas de precios. Módulo "tonto" — ABM sin lógica de negocio compleja. **Solo productos unitarios** (sin packs ni BOM).
+
+## Implementación
+
+| Qué | Dónde |
+|---|---|
+| Servicio | `src/lib/server/catalog.ts` (`catalogService`) |
+| Ofertas | `src/lib/server/offers.ts` (`offersService`) — ver [combos](feature-combos-peso.md) |
+| Pantallas | `src/routes/(app)/catalogo/` (productos, categorías, ofertas) |
+| Chequeo de SKU en vivo | `src/routes/(app)/catalogo/productos/sku-lookup/+server.ts` |
+
+> `catalog.ts` define **`BusinessError`**, la clase base de los errores de negocio
+> de todo el sistema. Es la raíz del grafo de dependencias: no importa ningún otro servicio.
 
 ## Modelos que Posee
 
@@ -13,246 +25,115 @@ Administra el catálogo de productos, categorías y listas de precios. Módulo "
 
 ## Dependencias
 
-- **Importa:** Ningún módulo de dominio. Solo `@sede/database`.
-- **Exporta:** Nada obligatorio. Otros módulos leen catálogo vía Prisma/`tx` cuando hace falta.
+- **No importa nada.** Solo `db` (Drizzle).
+- **Todos** los demás servicios importan `BusinessError` desde acá.
 
----
+## Acceso
 
-## API Endpoints
+El catálogo vive **entero** en el backoffice: `load` para leer y form actions para
+escribir, llamando a `catalogService` directo. **No hay endpoints REST de catálogo.**
 
-### Categorías
+| Pantalla | Ruta | Qué hace |
+|---|---|---|
+| Productos | `/catalogo/productos` | Listado con búsqueda, categoría, stock y estado |
+| Nuevo producto | `/catalogo/productos/nuevo` | Alta + precios por lista |
+| Detalle | `/catalogo/productos/[id]` | Edición, precios, y ajuste de stock inicial |
+| Categorías | `/catalogo/categorias` | ABM |
+| Ofertas | `/catalogo/ofertas`, `/catalogo/ofertas/nueva` | ABM de ofertas |
 
-| Método | Ruta | Descripción | DTO Request | Response |
-|--------|------|-------------|-------------|----------|
-| `GET` | `/api/categories` | Listar categorías activas | Query: `?includeInactive=true` | `Category[]` |
-| `GET` | `/api/categories/:id` | Detalle con subcategorías y productos | — | `Category & { children, products }` |
-| `POST` | `/api/categories` | Crear categoría | `CreateCategoryDto` | `Category` |
-| `PATCH` | `/api/categories/:id` | Actualizar categoría | `UpdateCategoryDto` | `Category` |
-| `DELETE` | `/api/categories/:id` | Soft delete (`isActive=false`) | — | `204 No Content` |
+Único endpoint HTTP:
 
-### Productos
+| Método | Ruta | Para qué |
+|---|---|---|
+| `GET` | `/catalogo/productos/sku-lookup?sku=` | Avisar en vivo que el código ya existe, antes de mandar el form |
 
-| Método | Ruta | Descripción | DTO Request | Response |
-|--------|------|-------------|-------------|----------|
-| `GET` | `/api/products` | Listar productos (paginado) | Query: `?page, ?limit, ?search, ?categoryId, ?active` | `{ data: Product[], total, page, limit }` |
-| `GET` | `/api/products/:id` | Detalle con precios | — | `Product & { prices }` |
-| `POST` | `/api/products` | Crear producto | `CreateProductDto` | `Product` |
-| `PATCH` | `/api/products/:id` | Actualizar producto | `UpdateProductDto` | `Product` |
-| `DELETE` | `/api/products/:id` | Soft delete (`isActive=false`) | — | `204 No Content` |
+El POS busca productos por su propia ruta (`/caja/api/pos/products`), que devuelve
+precio de la lista default y stock — ver [feature-pos](feature-pos.md).
 
-### Listas de Precios
+## Entradas
 
-| Método | Ruta | Descripción | DTO Request | Response |
-|--------|------|-------------|-------------|----------|
-| `GET` | `/api/price-tiers` | Listar listas | Query: `?includeInactive=true` | `PriceTier[]` |
-| `POST` | `/api/price-tiers` | Crear lista de precios | `CreatePriceTierDto` | `PriceTier` |
-| `PATCH` | `/api/price-tiers/:id` | Actualizar (nombre, isDefault) | `UpdatePriceTierDto` | `PriceTier` |
-| `DELETE` | `/api/price-tiers/:id` | Soft delete (`isActive=false`) | — | `204 No Content` |
-| `PUT` | `/api/products/:id/prices` | Asignar/actualizar precio en un tier | `SetProductPriceDto` | `ProductPrice` |
-| `GET` | `/api/products/:id/prices` | Listar precios de un producto en todos los tiers | — | `ProductPrice[]` |
+No hay DTOs con decoradores: las form actions parsean el `FormData` y llaman al
+servicio con objetos planos, tipados contra el schema de Drizzle
+(`Partial<typeof schema.products.$inferInsert>`).
 
----
+```ts
+// Categoría
+{ name: string; parentId?: string; isActive?: boolean }
 
-## DTOs
-
-### CreateCategoryDto
-
-```typescript
-class CreateCategoryDto {
-  @IsString()
-  @MinLength(2)
-  @MaxLength(100)
-  name: string;
-
-  @IsOptional()
-  @IsUUID()
-  parentId?: string;
-}
-```
-
-### UpdateCategoryDto
-
-```typescript
-class UpdateCategoryDto {
-  @IsOptional()
-  @IsString()
-  @MinLength(2)
-  @MaxLength(100)
-  name?: string;
-
-  @IsOptional()
-  @IsUUID()
-  parentId?: string | null;
-}
-```
-
-### CreateProductDto
-
-```typescript
-class CreateProductDto {
-  @IsString()
-  @MinLength(1)
-  @MaxLength(50)
-  sku: string;
-
-  @IsString()
-  @MinLength(2)
-  @MaxLength(200)
-  name: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
+// Producto
+{
+  name: string;            // obligatorio
+  categoryId: string;      // obligatorio, tiene que existir
+  sku?: string | null;     // se normaliza a MAYÚSCULAS; vacío => null
+  barcode?: string | null;
   description?: string;
-
-  @IsUUID()
-  categoryId: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(30)
-  unitLabel?: string; // default "unidad" (botella, cajón, bolsa, etc.)
+  imageUrl?: string;       // URL, no hay upload
+  unitLabel?: string;      // default 'unidad'
+  minStock?: number;       // default 0
+  isStockManaged?: boolean;// default true
+  isActive?: boolean;
 }
+
+// Lista de precios
+{ name: string; isDefault?: boolean; isActive?: boolean }
+
+// Precio de un producto en una lista
+{ priceTierId: string; price: number }
 ```
 
-### UpdateProductDto
+## catalogService
 
-```typescript
-class UpdateProductDto {
-  @IsOptional()
-  @IsString()
-  @MinLength(2)
-  @MaxLength(200)
-  name?: string;
+```ts
+// Categorías
+getCategories(includeInactive?: boolean)
+getCategoryById(id)
+createCategory(data)
+updateCategory(id, data)
+deleteCategory(id)                       // soft: isActive = false
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  description?: string;
+// Productos
+getProducts(filters)                     // { search, categoryId, active, page, limit }
+getProductById(id)
+lookupBySku(sku, excludeId?)
+createProduct(data)
+updateProduct(id, data)
+deleteProduct(id)                        // soft: isActive = false
 
-  @IsOptional()
-  @IsUUID()
-  categoryId?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(30)
-  unitLabel?: string;
-}
+// Precios
+getPriceTiers(includeInactive?: boolean)
+createPriceTier(data)
+updatePriceTier(id, data)
+deletePriceTier(id)                      // soft: isActive = false
+setProductPrice(productId, { priceTierId, price })
 ```
 
-> **Nota:** El `sku` NO es editable después de la creación.
-
-### CreatePriceTierDto
-
-```typescript
-class CreatePriceTierDto {
-  @IsString()
-  @MinLength(2)
-  @MaxLength(50)
-  name: string;
-
-  @IsOptional()
-  @IsBoolean()
-  isDefault?: boolean; // default false
-}
-```
-
-### UpdatePriceTierDto
-
-```typescript
-class UpdatePriceTierDto {
-  @IsOptional()
-  @IsString()
-  @MinLength(2)
-  @MaxLength(50)
-  name?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  isDefault?: boolean;
-}
-```
-
-### SetProductPriceDto
-
-```typescript
-class SetProductPriceDto {
-  @IsUUID()
-  priceTierId: string;
-
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  price: number; // Se convierte a Decimal en el servicio
-}
-```
-
----
-
-## Servicios Internos
-
-### CatalogService
-
-```typescript
-class CatalogService {
-  // ─── Categorías ───
-  findAllCategories(includeInactive?: boolean): Promise<Category[]>;
-  findCategoryById(id: string): Promise<Category>;
-  createCategory(dto: CreateCategoryDto): Promise<Category>;
-  updateCategory(id: string, dto: UpdateCategoryDto): Promise<Category>;
-  softDeleteCategory(id: string): Promise<void>;
-
-  // ─── Productos ───
-  findAllProducts(filters: ProductFilterParams): Promise<PaginatedResult<Product>>;
-  findProductById(id: string): Promise<Product>;
-  createProduct(dto: CreateProductDto): Promise<Product>;
-  updateProduct(id: string, dto: UpdateProductDto): Promise<Product>;
-  softDeleteProduct(id: string): Promise<void>;
-
-  // ─── Precios ───
-  findAllPriceTiers(includeInactive?: boolean): Promise<PriceTier[]>;
-  createPriceTier(dto: CreatePriceTierDto): Promise<PriceTier>;
-  updatePriceTier(id: string, dto: UpdatePriceTierDto): Promise<PriceTier>;
-  softDeletePriceTier(id: string): Promise<void>; // isActive=false
-  setProductPrice(productId: string, dto: SetProductPriceDto): Promise<ProductPrice>;
-  getProductPrices(productId: string): Promise<ProductPrice[]>;
-}
-```
-
-> SalesModule resuelve precios dentro de su propia transacción (queries Prisma sobre `tx`).
-
----
+> La resolución de precios de una venta **no** pasa por acá: `orderService` y
+> `posService` consultan `ProductPrice` dentro de su propia transacción, sobre `tx`.
 
 ## Reglas de Negocio
 
-1. **Categoría con productos:** No se puede soft-delete una categoría con productos activos → `CategoryHasProductsException` (HTTP 409).
-2. **SKU inmutable:** El SKU no es editable después de la creación. Si viene en `UpdateProductDto`, se ignora.
-3. **SKU único:** SKU duplicado → `DuplicateSkuException` (HTTP 409).
-4. **Solo unidades:** No hay packs ni productos compuestos. Cada SKU = una unidad de stock.
-5. **PriceTier default único:** Solo un `PriceTier` con `isDefault=true`. Al marcar otro, el anterior pierde el flag.
-6. **No desactivar el default:** Soft-delete de la lista default → `CannotDeactivateDefaultTierException` (HTTP 409). Primero asignar otro default.
-7. **Precios no negativos:** Todo precio `>= 0`.
-8. **Soft delete de producto / lista:** Dejan de aparecer en listados activos; históricos (OrderItems, precios ya usados) intactos.
-9. **GET price-tiers:** Por defecto solo `isActive=true`. `?includeInactive=true` muestra todas.
+1. **Categoría con productos:** no se puede desactivar una categoría con productos activos → `CategoryHasProductsError` (409).
+2. **SKU normalizado:** se hace `trim` y se pasa a **MAYÚSCULAS**. Un string vacío se guarda como `null`, no como `''`.
+3. **SKU único, contra dos columnas:** un código nuevo se compara *case-insensitive* contra `Product.sku` **y** `Product.barcode` de todos los productos, activos o no. Duplicado → `DuplicateSkuError` (409), y el mensaje aclara si el producto que lo ocupa está desactivado.
+4. **El SKU sí es editable.** La única excepción es `MONTO-AJUSTE`: cambiarlo rompe el POS, así que lo bloquea `SkuLockedError` (409).
+5. **SKU y barcode son opcionales.** Las líneas agrupadoras (ej. "SKYY SABORIZADOS") no tienen EAN propio.
+6. **Solo unidades.** Cada SKU = una unidad de stock. Los combos se resuelven con `Offer`, no con productos compuestos: ver [combos](feature-combos-peso.md).
+7. **Un solo PriceTier default.** Al marcar otro, el anterior pierde el flag.
+8. **No desactivar la lista default** → `CannotDeactivateDefaultTierError` (409). Primero asignar otra.
+9. **Precios ≥ 0.**
+10. **Soft delete:** producto y lista dejan de aparecer en los listados activos; los históricos (`OrderItem`, precios ya usados) quedan intactos.
+11. **`isStockManaged=false`** exime al producto del descuento de stock. Hoy solo lo usa `MONTO-AJUSTE`.
 
----
+## Errores
 
-## Excepciones Personalizadas
+Todos son `BusinessError`. Las páginas los traducen con `fail()` o `error()`.
 
-| Excepción | Código HTTP | Cuándo se lanza |
+| Error | HTTP | Cuándo |
 |-----------|------------|-----------------|
-| `CategoryHasProductsException` | 409 | Soft delete de categoría con productos activos |
-| `CategoryNotFoundException` | 404 | Categoría no encontrada |
-| `DuplicateSkuException` | 409 | Crear producto con SKU existente |
-| `ProductNotFoundException` | 404 | Producto no encontrado |
-| `PriceTierNotFoundException` | 404 | Lista de precios no encontrada |
-| `CannotDeactivateDefaultTierException` | 409 | Soft-delete de la lista marcada como default |
-
----
-
-## Swagger/OpenAPI
-
-- `@ApiTags('Catálogo')` en los controllers
-- `@ApiOperation({ summary: '...' })` en cada endpoint
-- `@ApiResponse({ status: 200, type: ... })` con los tipos de respuesta
-- `@ApiParam()` / `@ApiQuery()` según corresponda
+| `CategoryNotFoundError` | 404 | Categoría inexistente, o `categoryId` que no existe al crear/editar un producto |
+| `CategoryHasProductsError` | 409 | Desactivar una categoría con productos activos |
+| `ProductNotFoundError` | 404 | Producto inexistente |
+| `DuplicateSkuError` | 409 | El código ya está en otro producto (por `sku` o por `barcode`) |
+| `SkuLockedError` | 409 | Intentar cambiarle el SKU a `MONTO-AJUSTE` |
+| `PriceTierNotFoundError` | 404 | Lista de precios inexistente |
+| `CannotDeactivateDefaultTierError` | 409 | Desactivar la lista marcada como default |

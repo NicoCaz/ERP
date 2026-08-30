@@ -36,7 +36,7 @@
   <h1>Manual de Uso</h1>
   <div class="sub">ERP Sede de Bebidas — Distribuidora de bebidas y hielo</div>
   <div class="sub">Backoffice · Caja Local · Caja Distribuidora</div>
-  <div class="meta">Versión 1.0 — Agosto 2026</div>
+  <div class="meta">Versión 1.1 — Agosto 2026</div>
 </div>
 
 <div class="toc">
@@ -55,7 +55,7 @@
   <li>Backoffice: Gastos operativos</li>
   <li>Backoffice: Reportes</li>
   <li>Backoffice: Usuarios y Configuración</li>
-  <li>Facturación ARCA (Factura C)</li>
+  <li>Comprobantes</li>
   <li>Rutina diaria recomendada</li>
   <li>Problemas frecuentes</li>
 </ol>
@@ -141,11 +141,16 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
     <ul>
       <li><strong>Efectivo</strong> — se carga el <em>efectivo recibido</em> y el sistema calcula el <strong>vuelto</strong>.</li>
       <li><strong>Tarjeta</strong> — en el cobro se carga el recargo (%) de esa venta (0 = sin recargo).</li>
+      <li><strong>QR</strong> — se cobra el total sin recargo. Confirmar que el pago figure <em>aprobado</em> en la app antes de seguir.</li>
       <li><strong>Mixto</strong> — parte en efectivo y parte con tarjeta.</li>
     </ul>
   </li>
-  <li>Confirmar. Opcionalmente <strong>Emitir Factura C</strong> y <strong>Imprimir</strong> el ticket.</li>
+  <li>Confirmar y, si hace falta, <strong>Imprimir</strong> el ticket.</li>
 </ol>
+
+<div class="box">
+<strong>Ticket detallado.</strong> Cuando el cobro es <em>todo en efectivo</em> aparece la opción <strong>Ticket detallado</strong>. Tildala cuando el cliente pide el comprobante completo. Si el cobro es con tarjeta o QR la opción no aparece: en esos casos el ticket detallado sale siempre, no hay nada que decidir.
+</div>
 
 <h3>4.3 Atajos de teclado</h3>
 <table>
@@ -154,6 +159,8 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
   <tr><td><kbd>F2</kbd></td><td>Cobrar (abrir el pago)</td></tr>
   <tr><td><kbd>F3</kbd></td><td>Modo <strong>consultar precio</strong> — busca precios sin agregar al ticket</td></tr>
   <tr><td><kbd>F4</kbd></td><td>Monto suelto — cobrar un importe libre sin producto</td></tr>
+  <tr><td><kbd>F6</kbd></td><td>Retiro / pago desde la caja</td></tr>
+  <tr><td><kbd>F7</kbd></td><td>Resúmenes del día — descargar planillas</td></tr>
   <tr><td><kbd>F8</kbd></td><td>Limpiar el carrito</td></tr>
   <tr><td><kbd>F1</kbd></td><td>Ver la lista de atajos</td></tr>
   <tr><td><kbd>Esc</kbd></td><td>Cerrar el modal abierto / cancelar</td></tr>
@@ -166,10 +173,32 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
 <h3>4.4 Monto suelto (<kbd>F4</kbd>)</h3>
 <p>Para cobrar algo que no está en el catálogo (un servicio, una diferencia, un ítem ocasional). Se carga descripción y monto. <strong>No descuenta stock.</strong> No abusar: lo que se vende seguido debe ser un producto real, si no los reportes por producto quedan ciegos.</p>
 
-<h3>4.5 Cerrar la caja (fin de turno)</h3>
+<h3>4.5 Retiros y pagos desde la caja (<kbd>F6</kbd>)</h3>
+<p>Para sacar plata del cajón durante el turno. Hay tres tipos, y la diferencia importa:</p>
+<table>
+  <tr><th>Tipo</th><th>Cuándo</th><th>Qué hace</th></tr>
+  <tr><td><strong>Retiro</strong></td><td>Sacar efectivo (llevarlo al banco, a la caja fuerte)</td><td>Solo baja el efectivo esperado. <em>No</em> es un gasto</td></tr>
+  <tr><td><strong>Proveedor</strong></td><td>Pagarle a un proveedor con plata de la caja</td><td>Baja el efectivo <em>y</em> carga un gasto de Proveedores</td></tr>
+  <tr><td><strong>Sueldo</strong></td><td>Pago diario a Maxi, Nico o Gero</td><td>Baja el efectivo <em>y</em> carga un gasto de Sueldos</td></tr>
+</table>
+<p>Todos piden un <strong>motivo</strong>. Un movimiento cargado por error se <strong>anula</strong> desde la misma pantalla, mientras la caja siga abierta — anularlo también anula el gasto.</p>
+<div class="box warn">
+<strong>No cargar dos veces.</strong> Los pagos a proveedor y los sueldos hechos desde la caja <em>ya quedan</em> como gasto. Si además se cargan a mano en Gastos, la ganancia del mes sale más baja de lo que es.
+</div>
+
+<h3>4.6 Resúmenes del día (<kbd>F7</kbd>)</h3>
+<p>Descarga dos planillas del día elegido, para abrir en Excel:</p>
+<table>
+  <tr><th>Planilla</th><th>Qué trae</th></tr>
+  <tr><td><strong>Resumen del día</strong></td><td><em>Todas</em> las ventas del mostrador: ticket, hora, productos, cuánto entró por efectivo, tarjeta y QR, recargos y totales</td></tr>
+  <tr><td><strong>Resumen detallado</strong></td><td>Solo las ventas que salieron con ticket detallado, con el número de comprobante y todos los datos</td></tr>
+</table>
+<p>Las dos cuadran entre sí: el detallado es siempre una parte del resumen del día. Por default traen el día de hoy, pero se puede elegir cualquier fecha anterior.</p>
+
+<h3>4.7 Cerrar la caja (fin de turno)</h3>
 <ol>
   <li>Botón <strong>Cerrar Caja</strong>.</li>
-  <li>El sistema muestra el resumen del turno: <strong>ventas realizadas</strong>, <strong>total vendido</strong>, <strong>cobros en efectivo</strong>, <strong>cobros con tarjeta</strong> y el <strong>efectivo esperado</strong> (inicial + cobros en efectivo).</li>
+  <li>El sistema muestra el resumen del turno: <strong>ventas realizadas</strong>, <strong>total vendido</strong>, cobros en <strong>efectivo</strong>, <strong>tarjeta</strong> y <strong>QR</strong>, los <strong>retiros y pagos</strong> del turno, y el <strong>efectivo esperado</strong> (inicial + cobros en efectivo − retiros y pagos).</li>
   <li>Contar la plata del cajón y cargarla en <strong>Efectivo contado</strong>.</li>
   <li>Si coincide, aparece <strong>Cuadra perfecto</strong>. Si no, la diferencia queda registrada en el cierre.</li>
 </ol>
@@ -205,7 +234,18 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
   <li><strong>Foto</strong> — se carga por URL de imagen.</li>
   <li><strong>Baja</strong> — los productos no se borran, se pasan a <em>Inactivo</em>. Así el historial de ventas sigue siendo legible.</li>
 </ul>
-<div class="box">Cada producto es <strong>una unidad de stock</strong>. No hay packs ni combos: un pack de 6 que se vende como tal se carga como su propio producto.</div>
+<div class="box">Cada producto es <strong>una unidad de stock</strong>: un pack de 6 que se vende como tal se carga como su propio producto.</div>
+
+<h3>Ofertas <span class="path">/catalogo/ofertas</span></h3>
+<p>Una oferta es un <strong>precio total fijo</strong> para una combinación de productos: "3 Coca 2.25L = $X", o "1 Fernet + 2 Coca = $Y". Los productos siguen siendo los mismos; no se crea nada nuevo en el catálogo.</p>
+<ul>
+  <li><strong>Nueva Oferta</strong>: nombre, tipo (por cantidad o combo), los productos con su cantidad, y el precio total.</li>
+  <li>En la caja aparece un aviso cuando el ticket cumple la oferta, con un botón <strong>Aplicar</strong>.</li>
+  <li>Se prende y apaga con <em>Activa</em>. No tiene fecha de vigencia.</li>
+</ul>
+<div class="box warn">
+<strong>La oferta no se aplica sola.</strong> El cajero tiene que tocar <strong>Aplicar</strong>: si no lo hace, el cliente paga precio de lista. Y hoy la cantidad tiene que ser <em>exacta</em> — con una oferta de 6 unidades, un ticket de 7 no la dispara.
+</div>
 
 <h2>7. Backoffice: Inventario</h2>
 
@@ -279,7 +319,14 @@ Los pedidos en estado <strong>Confirmado</strong> son los que quedan disponibles
 <p>Sirve para saber en todo momento qué mercadería está en la calle y con quién.</p>
 
 <h2>11. Backoffice: Gastos operativos</h2>
-<p><span class="path">/gastos</span> — <strong>Nuevo Gasto</strong> con fecha, categoría (combustible, luz, alquiler, sueldos, mantenimiento), descripción y monto. El listado muestra el total activo; un gasto mal cargado se <em>anula</em>, no se borra.</p>
+<p><span class="path">/gastos</span> — <strong>Nuevo Gasto</strong> con fecha, categoría (combustible, luz, alquiler, sueldos, mantenimiento, <strong>proveedores</strong>, otros), descripción y monto. El listado muestra el total activo; un gasto mal cargado se <em>anula</em>, no se borra.</p>
+<div class="box warn">
+<strong>No duplicar los pagos de caja.</strong> Los pagos a proveedor y los sueldos que salieron por <kbd>F6</kbd> desde la caja <em>ya figuran acá solos</em>. Cargarlos otra vez a mano hace que la ganancia salga más baja de lo que es.
+</div>
+
+<h3>Pagos a empleados <span class="path">/gastos/empleados</span></h3>
+<p>Resumen de los sueldos diarios que salieron de la caja, por persona (Maxi, Nico, Gero) y por período. Es solo de lectura: los pagos se cargan desde la caja con <kbd>F6</kbd>.</p>
+
 <div class="box warn">
 Sin los gastos cargados, el reporte de ganancia miente: muestra el margen bruto de la mercadería, no lo que queda en el bolsillo. Cargar los gastos al menos una vez por semana.
 </div>
@@ -294,9 +341,24 @@ Sin los gastos cargados, el reporte de ganancia miente: muestra el margen bruto 
   <tr><td>Cantidad de Ventas / Operaciones</td><td>Volumen de transacciones</td></tr>
   <tr><td>Ticket Promedio</td><td>Cuánto gasta en promedio cada operación</td></tr>
   <tr><td>Productos Más Vendidos</td><td>Unidades, total y margen por producto</td></tr>
-  <tr><td>Métodos de Pago</td><td>Cuánto entró por efectivo, tarjeta, transferencia, cuenta corriente</td></tr>
+  <tr><td>Métodos de Pago</td><td>Cuánto entró por efectivo, tarjeta, QR, transferencia, cuenta corriente</td></tr>
 </table>
 <p>Los reportes se pueden exportar a CSV para trabajarlos en planilla.</p>
+
+<h3>Resumen del día por tipo de venta</h3>
+<p>Aparte del rango, se elige <strong>un día</strong> y el sistema reparte la facturación en cuatro grupos:</p>
+<table>
+  <tr><th>Grupo</th><th>Qué cuenta</th></tr>
+  <tr><td>Facturado (Gobierno)</td><td>Ventas que se facturaron <em>porque el cliente lo pidió</em></td></tr>
+  <tr><td>Mayorista</td><td>Ventas a precio mayorista</td></tr>
+  <tr><td>Efectivo</td><td>Ventas de mostrador cobradas en efectivo</td></tr>
+  <tr><td>Posnet (QR/Tarjeta)</td><td>Ventas de mostrador cobradas con tarjeta o QR</td></tr>
+</table>
+<p>Cada venta cae en un solo grupo, así que los cuatro suman el total del día.</p>
+
+<div class="box warn">
+<strong>Ojo con los totales del tablero de inicio.</strong> Los números de "hoy" de la pantalla principal se calculan sobre los últimos 50 pedidos: en un día con más movimiento que eso, quedan cortos. Los de <span class="path">/reportes</span> sí son completos.
+</div>
 
 <h2>13. Backoffice: Usuarios y Configuración</h2>
 
@@ -314,12 +376,32 @@ Sin los gastos cargados, el reporte de ganancia miente: muestra el margen bruto 
   <li><strong>WhatsApp</strong> — número para el catálogo / contacto.</li>
 </ul>
 
-<h2>14. Facturación ARCA (Factura C)</h2>
-<p>La facturación electrónica es <strong>opcional por venta</strong>. En el cobro de la caja local y al confirmar en la caja distribuidora aparece <strong>Emitir Factura C</strong> (tipo 11, monotributista).</p>
+<h2>14. Comprobantes</h2>
+
+<div class="box warn">
+<strong>Hoy el sistema está en modo de prueba.</strong> Todavía no están cargadas las claves, así que los comprobantes que emite son <em>simulados</em> y no tienen validez fiscal. El ticket lo dice con todas las letras y las planillas lo marcan en la columna <strong>Origen</strong>. No entregarlos ni presentarlos como comprobante real.
+</div>
+
+<h3>Caja Local (mostrador)</h3>
+<p>Depende de cómo pague el cliente:</p>
+<table>
+  <tr><th>Cobro</th><th>Comprobante</th></tr>
+  <tr><td>Tarjeta</td><td>Sale <strong>siempre</strong>. No hay nada que elegir</td></tr>
+  <tr><td>QR</td><td>Sale <strong>siempre</strong>. No hay nada que elegir</td></tr>
+  <tr><td>Mixto con una parte en tarjeta</td><td>Sale <strong>siempre</strong></td></tr>
+  <tr><td>Todo en efectivo</td><td>Lo decide el cajero con la opción <strong>Ticket detallado</strong></td></tr>
+</table>
+<p>Por eso la opción <strong>Ticket detallado</strong> solo aparece cuando el cobro es todo en efectivo: en los demás casos ya está resuelto.</p>
+
+<h3>Caja Distribuidora y pedidos B2B</h3>
+<p>Ahí sigue siendo una decisión: al confirmar aparece <strong>Emitir Factura C</strong> y se tilda cuando el cliente la pide.</p>
+
+<h3>Qué pasa si falla</h3>
 <ul>
-  <li>Si se tilda, el sistema pide el CAE a ARCA y guarda la factura asociada a la venta.</li>
-  <li>Si ARCA no responde o rechaza, <strong>la venta no se pierde</strong>: queda registrada y la factura puede reintentarse.</li>
-  <li>Sin certificados configurados, el sistema opera en modo de prueba: emite comprobantes falsos válidos sólo para test. No usarlo como comprobante real.</li>
+  <li><strong>La venta nunca se pierde.</strong> Si el comprobante no se puede emitir, la venta queda igual registrada y cobrada.</li>
+  <li>El ticket avisa <em>"Comprobante pendiente — no se pudo emitir"</em>.</li>
+  <li>Esas ventas salen listadas aparte, con el motivo, al final del <strong>Resumen detallado</strong> (<kbd>F7</kbd>).</li>
+  <li>Hoy el reintento no se puede hacer desde el sistema: hay que avisarle al soporte.</li>
 </ul>
 
 <h2>15. Rutina diaria recomendada</h2>
@@ -354,14 +436,18 @@ Sin los gastos cargados, el reporte de ganancia miente: muestra el margen bruto 
 <table>
   <tr><th>Síntoma</th><th>Causa probable / qué hacer</th></tr>
   <tr><td>No puedo vender en la caja</td><td>La caja no está abierta. <strong>Abrir Caja</strong> con el efectivo inicial.</td></tr>
-  <tr><td>El escáner no encuentra el producto</td><td>El SKU del producto no coincide con el código de barras. Corregir el SKU en <span class="path">/catalogo/productos</span>.</td></tr>
+  <tr><td>El escáner no encuentra el producto</td><td>El código leído no está ni en el SKU ni en el código de barras del producto. Cargarlo en <span class="path">/catalogo/productos</span>.</td></tr>
   <tr><td>Al entrar me manda a otra pantalla</td><td>El rol del usuario no tiene acceso a esa superficie. Es el control de acceso, no una falla.</td></tr>
   <tr><td>El stock no coincide con el depósito</td><td>Revisar <span class="path">/inventario/movimientos</span> para ver qué movimiento falta o sobra; recién después hacer el <strong>Ajuste Manual</strong> con motivo.</td></tr>
   <tr><td>El margen del reporte parece irreal</td><td>Compras cargadas sin costo unitario correcto: el WAC quedó deformado. Revisar <span class="path">/inventario/compras</span>.</td></tr>
   <tr><td>La ganancia no coincide con la plata que quedó</td><td>Faltan gastos cargados en <span class="path">/gastos</span>.</td></tr>
   <tr><td>El cierre de caja no cuadra</td><td>Cargar el efectivo real contado. Revisar si hubo un cobro mixto mal cargado o un vuelto mal entregado.</td></tr>
   <tr><td>El cliente dice que ya pagó y sigue con saldo</td><td>El pago no fue registrado en el detalle del cliente. <strong>Registrar Pago</strong> con la fecha y descripción correctas.</td></tr>
-  <tr><td>La factura no se emitió</td><td>ARCA no respondió. La venta está registrada igual; reintentar la emisión.</td></tr>
+  <tr><td>El ticket dice "Comprobante pendiente"</td><td>No se pudo emitir el comprobante. <strong>La venta está registrada y cobrada igual.</strong> Aparece al final del Resumen detallado (<kbd>F7</kbd>) con el motivo. El reintento hoy lo tiene que hacer soporte.</td></tr>
+  <tr><td>El ticket dice "COMPROBANTE SIMULADO"</td><td>Es lo esperado por ahora: todavía no están cargadas las claves. No tiene validez fiscal.</td></tr>
+  <tr><td>La oferta no se descontó</td><td>Hay que tocar <strong>Aplicar</strong> en la caja, y la cantidad tiene que ser exacta. Con una oferta de 6, un ticket de 7 no la dispara.</td></tr>
+  <tr><td>El total del día en la pantalla de inicio no coincide</td><td>Ese tablero mira solo los últimos 50 pedidos. Usar <span class="path">/reportes</span>, que sí toma todo el día.</td></tr>
+  <tr><td>Un gasto aparece dos veces</td><td>Se pagó desde la caja (<kbd>F6</kbd>) y además se cargó a mano en Gastos. Anular el cargado a mano.</td></tr>
   <tr><td>Un producto ya no se vende</td><td>Pasarlo a <em>Inactivo</em>. Nunca borrarlo: rompería el historial.</td></tr>
 </table>
 

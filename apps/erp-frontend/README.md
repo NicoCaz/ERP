@@ -1,42 +1,87 @@
-# sv
+# erp-frontend
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+La aplicación de **Sede de Bebidas OS**: backoffice, Caja Local y Caja
+Distribuidora en un solo SvelteKit. No es solo el frontend — acá vive también la
+capa de dominio y el acceso a datos.
 
-## Creating a project
+Arquitectura completa: [`../../ARCHITECTURE.md`](../../ARCHITECTURE.md).
+Reglas de código: [`../../.agents/AGENTS.md`](../../.agents/AGENTS.md).
 
-If you're seeing this, you've probably already done this step. Congrats!
+## Estructura
 
-```sh
-# create a new project
-npx sv create my-app
+```
+src/
+  hooks.server.ts      → auth por cookie JWT, ruteo por host, guardas de rol
+  lib/
+    server/            → capa de dominio (solo servidor: servicios + Drizzle)
+    services/          → clientes fetch del browser (solo los usa la caja)
+    components/        → UI compartida (ui/ = shadcn-svelte)
+    *.js               → lógica pura compartida server+cliente (JSDoc, sin loader)
+  routes/
+    (app)/             → backoffice        → /
+    caja/              → cajas + su API    → /caja, /caja/distribuidora
+    api/               → endpoints del backoffice (settings, users)
+scripts/               → autochequeos y utilidades one-shot
 ```
 
-To recreate this project with the same configuration:
+## Levantarlo
 
-```sh
-# recreate this project
-pnpm dlx sv@0.16.3 create --template minimal --types ts --install pnpm erp-frontend
+Desde la raíz del repo:
+
+```bash
+pnpm install
+docker compose up -d postgres
+cp apps/erp-frontend/.env.example apps/erp-frontend/.env
 ```
 
-## Developing
+Migrar y sembrar (Prisma **no** lee el `.env` de esta app):
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+```bash
+export DATABASE_URL="postgresql://postgres:password@localhost:5432/erp?schema=public"
+pnpm --filter @sede/database exec prisma migrate deploy
+SEED_ADMIN_PASSWORD=cambiar pnpm --filter @sede/database exec ts-node \
+  --compiler-options '{"module":"commonjs","moduleResolution":"node"}' prisma/seed.ts
 ```
 
-## Building
+Arrancar:
 
-To create a production version of your app:
-
-```sh
-npm run build
+```bash
+pnpm dev
 ```
 
-You can preview the production build with `npm run preview`.
+| Superficie | URL |
+|---|---|
+| Backoffice | http://localhost:5173/ |
+| Caja Local | http://localhost:5173/caja |
+| Caja Distribuidora | http://localhost:5173/caja/distribuidora |
 
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+En dev no hay restricción por host: las tres rutas responden en `localhost`. En
+producción cada hostname sirve solo lo suyo (ver `hooks.server.ts`).
+
+El seed crea `marisol` (PROPIETARIO) y `cajero1` (CAJERO_LOCAL), las listas
+**Local** y **Mayorista**, el cliente **Consumidor Final** y el producto
+**MONTO-AJUSTE** — los dos últimos los necesita el POS para funcionar.
+
+## Scripts
+
+| Comando | Qué hace |
+|---|---|
+| `pnpm dev` | Servidor de desarrollo |
+| `pnpm build` | Build de producción (adapter-node) |
+| `pnpm preview` | Previsualizar el build |
+| `pnpm check` | `svelte-check` — tipos y a11y |
+| `pnpm db:studio` | Drizzle Studio |
+| `node scripts/check-pos-invoicing.mjs` | Regla de comprobante y corte del día argentino |
+| `node scripts/check-day-report.mjs` | Armado de los CSV de resumen de caja |
+
+> `pnpm check` arrastra 12 errores y 36 warnings preexistentes. El criterio no es
+> llegar a cero, es no subir ese número.
+
+## Schema
+
+`src/lib/server/db/schema.ts` es un **espejo tipado** del schema de Prisma: no
+crea nada. Todo cambio arranca en `packages/database/prisma/schema.prisma` + una
+migración SQL, y recién después se espeja acá. **Nunca** `drizzle-kit push` ni
+`drizzle-kit migrate`.
+
+Procedimiento: [`packages/database/prisma/migrations/README.md`](../../packages/database/prisma/migrations/README.md).

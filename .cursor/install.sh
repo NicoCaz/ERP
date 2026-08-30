@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Idempotent environment bootstrap for the Sede de Bebidas OS monorepo.
-# Prepares PostgreSQL, installs dependencies, and syncs + seeds the database.
+# Bootstrap idempotente del monorepo Sede de Bebidas OS.
+# Prepara PostgreSQL, instala dependencias, y migra + siembra la base.
+# Una sola app: apps/erp-frontend (backoffice + cajas). No hay backend aparte.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,19 +34,26 @@ sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='erp'" | grep
 # --- Dependencies ---
 pnpm install --frozen-lockfile
 
-# Prisma reads DATABASE_URL from this file via dotenv.
+# Prisma lee DATABASE_URL de este archivo via dotenv.
 printf 'DATABASE_URL="%s"\n' "$DATABASE_URL" > packages/database/.env
+
+# La app es otra cosa: Vite carga su .env desde la raiz de apps/erp-frontend.
+if [ ! -f apps/erp-frontend/.env ]; then
+  cp apps/erp-frontend/.env.example apps/erp-frontend/.env
+fi
 
 # --- Database schema + seed ---
 pnpm --filter @sede/database exec prisma generate
-pnpm --filter @sede/database exec prisma db push
+# migrate deploy, no db push: aplica el historial real y de paso valida que la
+# cadena de migraciones levante desde cero.
+pnpm --filter @sede/database exec prisma migrate deploy
 # ts-node's default seed command fails to resolve .ts under Node 22's ESM loader,
 # so run it with an explicit CommonJS module target.
 SEED_ADMIN_PASSWORD="$SEED_ADMIN_PASSWORD" pnpm --filter @sede/database exec ts-node \
   --compiler-options '{"module":"commonjs","moduleResolution":"node"}' \
   prisma/seed.ts
 
-# Pre-build the backend so `start:prod` works and compilation is validated at install time.
-pnpm --filter backend run build
+# Pre-build de la app para validar que compila al momento de instalar.
+pnpm --filter erp-frontend run build
 
 echo "Environment bootstrap complete."

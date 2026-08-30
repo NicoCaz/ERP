@@ -1,196 +1,136 @@
-# Feature Spec: ReportsModule
+# Feature Spec: Reportes
 
 ## Propósito
 
-Módulo de **solo lectura** para el dueño: qué se vende, cuánto se gana de verdad, quién debe, y qué stock hay parado. No posee modelos ni escribe — queries agregadas (`groupBy` / `$queryRaw`).
+Módulo de **solo lectura** para el dueño: qué se vende, cuánto se gana de verdad,
+y cómo se reparte la facturación del día. No posee modelos ni escribe nada.
 
-Montos siempre en **pesos ARS** (`Decimal`).
-
-## Modelos que Posee
-
-Ninguno. Solo lectura sobre: `Order`, `OrderItem`, `Payment`, `Expense`, `StockMovement`, `Inventory`, `Client`, `Product`, `Category`, `DeliveryRoute`, `AccountTransaction`.
-
-## Dependencias
-
-- **Importa:** Solo `@sede/database`.
-- **Exporta:** Nada.
-
-> **Exclusiones:** ventas cuentan solo `Order.status IN [CONFIRMED, DELIVERED]` (los `PENDING` son borradores, no ventas reales; `CANCELLED` tampoco cuenta). Gastos excluyen `Expense.status = CANCELLED`.
-
----
-
-## Prioridad (qué construir primero)
-
-### Fase 1 — obligatorios (dashboard del dueño)
-
-| Ruta | Pregunta de negocio |
-|------|---------------------|
-| `GET /api/reports/profit` | ¿Cuánto gané este mes? (ventas − COGS − gastos) |
-| `GET /api/reports/sales/summary` | ¿Cuánto facturé / cuántos pedidos / ticket promedio? |
-| `GET /api/reports/sales/by-product` | ¿Qué productos mueven la aguja? |
-| `GET /api/reports/sales/by-client` | ¿Quiénes son mis mejores clientes? |
-| `GET /api/reports/receivables` | ¿Quién me debe y cuánto? (cuenta corriente) |
-| `GET /api/reports/expenses/summary` | ¿En qué se me va la plata operativa? |
-| `GET /api/reports/stock/valuation` | ¿Cuánto capital tengo en mercadería? |
-
-### Fase 2 — útiles después
-
-| Ruta | Pregunta de negocio |
-|------|---------------------|
-| `GET /api/reports/sales/by-day` | Gráfico de tendencia diaria |
-| `GET /api/reports/sales/by-category` | Bebidas vs hielo vs otros |
-| `GET /api/reports/discounts` | ¿Cuánto regalo en precios pisados? |
-| `GET /api/reports/drivers` | Desempeño por repartidor |
-| `GET /api/reports/stock/slow-movers` | Productos que no se mueven (capital dormido) |
-
-> **Regla:** no tipar ni codear Fase 2 hasta que Fase 1 esté en producción y duela la falta.
-
-Todos los `GET` aceptan `?from` y `?to` (ISO date, default: mes actual), salvo `stock/valuation` (snapshot actual).
-
----
-
-## API — Fase 1
-
-### Ventas
-
-| Ruta | Response |
-|------|----------|
-| `/api/reports/sales/summary` | `SalesSummary` |
-| `/api/reports/sales/by-product` | Query: `?limit, ?categoryId` → `ProductSalesRow[]` |
-| `/api/reports/sales/by-client` | Query: `?limit` → `ClientSalesRow[]` |
-
-```typescript
-interface SalesSummary {
-  revenue: Decimal;       // sum Order.total (solo CONFIRMED/DELIVERED)
-  orderCount: number;
-  avgTicket: Decimal;     // revenue / orderCount (0 si no hay pedidos)
-}
-
-interface ProductSalesRow {
-  productId: string;
-  productName: string;
-  sku: string;
-  units: number;
-  revenue: Decimal;
-  margin: Decimal;        // sum(subtotal - unitCost×quantity)
-}
-
-interface ClientSalesRow {
-  clientId: string;
-  clientName: string;
-  orderCount: number;
-  revenue: Decimal;
-  margin: Decimal;
-  balance: Decimal;       // deuda actual (último AccountTransaction.balance)
-}
-```
-
-### Ganancia Real (P&L)
-
-| Ruta | Response |
-|------|----------|
-| `/api/reports/profit` | `ProfitReport` |
-| `/api/reports/expenses/summary` | `ExpenseSummaryRow[]` |
-
-```typescript
-interface ProfitReport {
-  revenue: Decimal;        // sum(OrderItem.subtotal)
-  cogs: Decimal;           // sum(OrderItem.unitCost × quantity)
-  grossProfit: Decimal;    // revenue - cogs
-  grossMarginPct: number;  // grossProfit / revenue (0 si revenue=0)
-  expenses: Decimal;       // sum Expense.amount ACTIVE
-  expensesByCategory: ExpenseSummaryRow[];
-  netProfit: Decimal;      // grossProfit - expenses
-}
-
-interface ExpenseSummaryRow {
-  category: ExpenseCategory;
-  total: Decimal;
-  count: number;
-}
-```
-
-### Cuentas por cobrar
-
-| Ruta | Response |
-|------|----------|
-| `/api/reports/receivables` | `ReceivablesReport` |
-
-```typescript
-interface ReceivablesReport {
-  totalDebt: Decimal;      // sum balances > 0
-  clients: {
-    clientId: string;
-    clientName: string;
-    balance: Decimal;      // deuda actual
-  }[];
-}
-```
-
-Solo clientes con `balance > 0`. Ordenados por deuda desc.
-
-### Stock
-
-| Ruta | Response |
-|------|----------|
-| `/api/reports/stock/valuation` | `StockValuationReport` |
-
-```typescript
-interface StockValuationRow {
-  productId: string;
-  productName: string;
-  sku: string;
-  quantity: number;
-  avgCost: Decimal;
-  value: Decimal;          // quantity × avgCost
-}
-
-interface StockValuationReport {
-  items: StockValuationRow[];
-  total: Decimal;
-}
-```
-
----
-
-## API — Fase 2 (spec mínima; tipar al implementar)
-
-| Ruta | Notas |
-|------|-------|
-| `/api/reports/sales/by-day` | `{ date, revenue, orders, margin }[]` |
-| `/api/reports/sales/by-category` | por `Category` |
-| `/api/reports/discounts` | ítems con `unitPrice < listPrice` |
-| `/api/reports/drivers` | rutas COMPLETED + revenue entregado |
-| `/api/reports/stock/slow-movers` | productos sin ventas en el rango |
-
----
+Montos siempre en **pesos ARS**.
 
 ## Implementación
 
-### ReportsService (Fase 1)
+| Qué | Dónde |
+|---|---|
+| Servicio | `src/lib/server/reports.ts` (`reportsService`) |
+| Pantalla | `src/routes/(app)/reportes/` |
+| Dashboard | `src/routes/(app)/+page.server.ts` |
 
-```typescript
-class ReportsService {
-  salesSummary(range: DateRange): Promise<SalesSummary>;
-  salesByProduct(range: DateRange, opts: { limit?: number; categoryId?: string }): Promise<ProductSalesRow[]>;
-  salesByClient(range: DateRange, limit?: number): Promise<ClientSalesRow[]>;
-  profit(range: DateRange): Promise<ProfitReport>;
-  expensesSummary(range: DateRange): Promise<ExpenseSummaryRow[]>;
-  receivables(): Promise<ReceivablesReport>;
-  stockValuation(): Promise<StockValuationReport>;
-}
-```
-
-### Notas
-
-- Preferir `groupBy` / `aggregate`. Joins pesados → `$queryRaw`.
-- Margen desde snapshots: `subtotal - unitCost × quantity`. Nunca precios/costos actuales.
-- Sin caché. <!-- ponytail: si algún reporte tarda >1s con años de datos, materializar vista diaria -->
-- Sin Excel/PDF por ahora.
+> El spec original planeaba dos fases con una decena de reportes (P&L completo,
+> cuentas por cobrar, aging, rotación de stock, desempeño de repartidores). **Lo
+> implementado son dos consultas.** Abajo está lo que existe, y después lo que no.
 
 ---
 
-## Swagger/OpenAPI
+## Modelos que Posee
 
-- `@ApiTags('Reportes')`
-- `@ApiQuery()` para `from`/`to` con defaults documentados
+Ninguno. Lee `Order`, `OrderItem`, `Payment`, `PriceTier` e `Invoice` directo por
+Drizzle, sin pasar por otros servicios.
+
+---
+
+## Lo que existe
+
+### 1. `getSalesSummary(from, to)`
+
+Alimenta `/reportes` con un rango **Desde / Hasta** (default: últimos 30 días).
+
+Toma los `Order` en estado `CONFIRMED` o `DELIVERED` del rango — **los dos
+canales juntos**, local y distribuidora — y devuelve:
+
+| Campo | Qué es |
+|---|---|
+| `totalRevenue` | Suma de `OrderItem.subtotal` |
+| `totalCost` | Suma de `unitCost × quantity` (COGS según WAC congelado) |
+| `grossProfit` | `totalRevenue − totalCost` |
+| `marginPercent` | `grossProfit / totalRevenue × 100` |
+| `averageTicket` | `totalRevenue / salesCount` |
+| `salesCount` | Cantidad de pedidos |
+| `byPaymentMethod[]` | Total y cantidad por `PaymentMethod` |
+| `topProducts[]` | Por producto: unidades, ingreso, costo y margen |
+
+> **Es margen bruto, no ganancia.** No resta `Expense`: el P&L real (ventas −
+> COGS − gastos) sigue sin implementarse. Ver [Lo que no existe](#lo-que-no-existe).
+
+### 2. `getDailySalesBreakdown(date)`
+
+Reparte la facturación de **un** día en cuatro segmentos excluyentes, evaluados en
+este orden:
+
+| Segmento | Etiqueta en pantalla | Condición |
+|---|---|---|
+| `GOBIERNO` | Facturado (Gobierno) | Tiene una `Invoice` en `ISSUED` **y no fue facturada automáticamente** |
+| `MAYORISTA` | Mayorista | La lista de precios del pedido no es la default |
+| `EFECTIVO` | Efectivo | Algún pago en `CASH` |
+| `POSNET` | Posnet (QR/Tarjeta) | Todo lo demás |
+
+**La salvedad del primer segmento importa.** El segmento nació para marcar la
+venta que se facturó *porque el cliente lo pidió*. Desde que la caja local
+factura sola todo cobro electrónico, la sola presencia de un comprobante ya no
+alcanza: sin excluir las automáticas, cada venta con tarjeta o QR caería en
+"Facturado (Gobierno)" y POSNET quedaría en cero.
+
+```ts
+const autoInvoiced = order.channel === 'LOCAL' && hasElectronicPayment(order.payments);
+const issuedInvoice = order.invoices.some((i) => i.status === 'ISSUED');
+if (issuedInvoice && !autoInvoiced) segment = 'GOBIERNO';
+```
+
+Solo cuentan las `Invoice` en `ISSUED`: una emisión fallida no es una venta facturada.
+
+> **Limitación:** un cliente de gobierno que paga con tarjeta en el mostrador cae
+> en POSNET, no en GOBIERNO. Distinguirlo necesitaría marcar el cliente o
+> persistir quién pidió el comprobante. Hoy no existe ninguna de las dos cosas.
+
+---
+
+## Export CSV
+
+`/reportes` exporta a CSV **del lado del cliente** (`Blob` + `<a download>`), con
+el resumen, el desglose diario, los medios de pago y los productos más vendidos.
+
+Es distinto de los resúmenes de caja (`/caja/api/pos/day-report`), que se arman en
+el servidor y cubren solo la caja local. Ver [feature-pos](feature-pos.md#resúmenes-del-día).
+
+---
+
+## Dashboard
+
+`/` muestra tres números del día: total vendido, pedidos activos y cobros.
+
+> **Bug conocido:** el loader llama a `orderService.findAll({})`, que pagina con
+> **`limit = 50` por default**, y recién después filtra por fecha en JavaScript.
+> Un día con más de 50 pedidos queda subcontado, sin ningún aviso. El arreglo es
+> filtrar por fecha en la consulta (`findAll` ya acepta `from`/`to`), no traer
+> una página y recortarla.
+
+---
+
+## Notas de implementación
+
+- **Solo lectura.** `reports.ts` no importa ningún servicio: va directo a `db`.
+  Nunca muta nada.
+- **Los montos se devuelven como string** (`.toFixed(2)`); la página los pasa a
+  número. Es para no perder precisión en el borde.
+- **Agregación en JavaScript**, no en SQL: `getSalesSummary` trae los pedidos del
+  rango con sus items y suma en memoria. Alcanza para el volumen actual; con años
+  de historial hay que pasarlo a `SUM`/`GROUP BY`.
+- **`endOfDay(date)`** extiende el `to` hasta las 23:59:59.999 **UTC**. Ojo: los
+  reportes cortan en UTC, mientras los resúmenes de caja cortan a UTC−3. Los
+  totales de un mismo día pueden no coincidir entre las dos pantallas.
+
+---
+
+## Lo que no existe
+
+Especificado en su momento, **no implementado**:
+
+| Reporte | Estado |
+|---|---|
+| P&L real (ventas − COGS − **gastos**) | ❌ `Expense` no entra en ningún reporte |
+| Cuentas por cobrar / aging de deuda | ❌ El saldo se ve por cliente, no agregado |
+| Valorización de stock | ⚠️ Existe como pantalla (`/inventario/valorizado`), no en `reports.ts` |
+| Desempeño por repartidor | ❌ |
+| Rotación de stock / productos parados | ❌ |
+| Análisis de descuentos (`listPrice` vs `unitPrice`) | ❌ El dato se congela pero nadie lo lee |
+| Ventas por canal (local vs distribuidora) | ❌ `getSalesSummary` los suma juntos |
+| Pagos a empleados | ⚠️ Pantalla propia en `/gastos/empleados`, no un reporte |

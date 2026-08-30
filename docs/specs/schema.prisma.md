@@ -1,584 +1,160 @@
-# Spec: Schema de Prisma
+# Spec: Modelo de Datos
 
-## Referencia
+## Dónde está la verdad
 
-Este documento es la especificación del schema de Prisma que vive en `packages/database/prisma/schema.prisma`. Es la **fuente de verdad** del modelo de datos antes de generar el archivo `.prisma`.
+| Archivo | Rol |
+|---|---|
+| `packages/database/prisma/schema.prisma` | **Fuente de verdad.** Define lo que existe en la base |
+| `packages/database/prisma/migrations/**` | Cómo se llegó ahí. Es lo único que se aplica |
+| `apps/erp-frontend/src/lib/server/db/schema.ts` | Espejo en Drizzle, para tipar las queries. **No crea nada** |
 
----
-
-## Configuración Base
-
-```prisma
-generator client {
-  provider = "prisma-client-js"
-}
-
-datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-}
-```
+> Este documento **no** repite el schema campo por campo: esa copia ya se pudrió
+> una vez (le faltaban `CashSession`, `Invoice`, `Offer`, `Settings` y sus enums).
+> Para el detalle, leer `schema.prisma`. Acá están las convenciones, el mapa de
+> modelos y las trampas — lo que el archivo no dice.
 
 ---
 
-## Enums
+## Convenciones
 
-```prisma
-enum OrderStatus {
-  PENDING      // Pedido creado, pendiente de confirmación
-  CONFIRMED    // Confirmado, listo para entregar
-  DELIVERED    // Entregado al cliente
-  CANCELLED    // Cancelado (soft delete transaccional)
-}
+| Regla | Detalle |
+|---|---|
+| Tablas | `PascalCase` **singular**: `Product`, `Order`, `CashSession` |
+| Columnas | `camelCase`: `unitPrice`, `createdAt`, `isActive` |
+| IDs | UUID v4 `@default(dbgenerated("gen_random_uuid()")) @db.Uuid` |
+| Números de negocio | `serial` aparte del id: `Order.orderNumber`, `AccountTransaction.seq` |
+| Dinero | `Decimal @db.Decimal(12, 2)` — `numeric(12,2)` en Drizzle. **Nunca float** |
+| Timestamps | `createdAt @default(now())` y `updatedAt @updatedAt` en toda tabla transaccional |
+| Soft delete | `isActive` en catálogo; `status = 'CANCELLED'` en pedidos, gastos y movimientos |
+| Relaciones | Siempre explícitas (`@relation`), y espejadas en las `relations()` de Drizzle |
 
-enum PaymentMethod {
-  CASH         // Efectivo
-  CARD         // Tarjeta de débito/crédito
-  TRANSFER     // Transferencia bancaria
-  ACCOUNT      // Cuenta corriente (genera deuda en el ledger)
-}
-
-enum MovementType {
-  PURCHASE         // Ingreso por compra a proveedor
-  SALE             // Egreso por venta
-  ADJUSTMENT       // Ajuste manual (inventario, rotura, etc.)
-  RETURN           // Devolución (cancelación de pedido)
-  PRODUCTION       // Ingreso por producción (hielo)
-  COST_CORRECTION  // Corrección manual del avgCost (quantity=0, unitCost=nuevo valor)
-}
-
-enum TransactionType {
-  CHARGE       // Cargo por venta a cuenta corriente (aumenta deuda)
-  PAYMENT      // Pago del cliente (reduce deuda)
-  CREDIT_NOTE  // Nota de crédito (reduce deuda, por cancelación)
-  ADJUSTMENT   // Ajuste manual de saldo
-}
-
-enum DeliveryRouteStatus {
-  PENDING      // Ruta creada, sin salir
-  IN_PROGRESS  // En camino
-  COMPLETED    // Ruta finalizada
-  CANCELLED    // Ruta cancelada
-}
-
-enum ExpenseCategory {
-  FUEL         // Combustible
-  UTILITIES    // Luz, agua, internet
-  RENT         // Alquiler
-  SALARIES     // Sueldos
-  MAINTENANCE  // Mantenimiento (vehículos, freezers)
-  SUPPLIERS    // Pagos a proveedores desde caja
-  OTHER        // Otros
-}
-
-enum ExpenseStatus {
-  ACTIVE       // Gasto vigente
-  CANCELLED    // Anulado (carga errónea) — no se borra la fila
-}
-```
+Las tablas en `PascalCase` vienen de Prisma y hay que respetarlas: el espejo de
+Drizzle las nombra literal (`pgTable("Order", ...)`).
 
 ---
 
-## Modelos
+## Mapa de modelos
 
 ### Catálogo
-
-#### Category
-
-```prisma
-model Category {
-  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name      String
-  parentId  String?    @db.Uuid
-  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id])
-  children  Category[] @relation("CategoryTree")
-  products  Product[]
-  isActive  Boolean    @default(true)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-}
-```
-
-| Campo | Tipo | Notas |
-|-------|------|-------|
-| `parentId` | UUID? | Self-relation para subcategorías. `null` = categoría raíz |
-| `isActive` | Boolean | Soft delete. `false` = categoría deshabilitada |
-
-> **⚠️ Validación de ciclos:** La capa de dominio **debe** validar al crear/actualizar una categoría que `parentId` no genere un ciclo en el árbol (A → B → A). Prisma no puede expresar esta restricción; se implementa en el servicio recorriendo la cadena de padres antes de persistir.
-
-#### Product
-
-```prisma
-model Product {
-  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sku          String    @unique
-  name         String
-  description  String?
-  categoryId   String    @db.Uuid
-  category     Category  @relation(fields: [categoryId], references: [id])
-  unitLabel    String    @default("unidad")
-  isActive     Boolean   @default(true)
-  version      Int       @default(0)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-
-  prices              ProductPrice[]
-  inventory           Inventory?
-  stockMovements      StockMovement[]
-  orderItems          OrderItem[]
-
-  @@index([categoryId])
-}
-```
-
-| Campo | Tipo | Notas |
-|-------|------|-------|
-| `sku` | String unique | Código de producto. Inmutable post-creación |
-| `unitLabel` | String | "unidad", "botella", "cajón", "bolsa", etc. Solo unidades — sin packs |
-| `isActive` | Boolean | Soft delete/reactivación. `UpdateProductDto` acepta `isActive` — se puede desactivar y reactivar libremente vía `PATCH /api/products/:id` |
-| `version` | Int | **Optimistic locking.** Se incrementa en cada update. El UPDATE usa `WHERE version = expected` |
-
-#### PriceTier
-
-```prisma
-model PriceTier {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name      String   @unique
-  isDefault Boolean  @default(false)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  productPrices ProductPrice[]
-  clients       Client[]
-  orders        Order[]
-}
-```
-
-Listas de precios: "Mostrador", "Kiosco", "Balneario", "Mayorista". Solo una puede ser `isDefault=true`. Soft-delete vía `isActive=false` (`DELETE /api/price-tiers/:id`). No se puede desactivar la lista default.
-
-#### ProductPrice
-
-```prisma
-model ProductPrice {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  productId   String    @db.Uuid
-  product     Product   @relation(fields: [productId], references: [id])
-  priceTierId String    @db.Uuid
-  priceTier   PriceTier @relation(fields: [priceTierId], references: [id])
-  price       Decimal   @db.Decimal(12, 2)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-
-  @@unique([productId, priceTierId])
-}
-```
-
-Tabla pivote producto × lista de precios. `Decimal(12,2)` para valores monetarios.
-
----
+| Modelo | Para qué | Notas |
+|---|---|---|
+| `Category` | Agrupa productos | `parentId` auto-referencial: soporta árbol, se usa plano |
+| `Product` | Unidad de stock | `sku` y `barcode` **nullable y únicos** — las líneas agrupadoras no tienen EAN. `isStockManaged=false` para `MONTO-AJUSTE` |
+| `PriceTier` | Lista de precios | `isDefault=true` = la que usa el POS (`Local`) |
+| `ProductPrice` | Precio de un producto en una lista | Un producto sin fila acá no se puede vender en esa lista |
+| `Offer` / `OfferItem` | Precio total fijo si el carrito cumple las cantidades | `OfferType`: `QTY_BREAK` \| `COMBO`. `quantity` es **entero** |
 
 ### Clientes
-
-#### Client
-
-```prisma
-model Client {
-  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name            String
-  businessName    String?
-  cuit            String?   @unique
-  phone           String?
-  email           String?
-  address         String?
-  priceTierId     String    @db.Uuid
-  priceTier       PriceTier @relation(fields: [priceTierId], references: [id])
-  isActive        Boolean   @default(true)
-  version         Int       @default(0)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-
-  orders              Order[]
-  accountTransactions AccountTransaction[]
-
-  @@index([priceTierId])
-}
-```
-
-| Campo | Tipo | Notas |
-|-------|------|-------|
-| `businessName` | String? | Razón social (si es empresa) |
-| `cuit` | String? unique | CUIT argentino (XX-XXXXXXXX-X). Unicidad con `null`: PostgreSQL permite múltiples `null` en columnas unique, por lo tanto varios clientes sin CUIT pueden coexistir. La capa de dominio debe validar formato cuando se provee |
-| `priceTierId` | UUID | Lista de precios por defecto del cliente |
-| `version` | Int | **Optimistic locking.** Previene actualizaciones concurrentes (ej: dos vendedores editando el mismo cliente) |
-
-> **Sin límite de crédito ni precio especial por cliente.** El modelo no tiene `creditLimit`/`unlimitedCredit` ni relación a precios negociados por cliente — la cuenta corriente (`AccountTransaction`) solo registra deuda/saldo, sin tope. Ver `feature-client.md`.
-
-#### AccountTransaction
-
-```prisma
-model AccountTransaction {
-  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  seq         Int             @default(autoincrement())
-  clientId    String          @db.Uuid
-  client      Client          @relation(fields: [clientId], references: [id])
-  type        TransactionType
-  amount      Decimal         @db.Decimal(12, 2)
-  balance     Decimal         @db.Decimal(12, 2)
-  description String?
-  orderId     String?         @db.Uuid
-  order       Order?          @relation(fields: [orderId], references: [id])
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-
-  @@index([clientId, seq])
-  @@index([clientId, createdAt])
-}
-```
-
-| Campo | Tipo | Notas |
-|-------|------|-------|
-| `seq` | Int autoincrement | Orden monotónico de escritura. El "último" registro se lee por `seq` desc, **NO** por `createdAt` (puede empatar en el mismo ms) |
-| `amount` | Decimal | Siempre positivo. El signo lo determina el `type` |
-| `balance` | Decimal | **Running balance** — saldo del cliente después de esta transacción |
-| `orderId` | UUID? | Referencia al pedido que generó el cargo (para CHARGE y CREDIT_NOTE) |
-| `updatedAt` | DateTime | Permite detectar correcciones manuales (ajustes de saldo). Normalmente no se edita |
-
-> **Running balance:** CHARGE suma, PAYMENT/CREDIT_NOTE restan. El saldo actual es el `balance` del registro con mayor `seq` del cliente (secuencia monotónica; nunca ordenar por `createdAt`, que puede empatar).
-
----
+| Modelo | Para qué | Notas |
+|---|---|---|
+| `Client` | Cliente B2B | `cuit` único. El cliente **Consumidor Final** del seed usa `00000000000` y lo necesita el POS |
+| `AccountTransaction` | Ledger de cuenta corriente | `balance` es el saldo **corrido** tras el asiento, para leerlo en O(1). Es el único campo que puede ser negativo |
 
 ### Inventario
-
-#### Inventory
-
-```prisma
-model Inventory {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  productId String   @unique @db.Uuid
-  product   Product  @relation(fields: [productId], references: [id])
-  quantity  Int      @default(0)
-  avgCost   Decimal  @default(0) @db.Decimal(12, 2)
-  version   Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-```
-
-| Campo | Tipo | Notas |
-|-------|------|-------|
-| `productId` | UUID unique | Una fila por producto (no por ubicación — single-location) |
-| `avgCost` | Decimal | **Costo promedio ponderado (WAC).** Se recalcula en cada compra. Ver `feature-inventory.md` |
-| `version` | Int | **Optimistic locking.** Se incrementa en cada update. El UPDATE usa `WHERE version = expected` |
-
-> **⚠️ Limitación single-location:** El modelo actual soporta un único almacén. Si en futuro se necesita multi-almacén, se deberá crear una tabla `Location` y reemplazar `Inventory` por `InventoryLocation` con clave compuesta `@@unique([productId, locationId])`. El campo `version` se mantendría por fila.
-
-#### StockMovement
-
-```prisma
-model StockMovement {
-  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  productId String       @db.Uuid
-  product   Product      @relation(fields: [productId], references: [id])
-  type      MovementType
-  quantity  Int
-  unitCost  Decimal?     @db.Decimal(12, 2)
-  reference String?
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
-
-  @@index([productId, createdAt])
-  @@index([type, createdAt])
-}
-```
-
-Audit trail. `quantity` positivo = entrada, negativo = salida. `unitCost` es el costo unitario pagado (obligatorio en PURCHASE, snapshot del `avgCost` en SALE, null en el resto si no aplica). **Mutable solo para corregir costos:** `correctPurchaseCost` reescribe el `unitCost` de un PURCHASE mal cargado (queda `updatedAt` + un movimiento `COST_CORRECTION`). El resto de los campos nunca se editan.
-
----
+| Modelo | Para qué | Notas |
+|---|---|---|
+| `Inventory` | Stock y costo por producto | `productId` único. `avgCost` = WAC. `version` para optimistic locking |
+| `StockMovement` | Auditoría de todo lo que entra y sale | `MovementType`: `PURCHASE`, `SALE`, `ADJUSTMENT`, `RETURN`, `PRODUCTION`, `COST_CORRECTION` |
 
 ### Ventas
+| Modelo | Para qué | Notas |
+|---|---|---|
+| `Order` | Pedido B2B **y** venta POS | Se distinguen por `channel` (`LOCAL` \| `DISTRIBUIDORA`) |
+| `OrderItem` | Línea | Congela `listPrice` (lista), `unitPrice` (cobrado) y `unitCost` (WAC del momento) |
+| `Payment` | Cobro | `PaymentMethod`: `CASH`, `CARD`, `QR`, `TRANSFER`, `ACCOUNT`. `amount` incluye el recargo; `surcharge` lo aísla |
 
-#### Order
+### Caja
+| Modelo | Para qué | Notas |
+|---|---|---|
+| `CashSession` | Turno de caja | Una abierta por usuario **y canal** |
+| `CashMovement` | Retiro o pago desde la caja | `SUPPLIER` y `SALARY` crean además un `Expense` (`expenseId`, único) |
 
-```prisma
-model Order {
-  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orderNumber     Int          @default(autoincrement())
-  clientId        String       @db.Uuid
-  client          Client       @relation(fields: [clientId], references: [id])
-  status          OrderStatus  @default(PENDING)
-  priceTierId     String       @db.Uuid
-  priceTier       PriceTier    @relation(fields: [priceTierId], references: [id])
-  subtotal        Decimal      @db.Decimal(12, 2)
-  total           Decimal      @db.Decimal(12, 2)
-  deliveryRouteId String?      @db.Uuid
-  deliveryRoute   DeliveryRoute? @relation(fields: [deliveryRouteId], references: [id])
-  notes           String?
-  version         Int          @default(0)
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+### Logística y gastos
+| Modelo | Para qué | Notas |
+|---|---|---|
+| `Driver` | Repartidor | Sin login. Solo para medir reparto por persona |
+| `DeliveryRoute` | Hoja de ruta | Agrupa `Order` por chofer/vehículo/fecha |
+| `Expense` | Gasto operativo | `ExpenseCategory` incluye `SUPPLIERS` y `SALARIES`, que llegan desde la caja |
 
-  items               OrderItem[]
-  payments            Payment[]
-  accountTransactions AccountTransaction[]
-
-  @@index([status])
-  @@index([createdAt, status])
-  @@index([clientId])
-}
-```
-
-| Campo | Tipo | Notas |
-|-------|------|-------|
-| `orderNumber` | Int autoincrement | Número legible para remito/ticket. No es el PK |
-| `clientId` | UUID | Cliente B2B obligatorio |
-| `subtotal` / `total` | Decimal | Iguales por ahora (sin IVA). Separados para futuro |
-| `deliveryRouteId` | UUID? | Se asigna post-creación al armar la hoja de ruta |
-| `version` | Int | **Optimistic locking.** Previene race conditions en cambios de estado concurrentes (ej: confirmar y cancelar al mismo tiempo) |
-
-#### OrderItem
-
-```prisma
-model OrderItem {
-  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orderId   String  @db.Uuid
-  order     Order   @relation(fields: [orderId], references: [id])
-  productId String  @db.Uuid
-  product   Product @relation(fields: [productId], references: [id])
-  quantity  Int
-  listPrice Decimal @db.Decimal(12, 2)
-  unitPrice Decimal @db.Decimal(12, 2)
-  unitCost  Decimal @db.Decimal(12, 2)
-  subtotal  Decimal @db.Decimal(12, 2)
-
-  @@index([productId])
-}
-```
-
-| Campo | Notas |
-|-------|-------|
-| `listPrice` | Precio de lista resuelto por la cascada de tiers (sin precio especial por cliente), **antes** de cualquier override manual. Permite analizar descuentos: `listPrice - unitPrice` |
-| `unitPrice` | Precio efectivamente cobrado (puede ser override del vendedor) |
-| `unitCost` | Snapshot del `Inventory.avgCost` al momento de la venta. Margen del ítem = `(unitPrice - unitCost) × quantity` |
-| `subtotal` | `unitPrice × quantity` |
-
-Todos se **congelan** al momento de la venta. Si el precio o costo cambia después, los pedidos históricos no se afectan.
-
-> **Nota:** `OrderItem` no lleva `version` ni `updatedAt` porque es inmutable después de la creación del pedido. Los ítems se crean atómicamente con el `Order` y no se editan individualmente.
-
-#### Payment
-
-```prisma
-model Payment {
-  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orderId   String        @db.Uuid
-  order     Order         @relation(fields: [orderId], references: [id])
-  method    PaymentMethod
-  amount    Decimal       @db.Decimal(12, 2)
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
-}
-```
-
-Permite **split payments**: mitad efectivo + mitad tarjeta. La suma de todos los payments de un order debe ser igual al `order.total`.
-
-> **Nota:** `Payment` no lleva `version` porque no se actualiza — se crea al registrar el pago. Si se necesita anular, se cancela el `Order` completo (que revierte stock y genera `CREDIT_NOTE` en el ledger). Se añade `updatedAt` para trazabilidad.
+### Sistema
+| Modelo | Para qué | Notas |
+|---|---|---|
+| `User` | Acceso | `UserRole` de 4 valores. Sin borrado: `isActive=false` |
+| `Settings` | Config del negocio | Fila única. `cardSurchargePercent` **existe pero no se usa**: el recargo se carga por venta |
+| `Invoice` | Comprobante ARCA | `isMock` default **`true`**. Ver [`feature-arca.md`](feature-arca.md) |
 
 ---
 
-### Logística
+## Campos con historia
 
-#### Driver
+### `Inventory.version` — optimistic locking
+Todo decremento lee `version`, calcula, y escribe con `WHERE version = <leído>`.
+Si no afectó filas, otro proceso ganó la carrera → `StockConflictError` (409).
+Es lo que evita sobrevender y corromper el WAC bajo concurrencia.
 
-```prisma
-model Driver {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name      String
-  phone     String?
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+### `OrderItem.listPrice` vs `unitPrice`
+`listPrice` es el precio de la lista, `unitPrice` lo efectivamente cobrado. Se
+congelan **los dos** para poder medir cuánto se descuenta y a quién.
 
-  routes DeliveryRoute[]
-}
-```
+### `OrderItem.unitCost`
+Snapshot del `Inventory.avgCost` al momento de vender. Sin esto, recalcular el
+margen histórico daría el costo de hoy, no el de la venta.
 
-Entidad mínima: identifica al repartidor para reportes (nada de texto libre). Sin usuarios/login por ahora.
+### `Payment.amount` vs `Payment.surcharge`
+`amount` = base + recargo (lo que se le pasó a la tarjeta). `surcharge` = solo el
+recargo. `Order.total` queda en la **base**. Por eso los reportes distinguen
+"Total" de "Cobrado", y no cuadran a propósito cuando hubo recargo.
 
-#### DeliveryRoute
+### `AccountTransaction.amount` y `.balance`
+`balance` es el saldo corrido **después** del asiento, para poder leer la deuda en
+O(1) (la fila con mayor `seq`).
 
-```prisma
-model DeliveryRoute {
-  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  date         DateTime
-  driverId     String              @db.Uuid
-  driver       Driver              @relation(fields: [driverId], references: [id])
-  vehiclePlate String?
-  status       DeliveryRouteStatus @default(PENDING)
-  notes        String?
-  version      Int                 @default(0)
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
+`amount` va **con signo**, y no coincide con lo que dicen los docs viejos:
 
-  orders Order[]
+| `type` | Signo de `amount` | Efecto en `balance` |
+|---|---|---|
+| `CHARGE` | positivo | sube la deuda |
+| `PAYMENT` | **negativo** | baja la deuda |
+| `CREDIT_NOTE` | **negativo** | baja la deuda |
+| `ADJUSTMENT` | el que le pasen | sube o baja |
 
-  @@index([status])
-  @@index([driverId, date])
-}
-```
+Así que sumar `amount` de un período da la variación neta directamente, pero
+**mostrar `amount` crudo en pantalla necesita `Math.abs()`** o se ven pagos en
+negativo. `balance` puede quedar negativo: es saldo a favor del cliente.
 
-| Campo | Tipo | Notas |
-|-------|------|-------|
-| `version` | Int | **Optimistic locking.** Previene conflictos al asignar pedidos o cambiar estado concurrentemente |
+### `Invoice.isMock`
+Default `true` a propósito: sin origen declarado se asume simulado, nunca real.
+Falla hacia el lado seguro mientras ARCA está mockeada.
 
----
-
-### Gastos Operativos
-
-#### Expense
-
-```prisma
-model Expense {
-  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  category    ExpenseCategory
-  amount      Decimal         @db.Decimal(12, 2)
-  description String
-  status      ExpenseStatus   @default(ACTIVE)
-  date        DateTime        @default(now())
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-
-  @@index([category, date])
-  @@index([date])
-  @@index([status, date])
-}
-```
-
-Registro simple de gastos (todos en efectivo). `date` es la fecha del gasto (puede cargarse retroactivo), `createdAt` cuándo se registró. **Nunca DELETE físico:** anular con `status=CANCELLED`. Reportes solo suman `ACTIVE`. Pagos a proveedores y sueldos diarios cargados desde la caja POS crean un `Expense` + `CashMovement` para que el efectivo esperado del turno cuadre.
+### `Invoice @@unique([puntoDeVenta, numero, type])`
+Impide dos comprobantes con el mismo número. Una colisión por concurrencia cae al
+`catch` y queda como `ERROR` con `numero = null` — ruidoso, no silencioso.
+`numero` es nullable, así que varios `ERROR` conviven.
 
 ---
 
-### Auth
+## Trampas
 
-#### User
+### `updatedAt` necesita DEFAULT
+Toda tabla nueva necesita `DEFAULT now()` explícito en `updatedAt` o todo INSERT
+de la app falla. El porqué, en
+[el README de migraciones](../../packages/database/prisma/migrations/README.md).
 
-```prisma
-model User {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  username     String   @unique
-  passwordHash String
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-}
-```
+### Los timestamps son naive en UTC
+El contenedor no fija `TZ`, así que `now()` escribe UTC sin offset. Todo corte por
+día calendario se hace a **UTC−3** con los helpers de `src/lib/pos-invoicing.js`.
+Un corte en UTC manda las ventas de la noche al día siguiente.
 
-| Campo | Tipo | Notas |
-|-------|------|-------|
-| `username` | String unique | Login. Case-sensitive |
-| `passwordHash` | String | bcrypt (cost ≥ 10). Nunca guardar plain text |
-| `isActive` | Boolean | Soft disable. Login falla si `false` |
-
-Auth mínima: un solo rol implícito (operador). Sin roles/permisos por ahora. Seed: usuario `admin` con password de env `SEED_ADMIN_PASSWORD`.
-
-> **Nota para evolución futura:** Cuando se necesiten roles, crear modelos `Role` (con `name String @unique`) y `UserRole` (pivote `@@id([userId, roleId])`). No se implementa ahora para evitar complejidad prematura.
+### Migraciones idempotentes
+Producción viene de un pasado con `prisma db push`, así que el historial no
+describe exactamente el estado real. Toda migración usa `ADD COLUMN IF NOT
+EXISTS`, `ALTER TYPE ... ADD VALUE IF NOT EXISTS` y `CREATE TYPE` dentro de un
+bloque `DO`. Ver [el README de migraciones](../../packages/database/prisma/migrations/README.md).
 
 ---
 
-## Resumen de Constraints
+## Orden de un cambio de schema
 
-| Constraint | Tabla | Campos |
-|-----------|-------|--------|
-| `@@unique` | `ProductPrice` | `[productId, priceTierId]` |
-| `@unique` | `Product` | `sku` |
-| `@unique` | `PriceTier` | `name` |
-| `@unique` | `Client` | `cuit` |
-| `@unique` | `Inventory` | `productId` |
-| `@unique` | `User` | `username` |
-
-## Resumen de Índices
-
-| Tabla | Índice | Justificación |
-|-------|--------|---------------|
-| `Product` | `@@index([categoryId])` | Filtrar productos por categoría |
-| `Client` | `@@index([priceTierId])` | Listar clientes por lista de precios |
-| `AccountTransaction` | `@@index([clientId, seq])` | Lookup del último balance por cliente |
-| `AccountTransaction` | `@@index([clientId, createdAt])` | Consultas históricas del ledger |
-| `StockMovement` | `@@index([productId, createdAt])` | Historial de movimientos por producto |
-| `StockMovement` | `@@index([type, createdAt])` | Filtrar movimientos por tipo (compras, ventas, etc.) |
-| `Order` | `@@index([status])` | Filtrar pedidos solo por estado (ej: todos los PENDING) |
-| `Order` | `@@index([createdAt, status])` | Reportes de ventas por rango de fecha + estado |
-| `Order` | `@@index([clientId])` | Historial de pedidos por cliente |
-| `OrderItem` | `@@index([productId])` | Reportes de ventas por producto |
-| `DeliveryRoute` | `@@index([status])` | Filtrar rutas por estado (ej: todas las IN_PROGRESS) |
-| `DeliveryRoute` | `@@index([driverId, date])` | Agenda del repartidor por fecha |
-| `Expense` | `@@index([category, date])` | Reportes de gastos por categoría |
-| `Expense` | `@@index([date])` | Reportes de gastos por rango de fecha |
-| `Expense` | `@@index([status, date])` | Reportes excluyendo cancelados |
-
-## Resumen de Optimistic Locking
-
-| Tabla | Campo | Justificación |
-|-------|-------|---------------|
-| `Inventory` | `version` | Mutaciones de stock concurrentes (compras, ventas, ajustes simultáneos) |
-| `Product` | `version` | Edición concurrente de catálogo (nombre, precio, categoría) |
-| `Client` | `version` | Edición concurrente de datos de cliente |
-| `Order` | `version` | Cambios de estado concurrentes (confirmar vs cancelar) |
-| `DeliveryRoute` | `version` | Asignación concurrente de pedidos a ruta / cambio de estado |
-
-> **Patrón de uso:** Todo `UPDATE` a estas tablas debe incluir `WHERE id = :id AND version = :expectedVersion` e incrementar `version` en 1. Si el `UPDATE` afecta 0 filas, lanzar un error de concurrencia (`409 Conflict` / `OptimisticLockException`).
-
-## Resumen de Tipos Monetarios
-
-**Moneda única: pesos argentinos (ARS).** No hay campo `currency` ni multi-moneda.
-
-Todos los campos monetarios usan `Decimal @db.Decimal(12, 2)` y se almacenan **siempre ≥ 0**, con **una única excepción: `AccountTransaction.balance`**, que puede quedar negativo (saldo a favor del cliente si un pago, credit note o ajuste supera la deuda) o positivo (deuda) sin ningún tope. Caso raro pero admitido; no se clampea. Nunca Float ni Number nativo para plata.
-
-- En el ledger (`AccountTransaction`): `amount` siempre positivo; CHARGE sube deuda, PAYMENT/CREDIT_NOTE la baja (vía `type`). El `balance` acumulado puede subir o bajar de 0 libremente — no hay límite de crédito que lo restrinja.
-- En ventas/gastos/precios/costos: montos positivos.
-- `StockMovement.quantity` **no es plata**: es unidades (+ entrada / − salida). `unitCost` sí es ARS ≥ 0.
-
-Campos monetarios:
-
-- `ProductPrice.price`
-- `AccountTransaction.amount`, `AccountTransaction.balance`
-- `Order.subtotal`, `Order.total`
-- `OrderItem.unitPrice`, `OrderItem.subtotal`
-- `Payment.amount`
-- `Inventory.avgCost`
-- `StockMovement.unitCost`
-- `OrderItem.listPrice`, `OrderItem.unitCost`
-- `Expense.amount`
-
----
-
-## Reglas de Validación de Dominio
-
-Las siguientes validaciones **no se pueden expresar en el schema de Prisma** y deben implementarse en la capa de servicio (NestJS) con DTOs de `class-validator`:
-
-### Valores monetarios no negativos
-
-Todos los campos monetarios listados arriba deben validarse `>= 0` en el DTO de entrada, **excepto** `AccountTransaction.balance` (calculado, no recibido del cliente).
-
-```typescript
-// Ejemplo en el DTO
-@IsDecimal({ decimal_digits: '0,2' })
-@Min(0)
-price: string; // Se convierte a Decimal en el servicio
-```
-
-### Integridad de categorías (sin ciclos)
-
-Al crear o actualizar una `Category` con `parentId`, recorrer la cadena de padres hasta llegar a `null` (raíz). Si en algún punto se encuentra el propio `id`, rechazar con `400 Bad Request`.
-
-### Unicidad de PriceTier default
-
-Solo una `PriceTier` puede tener `isDefault = true`. Al marcar una como default, desmarcar la anterior en la misma transacción.
-
-### Consistencia de pagos
-
-Al crear `Payment[]` para un `Order`, validar que `SUM(payment.amount) === order.total`. No admitir pagos parciales (el pedido se paga completo al crearse o se asigna a cuenta corriente).
-
-### Stock suficiente
-
-Al confirmar un `Order` (`PENDING → CONFIRMED`), verificar que cada producto tenga stock suficiente en `Inventory`. Si no, rechazar con `409 Conflict` / `InsufficientStockException`.
+**La app no migra sola**, y nunca `drizzle-kit push` / `drizzle-kit migrate`.
+Los pasos están en
+[`packages/database/prisma/migrations/README.md`](../../packages/database/prisma/migrations/README.md).

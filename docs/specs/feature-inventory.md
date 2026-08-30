@@ -1,8 +1,15 @@
-# Feature Spec: InventoryModule
+# Feature Spec: Inventario
 
 ## Propósito
 
 El guardián del stock. Es el **único módulo** que interactúa con la tabla `Inventory`. Implementa **Optimistic Locking** con el campo `version` para garantizar que no se venda mercadería que no existe bajo concurrencia. Toda mutación de stock genera un `StockMovement` como audit trail.
+
+## Implementación
+
+| Qué | Dónde |
+|---|---|
+| Servicio | `src/lib/server/inventory.ts` (`inventoryService`) |
+| Pantallas | `src/routes/(app)/inventario/` (stock, ajuste, compras, movimientos, valorizado) |
 
 ## Modelos que Posee
 
@@ -11,433 +18,136 @@ El guardián del stock. Es el **único módulo** que interactúa con la tabla `I
 
 ## Dependencias
 
-- **Importa:** Ningún módulo de dominio. Solo `@sede/database`.
-- **Exporta:** `InventoryService` (consumido por `SalesModule`).
+- **Importa:** `BusinessError` de `catalog.ts`, y `db`.
+- **Lo consumen:** `orders.ts` y `pos.ts`, pasándole su `tx`.
+- Es el **único** módulo que escribe la tabla `Inventory`.
 
----
+## Acceso
 
-## API Endpoints
+Todo por `load` + form actions del backoffice. **No hay endpoints REST de inventario.**
 
-### Stock
+| Pantalla | Ruta | Qué hace |
+|---|---|---|
+| Stock actual | `/inventario` | Producto, stock, WAC, estado, total valorizado |
+| Ajuste manual | `/inventario/ajuste` | Corregir stock físico (y `setAvgCost`) |
+| Compras | `/inventario/compras` | Historial de ingresos |
+| Nueva compra | `/inventario/compras/nuevo` | Ingreso de mercadería con costo |
+| Movimientos | `/inventario/movimientos` | Audit trail completo |
+| Valorizado | `/inventario/valorizado` | Stock × costo y stock × precio |
 
-| Método | Ruta | Descripción | DTO Request | Response |
-|--------|------|-------------|-------------|----------|
-| `GET` | `/api/inventory` | Listar stock actual (paginado) | Query: `?page, ?limit, ?search, ?lowStock, ?categoryId` | `{ data: InventoryItem[], total }` |
-| `GET` | `/api/inventory/products/:productId` | Stock de un producto específico | — | `Inventory & { product }` |
-| `POST` | `/api/inventory/adjust` | Ajuste manual de stock | `AdjustStockDto` | `StockMovement` |
-| `POST` | `/api/inventory/purchase` | Ingreso por compra (bulk) | `PurchaseStockDto` | `StockMovement[]` |
-| `POST` | `/api/inventory/production` | Ingreso por producción (hielo) | `ProductionStockDto` | `StockMovement[]` |
-| `PATCH` | `/api/inventory/products/:productId/cost` | Corregir avgCost manualmente | `SetAvgCostDto` | `Inventory` |
+### Sin pantalla
 
-### Compras (Historial)
+| Método | Estado |
+|---|---|
+| `productionStock` | **Sin UI.** La producción de hielo se carga hoy como una compra normal, así que el tipo de movimiento `PRODUCTION` no se genera desde ninguna pantalla |
+| `correctPurchaseCost` | **Sin UI.** Corregir el costo de una compra ya cargada (y su `COST_CORRECTION`) solo se puede por código |
 
-| Método | Ruta | Descripción | DTO Request | Response |
-|--------|------|-------------|-------------|----------|
-| `GET` | `/api/inventory/purchases` | Historial de compras (paginado) | Query: `?page, ?limit, ?productId, ?from, ?to` | `{ data: (StockMovement & { product })[], total }` |
-| `PATCH` | `/api/inventory/purchases/:movementId` | Corregir el `unitCost` de una compra mal cargada | `CorrectPurchaseCostDto` | `StockMovement` |
+## Entradas
 
-> El historial de compras **es** la lista de `StockMovement` con `type=PURCHASE` — no hay tabla aparte. El endpoint dedicado existe para que el frontend muestre "qué compré, cuándo y a cuánto" sin filtrar a mano.
+Objetos planos; las validaciones son chequeos explícitos en el servicio.
 
-### Movimientos (Audit Trail)
-
-| Método | Ruta | Descripción | DTO Request | Response |
-|--------|------|-------------|-------------|----------|
-| `GET` | `/api/inventory/movements` | Historial general (paginado) | Query: `?page, ?limit, ?type, ?from, ?to, ?productId` | `{ data: StockMovement[], total }` |
-
-> Historial de un producto: `GET /api/inventory/movements?productId=...` (mismo listado con filtro). Evita colisión Nest entre rutas estáticas y `:productId`.
-
-### Alertas
-
-| Método | Ruta | Descripción | Response |
-|--------|------|-------------|----------|
-| `GET` | `/api/inventory/low-stock` | Productos con stock bajo (< umbral configurable) | `InventoryItem[]` |
-
----
-
-## DTOs
-
-### AdjustStockDto
-
-```typescript
-class AdjustStockDto {
-  @IsUUID()
-  productId: string;
-
-  @IsInt()
-  @NotEquals(0)
-  quantity: number; // Positivo = entrada, negativo = salida
-
-  @IsString()
-  @MinLength(5)
-  @MaxLength(500)
-  reference: string; // Motivo del ajuste (obligatorio)
-}
+```ts
+adjustStock({ productId, quantity /* delta, +/- */, reference /* obligatorio */ }, userId?)
+purchaseStock({ items: [{ productId, quantity, unitCost }], reference? }, userId?)
+productionStock({ items: [{ productId, quantity, unitCost? }], reference? }, userId?)
+setAvgCost(productId, { avgCost, reason }, userId?)
+correctPurchaseCost(movementId, { unitCost, reason }, userId?)
 ```
 
-### PurchaseStockDto
+`quantity` es **entero** en toda la cadena: no hay venta por peso.
 
-```typescript
-class PurchaseStockDto {
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => PurchaseItemDto)
-  @ArrayMinSize(1)
-  items: PurchaseItemDto[];
+## inventoryService
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  reference?: string; // Nro de remito, proveedor, etc.
-}
+Los dos primeros reciben `tx` porque corren dentro de la transacción de una venta:
 
-class PurchaseItemDto {
-  @IsUUID()
-  productId: string;
-
-  @IsInt()
-  @Min(1)
-  quantity: number;
-
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  unitCost: number; // Precio unitario pagado al proveedor. Obligatorio.
-}
+```ts
+decrementStock(tx, items, reference?, userId?)   // venta: valida stock + locking
+incrementStock(tx, items, type, reference?, userId?) // compra/producción/devolución: recalcula WAC
+getAvgCost(tx, productId)
 ```
 
-> Caso de uso: "compré 100 unidades de X a $Y" → `POST /api/inventory/purchase` con `{ items: [{ productId, quantity: 100, unitCost: Y }] }`.
+El resto abre su propia transacción:
 
-### SetAvgCostDto
-
-```typescript
-class SetAvgCostDto {
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  avgCost: number; // Nuevo costo promedio del producto
-
-  @IsString()
-  @MinLength(5)
-  @MaxLength(500)
-  reason: string; // Justificación obligatoria (queda en el audit trail)
-}
+```ts
+getStock(productId)
+getByProductId(productId)
+findAll(filters)          // { search, categoryId, lowStock, page, limit }
+findMovements(filters)    // { productId, type, from, to, page, limit }
+findPurchases(filters)
+getValuedInventory(filters)
+adjustStock(data, userId?)
+purchaseStock(data, userId?)
+productionStock(data, userId?)
+setAvgCost(productId, data, userId?)
+correctPurchaseCost(movementId, data, userId?)
 ```
 
-### CorrectPurchaseCostDto
+## Optimistic Locking
 
-```typescript
-class CorrectPurchaseCostDto {
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  unitCost: number; // Costo correcto de esa compra
+Toda mutación de `Inventory` sigue el mismo patrón: leer `version`, calcular, y
+escribir con `WHERE version = <la leída>`. Si el UPDATE no afecta filas, otro
+proceso ganó la carrera → `StockConflictError` (409).
 
-  @IsString()
-  @MinLength(5)
-  @MaxLength(500)
-  reason: string;
-}
+```ts
+const inv = await tx.query.inventory.findFirst({
+  where: eq(schema.inventory.productId, item.productId),
+});
+if (!inv) throw ProductNotInInventoryError(item.productId);
+if (inv.quantity < item.quantity)
+  throw InsufficientStockError(item.productId, inv.quantity, item.quantity);
+
+const updated = await tx.update(schema.inventory)
+  .set({ quantity: inv.quantity - item.quantity, version: inv.version + 1, updatedAt: new Date() })
+  .where(and(
+    eq(schema.inventory.productId, item.productId),
+    eq(schema.inventory.version, inv.version),   // ← el lock
+  ))
+  .returning();
+if (updated.length === 0) throw StockConflictError(item.productId);
 ```
 
-### ProductionStockDto
+Sin el `WHERE version`, dos ventas simultáneas del mismo producto leen el mismo
+stock y la segunda pisa a la primera: se vende mercadería que no existe.
 
-```typescript
-class ProductionStockDto {
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => ProductionItemDto)
-  @ArrayMinSize(1)
-  items: ProductionItemDto[];
+Todo movimiento deja un `StockMovement`. En las salidas la `quantity` se guarda
+**negativa** (`-item.quantity`) y el `unitCost` es el `avgCost` del momento.
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  reference?: string; // Lote, turno, etc.
-}
+### WAC — costo promedio ponderado
 
-class ProductionItemDto {
-  @IsUUID()
-  productId: string;
-
-  @IsInt()
-  @Min(1)
-  quantity: number;
-
-  @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  unitCost?: number; // Costo de producir la unidad (ej. hielo ≈ $200/bolsa). Si viene, recalcula WAC. El front lo pregunta y sugiere el último costo conocido.
-}
-```
-
----
-
-## Servicios
-
-### InventoryService (EXPORTADO)
-
-> Todos los métodos de mutación aceptan un `tx: PrismaTransaction` como primer parámetro para participar en transacciones distribuidas orquestadas por `SalesModule`.
-
-```typescript
-class InventoryService {
-  /**
-   * Descuenta stock atómicamente con optimistic locking.
-   * Crea un StockMovement tipo SALE por cada producto.
-   *
-   * @throws InsufficientStockException si no hay stock suficiente
-   * @throws StockConflictException si hay conflicto de versión (concurrencia)
-   * @throws ProductNotInInventoryException si el producto no tiene registro en Inventory
-   */
-  decrementStock(
-    tx: PrismaTransaction,
-    items: Array<{ productId: string; quantity: number }>,
-    reference?: string,
-  ): Promise<void>;
-
-  /**
-   * Incrementa stock (compra, devolución, producción).
-   * Crea o actualiza el registro de Inventory.
-   * Crea un StockMovement con el tipo correspondiente.
-   */
-  incrementStock(
-    tx: PrismaTransaction,
-    items: Array<{ productId: string; quantity: number; unitCost?: number }>,
-    type: MovementType,
-    reference?: string,
-  ): Promise<void>;
-
-  /**
-   * Costo promedio actual de un producto (Inventory.avgCost).
-   * Usado por SalesModule para congelar unitCost en OrderItem.
-   */
-  getAvgCost(tx: PrismaTransaction, productId: string): Promise<Decimal>;
-
-  /**
-   * Corrección manual del costo promedio.
-   * Setea Inventory.avgCost al valor dado y registra un StockMovement
-   * tipo COST_CORRECTION (quantity=0, unitCost=nuevo valor, reference=reason).
-   * No toca la cantidad de stock.
-   * Corre en su propia transacción con optimistic locking: lee `version`,
-   * UPDATE ... WHERE version = expected, `StockConflictException` si count = 0.
-   */
-  setAvgCost(productId: string, dto: SetAvgCostDto): Promise<Inventory>;
-
-  /**
-   * Historial de compras: StockMovements con type=PURCHASE, con producto incluido.
-   */
-  findPurchases(filters: PurchaseFilterParams): Promise<PaginatedResult<StockMovement>>;
-
-  /**
-   * Corrige el unitCost de una compra ya registrada (error de tipeo).
-   * Corre en su propia transacción con optimistic locking sobre Inventory
-   * (lee `version`, UPDATE ... WHERE version = expected, `StockConflictException` si count = 0).
-   * - Actualiza el unitCost del StockMovement original.
-   * - Recalcula el avgCost aplicando el delta de costo, acotado a las unidades
-   *   que siguen en stock (evita saltos cuando qtyCompra > stockActual):
-   *     avgCost += (nuevoCost - viejoCost) × min(qtyCompra, stockActual) / stockActual
-   *   (si stockActual <= 0, avgCost = nuevoCost).
-   *   El cambio nunca supera |nuevoCost - viejoCost| por unidad.
-   * - Registra un StockMovement COST_CORRECTION con el reason.
-   * NO recalcula los unitCost ya congelados en ventas pasadas — los márgenes
-   * históricos entre la compra errónea y la corrección quedan como estaban.
-   *
-   * @throws NotAPurchaseException si el movimiento no es type=PURCHASE
-   */
-  correctPurchaseCost(movementId: string, dto: CorrectPurchaseCostDto): Promise<StockMovement>;
-
-  /**
-   * Consulta stock disponible de un producto (Inventory.quantity).
-   */
-  getStock(productId: string): Promise<number>;
-
-  /**
-   * Listar inventario con filtros y paginación.
-   */
-  findAll(filters: InventoryFilterParams): Promise<PaginatedResult<InventoryItem>>;
-
-  /**
-   * Ajuste manual de stock. Puede ser positivo o negativo.
-   * Crea un StockMovement tipo ADJUSTMENT.
-   */
-  adjustStock(dto: AdjustStockDto): Promise<StockMovement>;
-
-  /**
-   * Ingreso de stock por compra. Procesa múltiples ítems.
-   */
-  purchaseStock(dto: PurchaseStockDto): Promise<StockMovement[]>;
-
-  /**
-   * Ingreso de stock por producción (hielo). Similar a purchase.
-   */
-  productionStock(dto: ProductionStockDto): Promise<StockMovement[]>;
-}
-```
-
----
-
-## Optimistic Locking — Implementación Obligatoria
-
-Este es el patrón más crítico del módulo. Garantiza consistencia de stock bajo concurrencia.
-
-### Flujo de `decrementStock`
-
-```typescript
-async decrementStock(tx, items, reference) {
-  for (const item of items) {
-    // 1. Leer el inventory actual
-    const inv = await tx.inventory.findUnique({
-      where: { productId: item.productId },
-    });
-
-    if (!inv) {
-      throw new ProductNotInInventoryException(item.productId);
-    }
-
-    // 2. Verificar stock suficiente
-    if (inv.quantity < item.quantity) {
-      throw new InsufficientStockException(
-        item.productId,
-        inv.quantity,     // disponible
-        item.quantity,    // solicitado
-      );
-    }
-
-    // 3. Update con WHERE version = expected (OPTIMISTIC LOCK)
-    const updated = await tx.inventory.updateMany({
-      where: {
-        productId: item.productId,
-        version: inv.version,  // ← CLAVE
-      },
-      data: {
-        quantity: { decrement: item.quantity },
-        version: { increment: 1 },
-      },
-    });
-
-    // 4. Si no matcheó ninguna fila → conflicto de concurrencia
-    if (updated.count === 0) {
-      throw new StockConflictException(item.productId);
-    }
-
-    // 5. Registrar movimiento de auditoría (con snapshot del costo)
-    await tx.stockMovement.create({
-      data: {
-        productId: item.productId,
-        type: 'SALE',
-        quantity: -item.quantity,
-        unitCost: inv.avgCost,
-        reference,
-      },
-    });
-  }
-}
-```
-
-### Flujo de `incrementStock` (con costo promedio ponderado)
-
-En cada **PURCHASE** se recalcula `avgCost` con promedio ponderado (WAC):
+`incrementStock` lo recalcula solo si el item trae `unitCost`:
 
 ```
-nuevoAvgCost = (stockActual × avgCostActual + cantidadComprada × unitCost)
-             / (stockActual + cantidadComprada)
+WAC = (stockActual × avgCostActual + cantidadIngresada × unitCost)
+      ────────────────────────────────────────────────────────────
+                  stockActual + cantidadIngresada
 ```
 
-- Si `stockActual <= 0` (sin stock o negativo por ajustes) → `avgCost = unitCost` de la compra.
-- RETURN / PRODUCTION / ADJUSTMENT positivo sin `unitCost` → no tocan `avgCost`.
-- PRODUCTION con `unitCost` (costo de producir hielo, si se conoce) → mismo cálculo WAC.
+Redondeado a 2 decimales. Con `stockActual <= 0` el WAC pasa a ser directamente
+el `unitCost` del ingreso: promediar contra un stock en cero o negativo daría
+cualquier cosa.
 
-```typescript
-async incrementStock(tx, items, type, reference) {
-  for (const item of items) {
-    const inv = await tx.inventory.findUnique({
-      where: { productId: item.productId },
-    });
-
-    // WAC: solo cuando la entrada trae costo (PURCHASE, opcionalmente PRODUCTION)
-    let avgCost = inv?.avgCost ?? new Decimal(0);
-    if (item.unitCost !== undefined) {
-      const cost = new Decimal(item.unitCost);
-      const currentQty = inv?.quantity ?? 0;
-      avgCost = currentQty <= 0
-        ? cost
-        : avgCost.mul(currentQty).add(cost.mul(item.quantity))
-                 .div(currentQty + item.quantity)
-                 .toDecimalPlaces(2);
-    }
-
-    if (!inv) {
-      // Primera vez: create. Unique en productId cubre carrera de dos creates.
-      await tx.inventory.create({
-        data: {
-          productId: item.productId,
-          quantity: item.quantity,
-          avgCost,
-          version: 0,
-        },
-      });
-    } else {
-      // OPTIMISTIC LOCK: mismo patrón que decrementStock
-      const updated = await tx.inventory.updateMany({
-        where: {
-          productId: item.productId,
-          version: inv.version,
-        },
-        data: {
-          quantity: { increment: item.quantity },
-          avgCost,
-          version: { increment: 1 },
-        },
-      });
-      if (updated.count === 0) {
-        throw new StockConflictException(item.productId);
-      }
-    }
-
-    await tx.stockMovement.create({
-      data: {
-        productId: item.productId,
-        type,
-        quantity: item.quantity, // Siempre positivo para entradas
-        unitCost: item.unitCost ?? null,
-        reference,
-      },
-    });
-  }
-}
-```
-
-> **¿Por qué WAC y no FIFO?** FIFO requiere trackear lotes (tabla extra, lógica de consumo por lote). Para bebidas —producto homogéneo, alta rotación, inflación pareja— el promedio ponderado da márgenes correctos con un solo campo. Si algún día se necesita costo por lote (vencimientos), se migra.
-
----
+Si el producto no tenía fila en `Inventory`, se crea con `version = 0`.
 
 ## Reglas de Negocio
 
-1. **Stock insuficiente:** No se puede vender si el stock es menor al solicitado → `InsufficientStockException` (HTTP 409). La excepción incluye `productId`, `available`, `requested`.
-2. **Conflicto de versión:** Si el optimistic lock falla (otro proceso modificó el stock entre lectura y escritura) → `StockConflictException` (HTTP 409). El cliente debe reintentar.
-3. **Audit trail obligatorio:** Toda mutación de stock genera un `StockMovement`. Sin excepciones.
-4. **Stock no negativo en ventas:** `decrementStock` impide que una venta baje el stock de 0. Los ajustes manuales (`adjustStock`) SÍ pueden dejar stock negativo a propósito (corrección de inventario); el WAC contempla `stockActual <= 0`.
-5. **Solo unidades:** Cada producto tiene su propia fila en `Inventory`. No hay packs ni stock derivado.
-6. **Ajuste requiere referencia:** Todo ajuste manual requiere una justificación en el campo `reference`.
-7. **Ingreso crea inventory:** Si un producto no tiene registro en `Inventory`, el `incrementStock` lo crea.
-8. **Compra requiere costo:** `PurchaseItemDto.unitCost` es obligatorio. Cada compra recalcula `Inventory.avgCost` con promedio ponderado.
-9. **avgCost corregible:** El usuario puede pisar `avgCost` manualmente (`PATCH /inventory/products/:productId/cost`) con justificación obligatoria. Queda `StockMovement` tipo `COST_CORRECTION` como auditoría. Caso típico: el stock del sistema estaba inflado (decía 10, había 0) y el WAC de la última compra quedó contaminado por el promedio con unidades fantasma.
-10. **Compra corregible:** El `unitCost` de una compra pasada se puede corregir (`PATCH /inventory/purchases/:movementId`). Ajusta el `avgCost` actual proporcionalmente y deja auditoría. Los costos ya congelados en ventas (`OrderItem.unitCost`) NO se reescriben.
-11. **Corregir stock + costo juntos:** Para el escenario "stock dice 10, hay 0": primero ajustar stock a la realidad (`POST /inventory/adjust` con -10), después comprar — con stock en 0 el WAC toma directamente el costo nuevo y no hace falta corrección manual.
-12. **Costo de producción (hielo):** El ingreso por producción registra `unitCost` por unidad (hoy ≈ $200/bolsa de hielo, editable en cada batch). El front **debe pedir el costo antes de confirmar** la producción y sugerir el último conocido. Sin `unitCost`, el WAC no se actualiza y la venta mostraría margen inflado (COGS 0). Si el costo cambia, se ingresa el nuevo valor en el próximo batch o se corrige con `PATCH /inventory/products/:productId/cost`.
-13. **Corrección de costos con lock:** `setAvgCost` y `correctPurchaseCost` mutan `Inventory`, así que usan optimistic locking (leen `version`, `UPDATE ... WHERE version = expected`, `StockConflictException` si count = 0), igual que `decrementStock` / `incrementStock`. Ninguna mutación de `Inventory` escapa al lock.
+1. **Única puerta al stock.** Solo `inventoryService` escribe `Inventory`. Nadie más, ni siquiera con `tx`.
+2. **Optimistic locking obligatorio** en toda mutación. Conflicto → `StockConflictError` (409).
+3. **No se vende lo que no hay.** `decrementStock` valida antes → `InsufficientStockError` (409). No existe stock negativo por venta.
+4. **Producto sin fila en `Inventory`** no se puede vender → `ProductNotInInventoryError`. `incrementStock` sí la crea.
+5. **Audit trail completo.** Toda mutación deja un `StockMovement`, con `userId` cuando se sabe quién fue.
+6. **Salidas en negativo.** `StockMovement.quantity` es negativa en `SALE`. Sumar la columna da la variación neta.
+7. **El WAC solo se mueve con costo.** Un ingreso sin `unitCost` suma unidades y deja el `avgCost` como estaba.
+8. **`unitCost` congelado en la venta.** `OrderItem.unitCost` guarda el `avgCost` del momento: el margen histórico no se recalcula con el costo de hoy.
+9. **El ajuste manual exige motivo.** `reference` es obligatorio: es para roturas, vencimientos y diferencias de conteo, nunca para ventas ni compras.
+10. **Sin lotes ni FIFO.** Se descartó por complejidad; el WAC alcanza para el margen.
+11. **Cantidades enteras.** Sin venta por peso.
+12. **Productos con `isStockManaged=false`** (hoy solo `MONTO-AJUSTE`) no pasan por acá.
 
----
+## Errores
 
-## Excepciones Personalizadas
-
-| Excepción | Código HTTP | Payload | Cuándo se lanza |
-|-----------|------------|---------|-----------------|
-| `InsufficientStockException` | 409 | `{ productId, productName, available, requested }` | Stock < cantidad solicitada |
-| `StockConflictException` | 409 | `{ productId, message: "Conflicto de concurrencia, reintente" }` | Optimistic lock fail |
-| `ProductNotInInventoryException` | 404 | `{ productId }` | Producto sin registro en Inventory |
-| `NotAPurchaseException` | 400 | `{ movementId, type }` | Corregir costo de un movimiento que no es PURCHASE |
-
----
-
-## Swagger/OpenAPI
-
-- `@ApiTags('Inventario')` en `InventoryController`
-- Los endpoints de mutación (`/adjust`, `/purchase`, `/production`) deben documentar los posibles errores 409
-- Incluir ejemplos de request/response para bulk operations
+| Error | HTTP | Cuándo |
+|-----------|------------|-----------------|
+| `InsufficientStockError` | 409 | Stock disponible menor al pedido |
+| `StockConflictError` | 409 | Otra transacción cambió la fila (choque de `version`) |
+| `ProductNotInInventoryError` | 404 | El producto no tiene fila en `Inventory` |
+| `NotAPurchaseError` | 400 | `correctPurchaseCost` sobre un movimiento que no es `PURCHASE` |
