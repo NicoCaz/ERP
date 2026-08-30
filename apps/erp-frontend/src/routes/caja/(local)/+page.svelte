@@ -9,6 +9,8 @@
 	import CajaMovementModal from '$lib/components/caja/caja-movement-modal.svelte';
 	import CajaCloseModal from '$lib/components/caja/caja-close-modal.svelte';
 	import { isBarcodeQuery } from '$lib/barcode-query';
+	import { todayInArgentina } from '$lib/pos-invoicing';
+	import { docNumber } from '$lib/day-report';
 
 	let { data }: { data: PageData } = $props();
 
@@ -43,7 +45,7 @@
 
 	// Cobrar modal
 	let showPayModal = $state(false);
-	let payMode = $state<'CASH' | 'CARD' | 'SPLIT'>('CASH');
+	let payMode = $state<'CASH' | 'CARD' | 'QR' | 'SPLIT'>('CASH');
 	let cashReceived = $state('');
 	let splitCash = $state('');
 	let splitCard = $state('');
@@ -55,7 +57,7 @@
 	// Ticket post-venta
 	let lastSale = $state<SaleResponse | null>(null);
 	let showTicket = $state(false);
-	let lastPayMode = $state<'CASH' | 'CARD' | 'SPLIT'>('CASH');
+	let lastPayMode = $state<'CASH' | 'CARD' | 'QR' | 'SPLIT'>('CASH');
 	let lastCashReceived = $state(0);
 
 	// Cerrar caja / retiros
@@ -64,6 +66,18 @@
 
 	let showShortcuts = $state(false);
 	let saleCount = $state(0);
+
+	// Resúmenes del día
+	let showReportsModal = $state(false);
+	let reportDate = $state(todayInArgentina());
+
+	function openReports() {
+		reportDate = todayInArgentina();
+		showReportsModal = true;
+	}
+
+	const dayReportUrl = (scope: 'todas' | 'detallado') =>
+		`/caja/api/pos/day-report?date=${encodeURIComponent(reportDate)}&scope=${scope}`;
 
 	// --- Derivados ---
 	const cartTotal = $derived(cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0));
@@ -100,8 +114,17 @@
 
 	const totalToCharge = $derived(() => cartTotal + cardSurcharge());
 
+	// Cobro 100% en efectivo. Solo en ese caso el operador decide el tipo de ticket;
+	// con cualquier tramo electrónico el servidor lo resuelve por su cuenta.
+	const isPureCash = $derived.by(() => {
+		if (payMode === 'CASH') return true;
+		if (payMode === 'SPLIT') return (parseFloat(splitCard) || 0) <= 0;
+		return false;
+	});
+
 	const canConfirmSale = $derived(() => {
 		if (cart.length === 0) return false;
+		if (payMode === 'QR') return true;
 		if (payMode === 'CASH') {
 			const received = parseFloat(cashReceived);
 			return !isNaN(received) && received >= cartTotal;
@@ -270,10 +293,11 @@
 			return { quantity: item.quantity, description: item.description, unitPrice: item.unitPrice };
 		});
 
-		type PayEntry = { method: 'CASH' | 'CARD'; amount: number };
+		type PayEntry = { method: 'CASH' | 'CARD' | 'QR'; amount: number };
 		const payments: PayEntry[] = [];
 		if (payMode === 'CASH') payments.push({ method: 'CASH', amount: cartTotal });
 		else if (payMode === 'CARD') payments.push({ method: 'CARD', amount: cartTotal });
+		else if (payMode === 'QR') payments.push({ method: 'QR', amount: cartTotal });
 		else {
 			const c = parseFloat(splitCash) || 0;
 			const d = parseFloat(splitCard) || 0;
@@ -286,8 +310,10 @@
 				{
 					items,
 					payments,
-					emitInvoice: emitFactura,
-					cardSurchargePercent: payMode === 'CASH' ? 0 : surchargePercent
+					// Solo aplica al efectivo puro: el servidor ignora este flag cuando
+					// entra un cobro electrónico.
+					emitInvoice: isPureCash ? emitFactura : undefined,
+					cardSurchargePercent: payMode === 'CASH' || payMode === 'QR' ? 0 : surchargePercent
 				},
 				opts
 			);
@@ -298,6 +324,13 @@
 			saleError = err instanceof Error ? err.message : 'Error al registrar la venta.';
 		} finally { isSaving = false; }
 	}
+
+	// El servidor solo acepta estos tres en la caja local (assertPosPayments).
+	const PAY_LABELS: Record<string, string> = {
+		CASH: 'Efectivo',
+		CARD: 'Tarjeta',
+		QR: 'QR'
+	};
 
 	function printTicket() { window.print(); }
 
@@ -314,8 +347,8 @@
 			if (e.key === 'Enter' && (e.target as HTMLElement).id === 'monto-amount') { e.preventDefault(); addMontoSuelto(); }
 			return;
 		}
-		if (showCloseModal || showShortcuts) {
-			if (e.key === 'Escape') { showCloseModal = false; showShortcuts = false; }
+		if (showCloseModal || showShortcuts || showReportsModal) {
+			if (e.key === 'Escape') { showCloseModal = false; showShortcuts = false; showReportsModal = false; }
 			return;
 		}
 		if (showTicket) {
@@ -332,6 +365,7 @@
 		if (e.key === 'F3') { e.preventDefault(); consultarPrecio = !consultarPrecio; }
 		if (e.key === 'F4') { e.preventDefault(); showMontoModal = true; }
 		if (e.key === 'F6') { e.preventDefault(); openMovementModal(); }
+		if (e.key === 'F7') { e.preventDefault(); openReports(); }
 		if (e.key === 'Escape') { e.preventDefault(); if (searchQuery) { searchQuery = ''; searchResults = []; } }
 		if (e.key === 'F8') { e.preventDefault(); clearCart(); }
 	}
@@ -421,7 +455,7 @@
 					<div class="flex justify-between text-base font-bold"><span>TOTAL</span><span>${formatMoney(lastSale.total)}</span></div>
 					{#each lastSale.payments as pay (pay.id)}
 						<div class="flex justify-between text-xs text-gray-600 mt-1">
-							<span>{pay.method === 'CASH' ? 'Efectivo' : 'Tarjeta'}{Number(pay.surcharge) > 0 ? ` (+recargo $${formatMoney(pay.surcharge)})` : ''}</span><span>${formatMoney(pay.amount)}</span>
+							<span>{PAY_LABELS[pay.method] ?? pay.method}{Number(pay.surcharge) > 0 ? ` (+recargo $${formatMoney(pay.surcharge)})` : ''}</span><span>${formatMoney(pay.amount)}</span>
 						</div>
 					{/each}
 					{#if lastSale.payments.some((p) => Number(p.surcharge) > 0)}
@@ -435,9 +469,23 @@
 						</div>
 					{/if}
 				</div>
-				<p class="mt-4 text-center text-[10px] text-gray-400">
-					{emitFactura ? 'Factura C — Documento fiscal' : 'Documento no fiscal'}
-				</p>
+				<!-- El pie sale del comprobante que realmente devolvió el backend, no de lo
+				     que se pidió antes de cobrar: si la emisión falla, el ticket lo dice. -->
+				{#if lastSale.invoice?.status === 'ISSUED'}
+					<div class="mt-4 border-t border-dashed pt-2 text-center text-[10px] text-gray-500">
+						<p class="font-bold text-gray-700">Factura C {docNumber(lastSale.invoice)}</p>
+						<p>CAE {lastSale.invoice.cae}</p>
+						{#if lastSale.invoice.isMock}
+							<p class="mt-1 font-bold text-amber-600">COMPROBANTE SIMULADO — SIN VALIDEZ FISCAL</p>
+						{/if}
+					</div>
+				{:else if lastSale.invoice}
+					<p class="mt-4 text-center text-[10px] font-bold text-red-600">
+						Comprobante pendiente — no se pudo emitir
+					</p>
+				{:else}
+					<p class="mt-4 text-center text-[10px] text-gray-400">Documento no fiscal</p>
+				{/if}
 				{#if settings.ticketFooter}<p class="text-center text-[10px] text-gray-400 mt-1">{settings.ticketFooter}</p>{/if}
 			</div>
 			<div class="mt-4 flex gap-2 print:hidden">
@@ -469,7 +517,7 @@
 						autofocus />
 				</div>
 				<p class="mt-1.5 text-[11px] text-gray-400">
-					Enter=agregar · F2=cobrar · F3=consultar precio · F4=monto suelto · F6=retiro · F8=limpiar · F1=atajos
+					Enter=agregar · F2=cobrar · F3=consultar precio · F4=monto suelto · F6=retiro · F7=resúmenes · F8=limpiar · F1=atajos
 				</p>
 			</div>
 
@@ -600,6 +648,13 @@
 							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
 						</svg>
 					</button>
+					<button onclick={openReports}
+						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50 active:bg-gray-100 transition-colors"
+						title="Resúmenes del día (F7)" aria-label="Resúmenes del día">
+						<svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+						</svg>
+					</button>
 					<button onclick={openCloseModal}
 						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50 active:bg-gray-100 transition-colors"
 						title="Cerrar caja" aria-label="Cerrar caja">
@@ -634,6 +689,7 @@
 				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
 					<button onclick={() => { payMode = 'CASH'; cashReceived = String(cartTotal); }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Efectivo</button>
 					<button onclick={() => { payMode = 'CARD'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Tarjeta</button>
+					<button onclick={() => { payMode = 'QR'; cardSurchargePercent = 0; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'QR' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">QR</button>
 					<button onclick={() => { payMode = 'SPLIT'; splitCash = ''; splitCard = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Mixto</button>
 				</div>
 
@@ -680,6 +736,11 @@
 							<p class="text-xs text-blue-500 mt-1">Base ${formatMoney(cartTotal)} + recargo {surchargePercent}% (${formatMoney(cardSurcharge())})</p>
 						{/if}
 					</div>
+				{:else if payMode === 'QR'}
+					<div class="rounded-lg bg-violet-50 p-4 text-center">
+						<p class="text-sm text-violet-700">Se cobrará <span class="font-bold">${formatMoney(cartTotal)}</span> por QR.</p>
+						<p class="mt-1 text-xs text-violet-500">Confirmá que el pago figure aprobado en la app antes de continuar.</p>
+					</div>
 				{:else}
 					<div class="space-y-3">
 						<div>
@@ -711,11 +772,13 @@
 					</div>
 				{/if}
 
-				<label class="mt-4 flex cursor-pointer items-center gap-2 rounded-lg border p-3 hover:bg-gray-50">
-					<input type="checkbox" bind:checked={emitFactura} class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-					<span class="text-sm text-gray-700">Emitir Factura C</span>
-					<span class="ml-auto text-[10px] text-gray-400">Opcional</span>
-				</label>
+				{#if isPureCash}
+					<label class="mt-4 flex cursor-pointer items-center gap-2 rounded-lg border p-3 hover:bg-gray-50">
+						<input type="checkbox" bind:checked={emitFactura} class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+						<span class="text-sm text-gray-700">Ticket detallado</span>
+						<span class="ml-auto text-[10px] text-gray-400">Opcional</span>
+					</label>
+				{/if}
 
 				{#if saleError}
 					<div class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{saleError}</div>
@@ -725,6 +788,45 @@
 					class="mt-4 w-full rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 active:bg-green-800 disabled:cursor-not-allowed disabled:opacity-40 transition-colors">
 					{isSaving ? 'Registrando...' : 'Confirmar Venta (Enter)'}
 				</button>
+			</div>
+		</div>
+	{/if}
+
+	<!-- ===================== MODAL RESUMENES ===================== -->
+	{#if showReportsModal}
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => { if (e.target === e.currentTarget) showReportsModal = false; }} onkeydown={(e) => { if (e.key === 'Escape') showReportsModal = false; }}>
+			<!-- Sin stopPropagation: el overlay solo cierra cuando el click cae en el
+			     overlay mismo (e.target === e.currentTarget). -->
+			<div class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+				<div class="mb-4 flex items-center justify-between">
+					<h3 class="text-lg font-bold">Resúmenes</h3>
+					<button onclick={() => { showReportsModal = false; focusSearch(); }} class="text-gray-400 hover:text-gray-600" aria-label="Cerrar">
+						<svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+					</button>
+				</div>
+
+				<div class="mb-4">
+					<label for="report-date" class="mb-1 block text-xs font-medium text-gray-500">Día</label>
+					<input id="report-date" type="date" bind:value={reportDate}
+						class="w-full rounded-lg border px-3 py-2.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none" />
+				</div>
+
+				<!-- Descarga directa: el endpoint responde con Content-Disposition. -->
+				<div class="space-y-2">
+					<a href={dayReportUrl('todas')} download
+						class="flex w-full items-center justify-between rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-gray-800 transition-colors">
+						<span>Resumen del día</span>
+						<span class="text-[11px] font-normal text-gray-400">todas las ventas</span>
+					</a>
+					<a href={dayReportUrl('detallado')} download
+						class="flex w-full items-center justify-between rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 transition-colors">
+						<span>Resumen detallado</span>
+						<span class="text-[11px] font-normal text-gray-400">tickets detallados</span>
+					</a>
+				</div>
+
+				<p class="mt-3 text-[11px] text-gray-400">Se descargan en formato CSV, para abrir en Excel.</p>
 			</div>
 		</div>
 	{/if}
@@ -788,6 +890,7 @@
 					<div class="flex justify-between"><span class="text-gray-600">Consultar precio</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">F3</kbd></div>
 					<div class="flex justify-between"><span class="text-gray-600">Monto suelto</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">F4</kbd></div>
 					<div class="flex justify-between"><span class="text-gray-600">Retiro / pago</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">F6</kbd></div>
+					<div class="flex justify-between"><span class="text-gray-600">Resúmenes del día</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">F7</kbd></div>
 					<div class="flex justify-between"><span class="text-gray-600">Limpiar carrito</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">F8</kbd></div>
 					<div class="flex justify-between"><span class="text-gray-600">Cancelar / cerrar</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">Esc</kbd></div>
 					<div class="flex justify-between"><span class="text-gray-600">Atajos</span><kbd class="rounded bg-gray-100 px-2 py-0.5 text-xs font-mono">F1</kbd></div>

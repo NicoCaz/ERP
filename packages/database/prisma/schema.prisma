@@ -18,6 +18,7 @@ enum OrderStatus {
 enum PaymentMethod {
   CASH
   CARD
+  QR
   TRANSFER
   ACCOUNT
 }
@@ -458,6 +459,9 @@ model Invoice {
   arcaRequest  String? @db.Text
   arcaResponse String? @db.Text
   arcaErrorMsg String?
+
+  /// true = CAE simulado por el adapter fake (todavia sin delegacion de claves ARCA)
+  isMock Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

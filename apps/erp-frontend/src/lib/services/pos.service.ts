@@ -46,6 +46,7 @@ export interface SessionSummary {
 	salesTotal: number;
 	totalCash: number;
 	totalCard: number;
+	totalQr: number;
 	totalTransfer: number;
 	totalAccount: number;
 	totalWithdrawn: number;
@@ -60,8 +61,10 @@ export interface PosSaleItem {
 	unitPrice?: number;
 }
 
+type PosPaymentMethod = 'CASH' | 'CARD' | 'QR';
+
 export interface PosPayment {
-	method: 'CASH' | 'CARD';
+	method: PosPaymentMethod;
 	amount: number;
 }
 
@@ -77,9 +80,25 @@ export interface SaleResponseItem {
 
 export interface SaleResponsePayment {
 	id: string;
-	method: 'CASH' | 'CARD' | 'TRANSFER' | 'ACCOUNT';
+	method: 'CASH' | 'CARD' | 'QR' | 'TRANSFER' | 'ACCOUNT';
 	amount: string | number;
 	surcharge: string | number;
+}
+
+/**
+ * Comprobante devuelto por el backend cuando la venta lo requirio. `isMock`
+ * distingue un CAE simulado de uno real: mientras no haya delegacion de claves,
+ * siempre viene en true.
+ */
+export interface SaleResponseDocument {
+	id: string;
+	status: 'PENDING' | 'ISSUED' | 'ERROR';
+	puntoDeVenta: number;
+	numero: number | null;
+	cae: string | null;
+	caeVto: string | null;
+	isMock: boolean;
+	arcaErrorMsg: string | null;
 }
 
 export interface SaleResponse {
@@ -91,6 +110,7 @@ export interface SaleResponse {
 	createdAt: string;
 	items: SaleResponseItem[];
 	payments: SaleResponsePayment[];
+	invoice?: SaleResponseDocument;
 }
 
 export interface TicketSettings {

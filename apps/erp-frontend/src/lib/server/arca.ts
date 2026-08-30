@@ -74,9 +74,15 @@ const arcaSoapAdapter = {
   },
 };
 
-function getArcaPort() {
-  if (env.ARCA_CERT_PATH && env.ARCA_KEY_PATH) return arcaSoapAdapter;
-  return arcaFakeAdapter;
+/**
+ * Devuelve el adapter activo junto con su origen. `isMock` viaja hasta la fila
+ * de Invoice: sin delegacion de claves ARCA lo unico que corre es el fake, y sin
+ * esa marca los CAE ficticios de hoy serian indistinguibles de los reales de
+ * manana dentro de la misma tabla.
+ */
+function getArcaPort(): { adapter: typeof arcaFakeAdapter; isMock: boolean } {
+  if (env.ARCA_CERT_PATH && env.ARCA_KEY_PATH) return { adapter: arcaSoapAdapter, isMock: false };
+  return { adapter: arcaFakeAdapter, isMock: true };
 }
 
 export const arcaService = {
@@ -116,6 +122,7 @@ export const arcaService = {
 
     let requestPayload: string | undefined;
     let responsePayload: string | undefined;
+    const { adapter, isMock } = getArcaPort();
 
     try {
       const params: SolicitarCAEParams = {
@@ -131,7 +138,7 @@ export const arcaService = {
       };
       requestPayload = JSON.stringify(params);
 
-      const result = await getArcaPort().solicitarCAE(params);
+      const result = await adapter.solicitarCAE(params);
       responsePayload = JSON.stringify(result);
 
       const status = result.resultado === 'A' ? 'ISSUED' : 'ERROR';
@@ -158,6 +165,7 @@ export const arcaService = {
           arcaRequest: requestPayload,
           arcaResponse: responsePayload,
           arcaErrorMsg: result.resultado === 'R' ? result.observaciones : null,
+          isMock,
         })
         .returning();
       return invoice;
@@ -177,6 +185,7 @@ export const arcaService = {
           arcaRequest: requestPayload,
           arcaResponse: responsePayload,
           arcaErrorMsg: errorMsg,
+          isMock,
         })
         .returning();
       return invoice;

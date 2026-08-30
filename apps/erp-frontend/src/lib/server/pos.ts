@@ -1,10 +1,11 @@
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, gte, ne, or, sql } from 'drizzle-orm';
 import { db, schema, type DB } from './db';
 import { BusinessError } from './catalog';
 import { inventoryService } from './inventory';
 import { arcaService } from './arca';
 import { PaymentMismatchError, PriceNotFoundError } from './orders';
 import { barcodeQueryVariants } from '$lib/barcode-query';
+import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 
@@ -19,9 +20,28 @@ interface PosSaleItem {
   description?: string;
   unitPrice?: number;
 }
+const POS_PAYMENT_METHODS = ['CASH', 'CARD', 'QR'] as const;
+export type PosPaymentMethod = (typeof POS_PAYMENT_METHODS)[number];
+
 interface PosPayment {
-  method: 'CASH' | 'CARD';
+  method: PosPaymentMethod;
   amount: number;
+}
+
+const InvalidPaymentMethodError = (method: unknown) =>
+  new BusinessError(`Medio de cobro invalido: ${String(method)}.`, 400, 'INVALID_PAYMENT_METHOD');
+
+/** El body llega del navegador: no se inserta un metodo sin validar contra el enum. */
+function assertPosPayments(payments: PosPayment[]): void {
+  if (!Array.isArray(payments) || payments.length === 0) {
+    throw new BusinessError('Indica al menos un medio de cobro.', 400, 'NO_PAYMENTS');
+  }
+  for (const p of payments) {
+    if (!POS_PAYMENT_METHODS.includes(p.method)) throw InvalidPaymentMethodError(p.method);
+    if (!Number.isFinite(p.amount) || p.amount < 0) {
+      throw new BusinessError('Los montos cobrados deben ser numeros >= 0.', 400, 'INVALID_PAYMENT_AMOUNT');
+    }
+  }
 }
 
 const InvalidCardSurchargeError = () =>
@@ -52,6 +72,8 @@ export const posService = {
       cardSurchargePercent?: number;
     },
   ) {
+    assertPosPayments(input.payments);
+
     const order = await db.transaction(async (tx: Tx) => {
       const session = await tx.query.cashSessions.findFirst({
         where: and(eq(schema.cashSessions.userId, userId), eq(schema.cashSessions.status, 'OPEN'), eq(schema.cashSessions.channel, 'LOCAL')),
@@ -194,12 +216,43 @@ export const posService = {
       });
     });
 
-    if (input.emitInvoice && order) {
+    // La regla vive aca, no en el navegador: si entro un cobro que no es efectivo
+    // el comprobante sale si o si, aunque el cliente no lo haya pedido (o lo haya
+    // pedido en false). Con efectivo puro manda lo que eligio el operador.
+    if (order && shouldEmitInvoice(input.payments, input.emitInvoice)) {
+      // Fuera de la transaccion a proposito: la venta ya esta cobrada y el stock
+      // descontado. Si ARCA falla, emitFacturaC deja una Invoice en ERROR y la
+      // venta sobrevive — el ticket muestra el estado y el resumen la lista como
+      // pendiente, en vez de perder la operacion en el mostrador.
       const invoice = await arcaService.emitFacturaC(order.id);
       return { ...order, invoice };
     }
 
     return order;
+  },
+
+  /**
+   * Ventas de la caja local en un dia calendario argentino. Base del resumen
+   * diario: `invoices` viene incluido para poder separar las declaradas de las
+   * que no, sin una segunda consulta. `argentineDayRangeUtc` valida la fecha.
+   */
+  async findSalesByDay(date: string) {
+    const { from, to } = argentineDayRangeUtc(date);
+
+    return db.query.orders.findMany({
+      where: and(
+        eq(schema.orders.channel, 'LOCAL'),
+        ne(schema.orders.status, 'CANCELLED'),
+        gte(schema.orders.createdAt, from),
+        lt(schema.orders.createdAt, to),
+      ),
+      orderBy: asc(schema.orders.orderNumber),
+      with: {
+        items: { with: { product: { columns: { name: true, sku: true } } } },
+        payments: true,
+        invoices: true,
+      },
+    });
   },
 
   async searchProducts(query: string) {

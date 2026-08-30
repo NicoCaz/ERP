@@ -276,6 +276,12 @@ export const cashSessionService = {
       .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
       .where(and(eq(schema.orders.cashSessionId, session.id), eq(schema.payments.method, 'CARD')));
 
+    const [qrAgg] = await db
+      .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
+      .from(schema.payments)
+      .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
+      .where(and(eq(schema.orders.cashSessionId, session.id), eq(schema.payments.method, 'QR')));
+
     const [transferAgg] = await db
       .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
       .from(schema.payments)
@@ -300,6 +306,7 @@ export const cashSessionService = {
     const openingCash = Number(session.openingCash);
     const totalCash = Number(cashAgg?.total ?? 0);
     const totalCard = Number(cardAgg?.total ?? 0);
+    const totalQr = Number(qrAgg?.total ?? 0);
     const totalTransfer = Number(transferAgg?.total ?? 0);
     const totalAccount = Number(accountAgg?.total ?? 0);
 
@@ -311,6 +318,7 @@ export const cashSessionService = {
       salesTotal: Number(salesAgg?.total ?? 0),
       totalCash,
       totalCard,
+      totalQr,
       totalTransfer,
       totalAccount,
       totalWithdrawn,

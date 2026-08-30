@@ -134,6 +134,13 @@
 							>${formatMoney(closeSummary.totalCard)}</span
 						>
 					</div>
+					{#if closeSummary.totalQr > 0}
+						<div class="flex justify-between">
+							<span class="text-gray-500">Cobros con QR</span><span
+								>${formatMoney(closeSummary.totalQr)}</span
+							>
+						</div>
+					{/if}
 					{#if closeSummary.totalTransfer > 0}
 						<div class="flex justify-between">
 							<span class="text-gray-500">Transferencias</span><span

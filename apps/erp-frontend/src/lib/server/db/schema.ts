@@ -23,6 +23,7 @@ export const orderStatusEnum = pgEnum("OrderStatus", [
 export const paymentMethodEnum = pgEnum("PaymentMethod", [
   "CASH",
   "CARD",
+  "QR",
   "TRANSFER",
   "ACCOUNT",
 ]);
@@ -360,6 +361,9 @@ export const invoices = pgTable("Invoice", {
   arcaRequest: text("arcaRequest"),
   arcaResponse: text("arcaResponse"),
   arcaErrorMsg: text("arcaErrorMsg"),
+  // true = CAE simulado (adapter fake). Default true: sin origen declarado se
+  // asume simulado, nunca real.
+  isMock: boolean("isMock").notNull().default(true),
   ...timestamps,
 });
 
