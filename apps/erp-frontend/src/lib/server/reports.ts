@@ -1,5 +1,6 @@
 import { and, gte, inArray, lte } from 'drizzle-orm';
 import { db, schema } from './db';
+import { hasElectronicPayment } from '$lib/pos-invoicing';
 
 function endOfDay(dateStr: string): Date {
   const d = new Date(dateStr);
@@ -144,8 +145,8 @@ export const reportsService = {
       ),
       with: {
         priceTier: true,
-        invoices: { columns: { id: true } },
-        payments: { columns: { method: true } },
+        invoices: { columns: { status: true } },
+        payments: { columns: { method: true, amount: true } },
       },
     });
 
@@ -156,8 +157,15 @@ export const reportsService = {
       const amount = Number(order.total);
       totalRevenue += amount;
 
+      // "Facturado (Gobierno)" identifica la venta que se facturó PORQUE el cliente
+      // lo pidió. Desde que la caja local factura sola todo cobro electrónico, la
+      // sola presencia de un comprobante ya no alcanza: sin esta salvedad, cada
+      // venta con tarjeta o QR caería acá y POSNET quedaría en cero.
+      const autoInvoiced = order.channel === 'LOCAL' && hasElectronicPayment(order.payments);
+      const issuedInvoice = order.invoices.some((i) => i.status === 'ISSUED');
+
       let segment: DailySalesSegment;
-      if (order.invoices.length > 0) {
+      if (issuedInvoice && !autoInvoiced) {
         segment = 'GOBIERNO';
       } else if (!order.priceTier?.isDefault) {
         segment = 'MAYORISTA';
