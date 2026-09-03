@@ -272,9 +272,21 @@ export const posService = {
         : (sql`(${schema.products.name} ILIKE ${'%' + query + '%'} OR ${schema.products.sku} ILIKE ${'%' + query + '%'})` as any),
     );
 
+    // Orden por relevancia ANTES del limit: con `limit` sin `orderBy`, un SKU corto
+    // y exacto (papas sueltas) se perdía entre 20 coincidencias parciales.
+    const needle = query.trim().toLowerCase();
+    const relevance = sql`case
+      when lower(${schema.products.sku}) = ${needle} then 0
+      when lower(coalesce(${schema.products.barcode}, '')) = ${needle} then 0
+      when lower(${schema.products.sku}) like ${needle + '%'} then 1
+      when lower(${schema.products.name}) like ${needle + '%'} then 2
+      else 3
+    end`;
+
     const products = await db.query.products.findMany({
       where: and(...conditions),
       limit: 20,
+      orderBy: [relevance, sql`length(${schema.products.sku})`, asc(schema.products.name)],
       with: { inventory: { columns: { quantity: true } } },
     });
 
