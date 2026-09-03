@@ -51,9 +51,8 @@ las cantidades de todos sus `OfferItem`.
 - El producto **no cambia**: no hay `isCombo`, no hay producto compuesto, no hay
   fila de `Inventory` fantasma.
 - El stock se descuenta de los productos reales, como en cualquier venta.
-- **La aplica el cajero a mano**: el POS muestra las ofertas aplicables con un
-  botón "Aplicar", que reparte el `totalPrice` entre las líneas del carrito
-  proporcionalmente y les cambia el `unitPrice`.
+- **La aplica el POS solo**: reparte el `totalPrice` entre las líneas del carrito
+  proporcionalmente y manda ese `unitPrice` al servidor.
 - Como `unitPrice` baja pero `listPrice` queda congelado, el descuento de la
   oferta queda medible igual que cualquier otro.
 
@@ -79,14 +78,29 @@ El negocio no vende "packs" como unidad: arma promociones sobre lo que ya tiene.
 
 ### Limitaciones actuales
 
-1. **No se aplica sola.** El cajero tiene que verla y tocar "Aplicar". Si no lo
-   hace, el cliente paga precio de lista.
-2. **La pantalla exige cantidad exacta.** `offerAppliesToCart` compara con `===`,
-   así que 7 unidades **no** disparan una oferta de 6. `offersService.getApplicableOffers`
-   usa `>=`, pero **no la llama nadie**: la pantalla hace su propio match. Si
-   alguna vez se usa, hay que unificar el criterio.
-3. **Solo en la caja local.** La caja distribuidora y los pedidos B2B no las miran.
-4. **Sin vigencia.** No hay fecha desde/hasta: se prende y apaga con `isActive`.
+1. **Sin vigencia.** No hay fecha desde/hasta: se prende y apaga con `isActive`.
+2. **Reparto greedy.** Si dos ofertas compiten por el mismo producto, gana la de
+   mayor ahorro por repetición; no busca el óptimo global.
+3. **Redondeo a 2 decimales.** Un 3x2 de $1500 se cobra $999.99 (333.33 x 3).
+   Pantalla, ticket y venta usan el mismo número, así que la caja no descuadra.
+
+### Cómo se aplican hoy (2026-09-03)
+
+Automático. El carrito guarda **siempre** precio de lista; `applyOffersToCart`
+(`src/lib/pos-offers.ts`) deriva las líneas facturables: por cada repetición
+completa de una oferta arma sus líneas a precio de oferta y **el sobrante queda a
+precio base** (3 unidades con oferta de 2 = 1 combo + 1 suelta). El cajero no
+toca nada; ve un cartel verde con las ofertas aplicadas y el descuento.
+
+Bugs corregidos en ese cambio:
+
+- `confirmSale` mandaba `{productId, quantity}` sin `unitPrice`: el servidor
+  re-preciaba a lista y **la oferta nunca se cobraba**, solo se veía en pantalla.
+- El match exigía cantidad exacta (`===`), así que 3 unidades no disparaban una
+  oferta de 2.
+- Las ofertas se cargaban una sola vez en el `load`: una oferta creada por el
+  admin no aparecía hasta recargar. Ahora se revalida al enfocar la ventana y
+  después de cada venta.
 
 ---
 
@@ -122,8 +136,10 @@ No se agregan listas extra.
 
 ## Fuera de alcance
 
+- **Caja distribuidora y pedidos B2B**: lógica aparte, con lista de precios por
+  cliente. Las ofertas son de mostrador y **no se aplican ahí** — decisión, no
+  pendiente.
 - BOM multi-nivel y producción real
 - Conversión de unidades (1 caja = 12 unidades)
 - Balanza integrada
 - Ofertas con vigencia por fecha
-- Aplicación automática de ofertas

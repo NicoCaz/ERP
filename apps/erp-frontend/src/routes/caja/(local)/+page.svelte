@@ -12,6 +12,8 @@
 	import { isBarcodeQuery } from '$lib/barcode-query';
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { docNumber } from '$lib/day-report';
+	import { applyOffersToCart } from '$lib/pos-offers';
+	import { invalidateAll } from '$app/navigation';
 
 	let { data }: { data: PageData } = $props();
 
@@ -81,7 +83,16 @@
 		`/caja/api/pos/day-report?date=${encodeURIComponent(reportDate)}&scope=${scope}`;
 
 	// --- Derivados ---
-	const cartTotal = $derived(cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0));
+	// --- Ofertas (se aplican solas; el cajero solo las ve) ---
+	const offers = $derived(data.offers ?? []);
+
+	// El carrito guarda SIEMPRE precio de lista. Estas son las líneas que se cobran.
+	const priced = $derived(applyOffersToCart(cart, offers as any));
+	const appliedOffers = $derived(priced.applied);
+	const offerDiscount = $derived(priced.applied.reduce((sum, a) => sum + a.discount, 0));
+
+	const cartListTotal = $derived(cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0));
+	const cartTotal = $derived(priced.total);
 	const cartItemCount = $derived(cart.reduce((sum, item) => sum + item.quantity, 0));
 
 	const cashChange = $derived(() => {
@@ -224,74 +235,6 @@
 
 	function clearCart() { cart = []; focusSearch(); }
 
-	// --- Ofertas (aplicación manual del cajero) ---
-	const offers = $derived(data.offers ?? []);
-
-	function resolveProductPrice(product: any): number {
-		if (!product) return 0;
-		if (Array.isArray(product.prices) && product.prices.length > 0) {
-			const def = product.prices.find((p: any) => p.priceTier?.isDefault);
-			return Number(def?.price ?? product.prices[0]?.price ?? 0);
-		}
-		return Number(product.price || 0);
-	}
-
-	function getOfferTargetPrice(offer: (typeof offers)[number]): number {
-		if (offer.discountType === 'PAY_X_GET_Y' && offer.payQuantity) {
-			const item = offer.items?.[0];
-			if (item) {
-				const line = cart.find((c) => c.product?.id === item.productId);
-				const unitPrice = line ? line.unitPrice : resolveProductPrice(item.product);
-				return Math.round(Number(offer.payQuantity) * unitPrice * 100) / 100;
-			}
-		}
-		if (offer.discountType === 'PERCENTAGE' && offer.discountPercent) {
-			const normalTotal = (offer.items ?? []).reduce((sum: number, oi: any) => {
-				const line = cart.find((c) => c.product?.id === oi.productId);
-				const unitPrice = line ? line.unitPrice : resolveProductPrice(oi.product);
-				return sum + unitPrice * oi.quantity;
-			}, 0);
-			return Math.round(normalTotal * (1 - Number(offer.discountPercent) / 100) * 100) / 100;
-		}
-		return Number(offer.totalPrice);
-	}
-
-	// ponytail: exige cantidad EXACTA por producto (no reparte oferta+precio normal en una misma línea).
-	function offerAppliesToCart(offer: (typeof offers)[number]) {
-		return offer.items.every((oi: any) => {
-			const line = cart.find((c) => c.product?.id === oi.productId);
-			return line !== undefined && line.quantity === oi.quantity;
-		});
-	}
-
-	const applicableOffers = $derived(offers.filter((o: any) => offerAppliesToCart(o)));
-
-	function applyOffer(offer: (typeof offers)[number]) {
-		const matchedLines = offer.items.map((oi: any) => ({
-			oi,
-			line: cart.find((c) => c.product?.id === oi.productId)!
-		}));
-		const normalTotal = matchedLines.reduce(
-			(sum, m) => sum + m.line.unitPrice * m.line.quantity,
-			0
-		);
-		const target = getOfferTargetPrice(offer);
-		let assigned = 0;
-		matchedLines.forEach((m, idx) => {
-			const isLast = idx === matchedLines.length - 1;
-			const originalSubtotal = m.line.unitPrice * m.line.quantity;
-			const share = isLast
-				? target - assigned
-				: normalTotal > 0
-					? Math.round((originalSubtotal / normalTotal) * target * 100) / 100
-					: 0;
-			assigned += share;
-			m.line.unitPrice = Math.round((share / m.line.quantity) * 100) / 100;
-			m.line.description = `${m.line.description} (oferta: ${offer.name})`;
-		});
-		cart = [...cart];
-	}
-
 	function focusSearch() { setTimeout(() => searchInputEl?.focus(), 50); }
 
 	// --- Cobrar ---
@@ -310,12 +253,13 @@
 		if (isSaving || !canConfirmSale()) return;
 		isSaving = true; saleError = '';
 
-		const items: PosSaleItem[] = cart.map((item) => {
-			if (item.product) {
-				return { productId: item.product.id, quantity: item.quantity };
-			}
-			return { quantity: item.quantity, description: item.description, unitPrice: item.unitPrice };
-		});
+		// Mandamos SIEMPRE unitPrice: si no, el servidor re-precia a lista y la oferta
+		// se pierde entre la pantalla y la venta.
+		const items: PosSaleItem[] = priced.lines.map((line) =>
+			line.productId
+				? { productId: line.productId, quantity: line.quantity, unitPrice: line.unitPrice }
+				: { quantity: line.quantity, description: line.description, unitPrice: line.unitPrice }
+		);
 
 		type PayEntry = { method: 'CASH' | 'CARD' | 'QR'; amount: number };
 		const payments: PayEntry[] = [];
@@ -343,6 +287,7 @@
 			lastPayMode = payMode;
 			lastCashReceived = payMode === 'CASH' ? (parseFloat(cashReceived) || 0) : 0;
 			showPayModal = false; showTicket = true; cart = []; saleCount += 1;
+			refreshOffers();
 		} catch (err) {
 			saleError = err instanceof Error ? err.message : 'Error al registrar la venta.';
 		} finally { isSaving = false; }
@@ -354,6 +299,10 @@
 		CARD: 'Tarjeta',
 		QR: 'QR'
 	};
+
+	// El POS queda abierto todo el día: sin esto, una oferta creada por el admin
+	// recién aparece cuando alguien recarga la pantalla.
+	function refreshOffers() { invalidateAll(); }
 
 	function printTicket() { window.print(); }
 
@@ -411,7 +360,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={handleGlobalKeydown} />
+<svelte:window onkeydown={handleGlobalKeydown} onfocus={refreshOffers} />
 
 {#if !session}
 	<!-- ===================== APERTURA DE CAJA ===================== -->
@@ -633,29 +582,31 @@
 				{/if}
 			</div>
 
-			{#if applicableOffers.length > 0}
-				<div class="border-t bg-amber-50/90 px-4 py-2.5 space-y-1.5 border-amber-200">
-					{#each applicableOffers as offer}
-						{@const targetPrice = getOfferTargetPrice(offer)}
+			{#if appliedOffers.length > 0}
+				<div class="border-t border-emerald-200 bg-emerald-50/90 px-4 py-2.5 space-y-1">
+					{#each appliedOffers as applied}
 						<div class="flex items-center justify-between gap-2">
-							<span class="text-xs text-amber-900">
-								Oferta disponible: <strong>{offer.name}</strong> → <span class="font-bold text-sm text-amber-950">${formatMoney(targetPrice)}</span>
-								{#if offer.discountType === 'PAY_X_GET_Y'}
-									<span class="text-[11px] text-amber-700 ml-1 font-medium">(Pagás {offer.payQuantity} al precio actual)</span>
-								{:else if offer.discountType === 'PERCENTAGE'}
-									<span class="text-[11px] text-violet-700 ml-1 font-medium">({offer.discountPercent}% OFF)</span>
-								{/if}
+							<span class="text-xs text-emerald-900">
+								Oferta aplicada: <strong>{applied.name}</strong>
+								{#if applied.times > 1}<span class="text-[11px] text-emerald-700 ml-1 font-medium">x{applied.times}</span>{/if}
 							</span>
-							<button onclick={() => applyOffer(offer)}
-								class="rounded bg-amber-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-amber-700 shadow-sm transition-colors">
-								Aplicar
-							</button>
+							<span class="text-xs font-bold text-emerald-800">-${formatMoney(applied.discount)}</span>
 						</div>
 					{/each}
 				</div>
 			{/if}
 
 			<div class="border-t">
+				{#if offerDiscount > 0}
+					<div class="flex items-center justify-between px-5 pt-2 text-xs text-gray-500">
+						<span>Subtotal sin ofertas</span>
+						<span class="tabular-nums line-through">${formatMoney(cartListTotal)}</span>
+					</div>
+					<div class="flex items-center justify-between px-5 pb-1 text-xs font-semibold text-emerald-700">
+						<span>Descuento por ofertas</span>
+						<span class="tabular-nums">-${formatMoney(offerDiscount)}</span>
+					</div>
+				{/if}
 				<div class="flex items-center justify-between bg-gray-900 px-5 py-4 text-white">
 					<span class="text-lg font-bold">TOTAL</span>
 					<span class="text-3xl font-black tabular-nums">${formatMoney(cartTotal)}</span>
