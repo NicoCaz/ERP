@@ -9,6 +9,7 @@
 	import UserCogIcon from "@lucide/svelte/icons/user-cog";
 	import ChartColumnIcon from "@lucide/svelte/icons/chart-column";
 	import SettingsIcon from "@lucide/svelte/icons/settings";
+	import SparklesIcon from "@lucide/svelte/icons/sparkles";
 
 	type NavLeaf = { title: string; url: string };
 	type NavGroup = {
@@ -31,6 +32,12 @@
 					url: "/",
 					icon: LayoutDashboardIcon,
 					items: [{ title: "Resumen", url: "/" }]
+				},
+				{
+					title: "Asistente IA",
+					url: "/asistente",
+					icon: SparklesIcon,
+					items: [{ title: "Chat & Consultas", url: "/asistente" }]
 				}
 			]
 		},

@@ -7,6 +7,7 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Separator } from "$lib/components/ui/separator/index.js";
 	import StoreIcon from "@lucide/svelte/icons/store";
+	import SparklesIcon from "@lucide/svelte/icons/sparkles";
 
 	let { children, data } = $props();
 
@@ -38,7 +39,8 @@
 		"empleados": "Pagos a Empleados",
 		"usuarios": "Usuarios",
 		"reportes": "Reportes",
-		"configuracion": "Configuración"
+		"configuracion": "Configuración",
+		"asistente": "Asistente IA"
 	};
 
 	type Crumb = { label: string; href?: string; isCurrent: boolean };
@@ -115,7 +117,18 @@
 				</Breadcrumb.Root>
 			</div>
 
-			<div class="flex items-center gap-2.5 shrink-0">
+			<div class="flex items-center gap-2 shrink-0">
+				<Button
+					variant="outline"
+					size="sm"
+					href="/asistente"
+					class="h-9 items-center gap-1.5 px-2.5 text-xs font-medium border-primary/30 bg-primary/5 text-primary hover:bg-primary/10 hover:text-primary transition-colors"
+					title="Asistente IA"
+				>
+					<SparklesIcon class="size-3.5 text-primary" />
+					<span class="hidden md:inline">Asistente IA</span>
+				</Button>
+
 				<Button
 					variant="outline"
 					size="sm"
