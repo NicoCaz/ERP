@@ -150,12 +150,15 @@ export const orderService = {
       );
 
       // Descontar stock
+      // TEMPORAL: Bypasear límite de stock para venta mayorista (sin tiempo de cargar stock inicial)
+      /*
       await inventoryService.decrementStock(
         tx,
         resolvedItems.map((i) => ({ productId: i.productId, quantity: i.quantity })),
         `order:${order.id}`,
         userId,
       );
+      */
 
       // Procesar pagos
       const paymentTotal = input.payments.reduce((sum, p) => sum + p.amount, 0);

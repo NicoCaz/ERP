@@ -1,76 +1,126 @@
 <script lang="ts" module>
-	type NavLeaf = { title: string; url: string };
-	type NavGroup = { title: string; url: string; items: NavLeaf[] };
+	import LayoutDashboardIcon from "@lucide/svelte/icons/layout-dashboard";
+	import UsersIcon from "@lucide/svelte/icons/users";
+	import PackageIcon from "@lucide/svelte/icons/package";
+	import BoxesIcon from "@lucide/svelte/icons/boxes";
+	import ShoppingCartIcon from "@lucide/svelte/icons/shopping-cart";
+	import TruckIcon from "@lucide/svelte/icons/truck";
+	import ReceiptIcon from "@lucide/svelte/icons/receipt";
+	import UserCogIcon from "@lucide/svelte/icons/user-cog";
+	import ChartColumnIcon from "@lucide/svelte/icons/chart-column";
+	import SettingsIcon from "@lucide/svelte/icons/settings";
 
-	const NAV: NavGroup[] = [
+	type NavLeaf = { title: string; url: string };
+	type NavGroup = {
+		title: string;
+		url: string;
+		icon: any;
+		items: NavLeaf[];
+	};
+	type NavSection = {
+		label: string;
+		groups: NavGroup[];
+	};
+
+	const SECTIONS: NavSection[] = [
 		{
-			title: "Dashboard",
-			url: "/",
-			items: [{ title: "Resumen", url: "/" }]
-		},
-		{
-			title: "Clientes B2B",
-			url: "/clientes",
-			items: [
-				{ title: "Listado de Clientes", url: "/clientes" },
-				{ title: "Nuevo Cliente", url: "/clientes/nuevo" }
+			label: "Principal",
+			groups: [
+				{
+					title: "Dashboard",
+					url: "/",
+					icon: LayoutDashboardIcon,
+					items: [{ title: "Resumen", url: "/" }]
+				}
 			]
 		},
 		{
-			title: "Catálogo",
-			url: "/catalogo/productos",
-			items: [
-				{ title: "Productos", url: "/catalogo/productos" },
-				{ title: "Categorías", url: "/catalogo/categorias" },
-				{ title: "Ofertas", url: "/catalogo/ofertas" }
+			label: "Operaciones",
+			groups: [
+				{
+					title: "Ventas",
+					url: "/ventas/pedidos",
+					icon: ShoppingCartIcon,
+					items: [
+						{ title: "Pedidos", url: "/ventas/pedidos" },
+						{ title: "Nuevo Pedido", url: "/ventas/pedidos/nuevo" }
+					]
+				},
+				{
+					title: "Clientes B2B",
+					url: "/clientes",
+					icon: UsersIcon,
+					items: [
+						{ title: "Listado de Clientes", url: "/clientes" },
+						{ title: "Nuevo Cliente", url: "/clientes/nuevo" }
+					]
+				},
+				{
+					title: "Logística",
+					url: "/logistica",
+					icon: TruckIcon,
+					items: [{ title: "Hojas de Ruta", url: "/logistica" }]
+				}
 			]
 		},
 		{
-			title: "Inventario",
-			url: "/inventario",
-			items: [
-				{ title: "Stock Actual", url: "/inventario" },
-				{ title: "Ajuste Manual", url: "/inventario/ajuste" },
-				{ title: "Movimientos", url: "/inventario/movimientos" },
-				{ title: "Compras", url: "/inventario/compras" },
-				{ title: "Valorizado", url: "/inventario/valorizado" }
+			label: "Gestión & Stock",
+			groups: [
+				{
+					title: "Catálogo",
+					url: "/catalogo/productos",
+					icon: PackageIcon,
+					items: [
+						{ title: "Productos", url: "/catalogo/productos" },
+						{ title: "Categorías", url: "/catalogo/categorias" },
+						{ title: "Ofertas", url: "/catalogo/ofertas" }
+					]
+				},
+				{
+					title: "Inventario",
+					url: "/inventario",
+					icon: BoxesIcon,
+					items: [
+						{ title: "Stock Actual", url: "/inventario" },
+						{ title: "Ajuste Manual", url: "/inventario/ajuste" },
+						{ title: "Movimientos", url: "/inventario/movimientos" },
+						{ title: "Compras", url: "/inventario/compras" },
+						{ title: "Valorizado", url: "/inventario/valorizado" }
+					]
+				},
+				{
+					title: "Gastos",
+					url: "/gastos",
+					icon: ReceiptIcon,
+					items: [
+						{ title: "Gastos Operativos", url: "/gastos" },
+						{ title: "Pagos a empleados", url: "/gastos/empleados" }
+					]
+				}
 			]
 		},
 		{
-			title: "Ventas",
-			url: "/ventas/pedidos",
-			items: [
-				{ title: "Pedidos", url: "/ventas/pedidos" },
-				{ title: "Nuevo Pedido", url: "/ventas/pedidos/nuevo" }
+			label: "Administración",
+			groups: [
+				{
+					title: "Reportes",
+					url: "/reportes",
+					icon: ChartColumnIcon,
+					items: [{ title: "Resumen de Ventas", url: "/reportes" }]
+				},
+				{
+					title: "Usuarios",
+					url: "/usuarios",
+					icon: UserCogIcon,
+					items: [{ title: "Listado", url: "/usuarios" }]
+				},
+				{
+					title: "Configuración",
+					url: "/configuracion",
+					icon: SettingsIcon,
+					items: [{ title: "Ticket y Negocio", url: "/configuracion" }]
+				}
 			]
-		},
-		{
-			title: "Logística",
-			url: "/logistica",
-			items: [{ title: "Hojas de Ruta", url: "/logistica" }]
-		},
-		{
-			title: "Gastos",
-			url: "/gastos",
-			items: [
-				{ title: "Gastos Operativos", url: "/gastos" },
-				{ title: "Pagos a empleados", url: "/gastos/empleados" }
-			]
-		},
-		{
-			title: "Usuarios",
-			url: "/usuarios",
-			items: [{ title: "Listado", url: "/usuarios" }]
-		},
-		{
-			title: "Reportes",
-			url: "/reportes",
-			items: [{ title: "Resumen de Ventas", url: "/reportes" }]
-		},
-		{
-			title: "Configuración",
-			url: "/configuracion",
-			items: [{ title: "Ticket y Negocio", url: "/configuracion" }]
 		}
 	];
 
@@ -87,6 +137,10 @@
 		}
 		return best;
 	}
+
+	function isLeaf(group: NavGroup): boolean {
+		return group.items.length <= 1;
+	}
 </script>
 
 <script lang="ts">
@@ -95,6 +149,7 @@
 	import { cn } from "$lib/utils.js";
 	import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
 	import WarehouseIcon from "@lucide/svelte/icons/warehouse";
+	import StoreIcon from "@lucide/svelte/icons/store";
 	import type { ComponentProps } from "svelte";
 
 	let {
@@ -103,28 +158,29 @@
 		...restProps
 	}: ComponentProps<typeof Sidebar.Root> & { role?: string } = $props();
 
-	let navMain = $derived(
-		NAV.map((item) => {
-			if (item.title !== "Ventas") return item;
-			return {
-				...item,
-				items: item.items.filter((sub) => sub.title !== "Nuevo Pedido" || role !== "ADMIN")
-			};
-		})
+	let sections = $derived(
+		SECTIONS.map((sec) => ({
+			...sec,
+			groups: sec.groups.map((item) => {
+				if (item.title !== "Ventas") return item;
+				return {
+					...item,
+					items: item.items.filter((sub) => sub.title !== "Nuevo Pedido" || role !== "ADMIN")
+				};
+			})
+		}))
 	);
+
+	let allGroups = $derived(sections.flatMap((s) => s.groups));
 
 	let pathname = $derived(page.url.pathname);
 	let activeUrl = $derived.by(() => {
-		const urls = navMain.flatMap((group) => {
+		const urls = allGroups.flatMap((group) => {
 			if (group.items.length <= 1) return [group.url];
 			return group.items.map((leaf) => leaf.url);
 		});
 		return longestMatch(pathname, urls);
 	});
-
-	function isLeaf(group: NavGroup): boolean {
-		return group.items.length <= 1;
-	}
 
 	function groupOwnsActive(group: NavGroup): boolean {
 		if (!activeUrl) return false;
@@ -141,13 +197,13 @@
 					{#snippet child({ props })}
 						<a href="/" {...props}>
 							<div
-								class="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg"
+								class="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg shadow-sm"
 							>
 								<WarehouseIcon class="size-4" />
 							</div>
 							<div class="flex flex-col gap-0.5 leading-none">
-								<span class="font-medium">Sede de Bebidas</span>
-								<span class="text-muted-foreground">Admin</span>
+								<span class="font-semibold text-sm">Sede de Bebidas</span>
+								<span class="text-xs text-muted-foreground">Panel Central</span>
 							</div>
 						</a>
 					{/snippet}
@@ -155,58 +211,96 @@
 			</Sidebar.MenuItem>
 		</Sidebar.Menu>
 	</Sidebar.Header>
+
 	<Sidebar.Content>
-		<Sidebar.Group>
-			<Sidebar.Menu>
-				{#each navMain as item (item.title)}
-					{@const open = groupOwnsActive(item)}
-					<Sidebar.MenuItem>
-						<Sidebar.MenuButton isActive={open} class="cursor-pointer">
-							{#snippet child({ props })}
-								<a
-									href={item.url}
-									{...props}
-									aria-current={isLeaf(item) && open ? "page" : undefined}
-									aria-expanded={!isLeaf(item) ? open : undefined}
+		{#each sections as section (section.label)}
+			<Sidebar.Group>
+				<Sidebar.GroupLabel class="text-xs font-semibold uppercase tracking-wider text-sidebar-foreground/60">
+					{section.label}
+				</Sidebar.GroupLabel>
+				<Sidebar.GroupContent>
+					<Sidebar.Menu>
+						{#each section.groups as item (item.title)}
+							{@const open = groupOwnsActive(item)}
+							{@const Icon = item.icon}
+							<Sidebar.MenuItem>
+								<Sidebar.MenuButton
+									isActive={open}
+									tooltipContent={item.title}
+									class="cursor-pointer font-medium"
 								>
-									{item.title}
-									{#if !isLeaf(item)}
-										<ChevronDownIcon
-											class={cn(
-												"text-muted-foreground ms-auto size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-												open && "rotate-180"
-											)}
-										/>
-									{/if}
-								</a>
-							{/snippet}
-						</Sidebar.MenuButton>
-						{#if !isLeaf(item) && open}
-							<Sidebar.MenuSub>
-								{#each item.items as subItem (subItem.title)}
-									<Sidebar.MenuSubItem>
-										<Sidebar.MenuSubButton
-											isActive={subItem.url === activeUrl}
-											class="cursor-pointer"
+									{#snippet child({ props })}
+										<a
+											href={item.url}
+											{...props}
+											aria-current={isLeaf(item) && open ? "page" : undefined}
+											aria-expanded={!isLeaf(item) ? open : undefined}
 										>
-											{#snippet child({ props })}
-												<a
-													href={subItem.url}
-													{...props}
-													aria-current={subItem.url === activeUrl ? "page" : undefined}
+											<Icon class="size-4 shrink-0 text-sidebar-foreground/70" />
+											<span class="truncate">{item.title}</span>
+											{#if !isLeaf(item)}
+												<ChevronDownIcon
+													class={cn(
+														"text-sidebar-foreground/50 ms-auto size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+														open && "rotate-180"
+													)}
+												/>
+											{/if}
+										</a>
+									{/snippet}
+								</Sidebar.MenuButton>
+								{#if !isLeaf(item) && open}
+									<Sidebar.MenuSub>
+										{#each item.items as subItem (subItem.title)}
+											<Sidebar.MenuSubItem>
+												<Sidebar.MenuSubButton
+													isActive={subItem.url === activeUrl}
+													class="cursor-pointer"
 												>
-													{subItem.title}
-												</a>
-											{/snippet}
-										</Sidebar.MenuSubButton>
-									</Sidebar.MenuSubItem>
-								{/each}
-							</Sidebar.MenuSub>
-						{/if}
-					</Sidebar.MenuItem>
-				{/each}
-			</Sidebar.Menu>
-		</Sidebar.Group>
+													{#snippet child({ props })}
+														<a
+															href={subItem.url}
+															{...props}
+															aria-current={subItem.url === activeUrl ? "page" : undefined}
+														>
+															<span>{subItem.title}</span>
+														</a>
+													{/snippet}
+												</Sidebar.MenuSubButton>
+											</Sidebar.MenuSubItem>
+										{/each}
+									</Sidebar.MenuSub>
+								{/if}
+							</Sidebar.MenuItem>
+						{/each}
+					</Sidebar.Menu>
+				</Sidebar.GroupContent>
+			</Sidebar.Group>
+		{/each}
 	</Sidebar.Content>
+
+	<Sidebar.Footer>
+		<Sidebar.Menu>
+			<Sidebar.MenuItem>
+				<Sidebar.MenuButton
+					size="lg"
+					class="border border-sidebar-border/70 bg-sidebar-accent/30 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-all duration-200"
+				>
+					{#snippet child({ props })}
+						<a href="/caja" {...props} class="flex items-center gap-3">
+							<div class="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+								<StoreIcon class="size-4" />
+							</div>
+							<div class="flex flex-col text-left leading-none">
+								<span class="text-xs font-semibold text-sidebar-foreground">Punto de Venta</span>
+								<span class="text-[11px] text-muted-foreground">Ir a Caja / POS</span>
+							</div>
+						</a>
+					{/snippet}
+				</Sidebar.MenuButton>
+			</Sidebar.MenuItem>
+		</Sidebar.Menu>
+	</Sidebar.Footer>
+
 	<Sidebar.Rail />
 </Sidebar.Root>

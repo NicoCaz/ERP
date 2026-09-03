@@ -1,8 +1,13 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import AppSidebar from "$lib/components/app-sidebar.svelte";
 	import NavUser from "$lib/components/nav-user.svelte";
 	import * as Sidebar from "$lib/components/ui/sidebar/index.js";
+	import * as Breadcrumb from "$lib/components/ui/breadcrumb/index.js";
+	import { Button } from "$lib/components/ui/button/index.js";
 	import { Separator } from "$lib/components/ui/separator/index.js";
+	import StoreIcon from "@lucide/svelte/icons/store";
+
 	let { children, data } = $props();
 
 	const ROLE_LABELS: Record<string, string> = {
@@ -11,28 +16,123 @@
 		CAJERO_LOCAL: 'Cajero Local',
 		CAJERO_DISTRIBUIDORA: 'Cajero Distribuidora'
 	};
+
+	const ROUTE_TITLES: Record<string, string> = {
+		"clientes": "Clientes B2B",
+		"catalogo": "Catálogo",
+		"productos": "Productos",
+		"categorias": "Categorías",
+		"ofertas": "Ofertas",
+		"inventario": "Inventario",
+		"ajuste": "Ajuste Manual",
+		"movimientos": "Movimientos",
+		"compras": "Compras",
+		"valorizado": "Valorizado",
+		"ventas": "Ventas",
+		"pedidos": "Pedidos",
+		"nuevo": "Nuevo",
+		"nueva": "Nueva",
+		"logistica": "Logística",
+		"hojas": "Hojas de Ruta",
+		"gastos": "Gastos",
+		"empleados": "Pagos a Empleados",
+		"usuarios": "Usuarios",
+		"reportes": "Reportes",
+		"configuracion": "Configuración"
+	};
+
+	type Crumb = { label: string; href?: string; isCurrent: boolean };
+
+	const breadcrumbs = $derived.by((): Crumb[] => {
+		const pathname = page.url.pathname;
+		if (pathname === "/" || pathname === "") {
+			return [{ label: "Dashboard", isCurrent: true }];
+		}
+
+		const parts = pathname.split("/").filter(Boolean);
+		const crumbs: Crumb[] = [{ label: "Inicio", href: "/", isCurrent: false }];
+
+		let accumulated = "";
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i];
+			accumulated += `/${part}`;
+			const isLast = i === parts.length - 1;
+
+			let label = ROUTE_TITLES[part.toLowerCase()];
+			if (!label) {
+				if (/^\d+$/.test(part)) {
+					label = `#${part}`;
+				} else {
+					label = decodeURIComponent(part).replace(/-/g, " ");
+					label = label.charAt(0).toUpperCase() + label.slice(1);
+				}
+			}
+
+			let linkHref = accumulated;
+			if (part === "catalogo") linkHref = "/catalogo/productos";
+			if (part === "ventas") linkHref = "/ventas/pedidos";
+
+			crumbs.push({
+				label,
+				href: isLast ? undefined : linkHref,
+				isCurrent: isLast
+			});
+		}
+
+		return crumbs;
+	});
 </script>
 
 <Sidebar.Provider>
 	<AppSidebar role={data.user?.role} />
 	<Sidebar.Inset>
-		<header class="bg-background flex h-14 shrink-0 items-center gap-3 border-b px-4">
-			<Sidebar.Trigger class="size-11 cursor-pointer" />
-			<Separator orientation="vertical" class="h-5" />
-			<a
-				href="/"
-				class="text-foreground min-w-0 cursor-pointer truncate text-sm font-semibold outline-none transition-opacity duration-200 hover:opacity-80 focus-visible:ring-ring/50 rounded-sm focus-visible:ring-3"
-			>
-				Sede de Bebidas
-			</a>
-			{#if data.user}
-				<div class="ms-auto">
+		<header class="bg-background sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 transition-[width,height] ease-linear">
+			<div class="flex items-center gap-2 overflow-hidden">
+				<Sidebar.Trigger class="-ml-1 size-9 cursor-pointer" />
+				<Separator orientation="vertical" class="mr-2 h-4" />
+				<Breadcrumb.Root>
+					<Breadcrumb.List class="text-sm font-medium">
+						{#each breadcrumbs as crumb, i (i)}
+							{#if i > 0}
+								<Breadcrumb.Separator />
+							{/if}
+							<Breadcrumb.Item>
+								{#if crumb.isCurrent}
+									<Breadcrumb.Page class="font-semibold text-foreground truncate max-w-44 sm:max-w-none">
+										{crumb.label}
+									</Breadcrumb.Page>
+								{:else}
+									<Breadcrumb.Link
+										href={crumb.href}
+										class="text-muted-foreground hover:text-foreground transition-colors truncate max-w-28 sm:max-w-none"
+									>
+										{crumb.label}
+									</Breadcrumb.Link>
+								{/if}
+							</Breadcrumb.Item>
+						{/each}
+					</Breadcrumb.List>
+				</Breadcrumb.Root>
+			</div>
+
+			<div class="flex items-center gap-2.5 shrink-0">
+				<Button
+					variant="outline"
+					size="sm"
+					href="/caja"
+					class="hidden h-9 items-center gap-1.5 px-3 text-xs font-medium sm:inline-flex border-border/80 hover:bg-accent hover:text-accent-foreground"
+				>
+					<StoreIcon class="size-3.5 text-muted-foreground" />
+					<span>Punto de Venta</span>
+				</Button>
+
+				{#if data.user}
 					<NavUser
 						user={data.user}
 						roleLabel={ROLE_LABELS[data.user.role] ?? data.user.role}
 					/>
-				</div>
-			{/if}
+				{/if}
+			</div>
 		</header>
 		<div class="flex flex-1 flex-col gap-4 p-4">
 			{@render children()}

@@ -4,7 +4,8 @@
 		posService,
 		type PosProduct,
 		type SaleResponse,
-		type PosSaleItem
+		type PosSaleItem,
+		type CashSession
 	} from '$lib/services/pos.service';
 	import CajaMovementModal from '$lib/components/caja/caja-movement-modal.svelte';
 	import CajaCloseModal from '$lib/components/caja/caja-close-modal.svelte';
@@ -21,12 +22,13 @@
 		unitPrice: number;
 	};
 
-	const token = data.token ?? undefined;
-	const opts = { token };
-	const settings = data.settings;
+	const token = $derived(data.token ?? undefined);
+	const opts = $derived({ token });
+	const settings = $derived(data.settings);
 
 	// --- Estado ---
-	let session = $state(data.session);
+	// svelte-ignore state_referenced_locally
+	let session = $state<any>(data.session);
 	let openingCashInput = $state('');
 	let openError = $state('');
 
@@ -43,7 +45,7 @@
 	let montoDescription = $state('');
 	let montoAmount = $state('');
 
-	// Cobrar modal
+	// Cobro modal
 	let showPayModal = $state(false);
 	let payMode = $state<'CASH' | 'CARD' | 'QR' | 'SPLIT'>('CASH');
 	let cashReceived = $state('');
@@ -52,7 +54,6 @@
 	let emitFactura = $state(false);
 	let saleError = $state('');
 	let isSaving = $state(false);
-	let cardSurchargePercent = $state(0);
 
 	// Ticket post-venta
 	let lastSale = $state<SaleResponse | null>(null);
@@ -97,6 +98,8 @@
 		return cartTotal - c - d;
 	});
 
+	const cardSurchargePercent = $derived(Number(settings.cardSurchargePercent) || 0);
+
 	const cardPortion = $derived(() => {
 		if (payMode === 'CASH') return 0;
 		if (payMode === 'CARD') return cartTotal;
@@ -104,13 +107,7 @@
 		return 0;
 	});
 
-	const surchargePercent = $derived.by(() => {
-		const n = Number(cardSurchargePercent);
-		if (!Number.isFinite(n) || n < 0) return 0;
-		return n;
-	});
-
-	const cardSurcharge = $derived(() => cardPortion() * (surchargePercent / 100));
+	const cardSurcharge = $derived(() => cardPortion() * (cardSurchargePercent / 100));
 
 	const totalToCharge = $derived(() => cartTotal + cardSurcharge());
 
@@ -129,13 +126,11 @@
 			const received = parseFloat(cashReceived);
 			return !isNaN(received) && received >= cartTotal;
 		}
-		if (payMode === 'CARD') {
-			return surchargePercent >= 0 && surchargePercent <= 100;
-		}
+		if (payMode === 'CARD') return true;
 		if (payMode === 'SPLIT') {
 			const c = parseFloat(splitCash) || 0;
 			const d = parseFloat(splitCard) || 0;
-			return Math.abs(c + d - cartTotal) < 0.01 && c >= 0 && d >= 0 && surchargePercent >= 0 && surchargePercent <= 100;
+			return Math.abs(c + d - cartTotal) < 0.01 && c >= 0 && d >= 0;
 		}
 		return false;
 	});
@@ -230,7 +225,36 @@
 	function clearCart() { cart = []; focusSearch(); }
 
 	// --- Ofertas (aplicación manual del cajero) ---
-	const offers = data.offers ?? [];
+	const offers = $derived(data.offers ?? []);
+
+	function resolveProductPrice(product: any): number {
+		if (!product) return 0;
+		if (Array.isArray(product.prices) && product.prices.length > 0) {
+			const def = product.prices.find((p: any) => p.priceTier?.isDefault);
+			return Number(def?.price ?? product.prices[0]?.price ?? 0);
+		}
+		return Number(product.price || 0);
+	}
+
+	function getOfferTargetPrice(offer: (typeof offers)[number]): number {
+		if (offer.discountType === 'PAY_X_GET_Y' && offer.payQuantity) {
+			const item = offer.items?.[0];
+			if (item) {
+				const line = cart.find((c) => c.product?.id === item.productId);
+				const unitPrice = line ? line.unitPrice : resolveProductPrice(item.product);
+				return Math.round(Number(offer.payQuantity) * unitPrice * 100) / 100;
+			}
+		}
+		if (offer.discountType === 'PERCENTAGE' && offer.discountPercent) {
+			const normalTotal = (offer.items ?? []).reduce((sum: number, oi: any) => {
+				const line = cart.find((c) => c.product?.id === oi.productId);
+				const unitPrice = line ? line.unitPrice : resolveProductPrice(oi.product);
+				return sum + unitPrice * oi.quantity;
+			}, 0);
+			return Math.round(normalTotal * (1 - Number(offer.discountPercent) / 100) * 100) / 100;
+		}
+		return Number(offer.totalPrice);
+	}
 
 	// ponytail: exige cantidad EXACTA por producto (no reparte oferta+precio normal en una misma línea).
 	function offerAppliesToCart(offer: (typeof offers)[number]) {
@@ -251,7 +275,7 @@
 			(sum, m) => sum + m.line.unitPrice * m.line.quantity,
 			0
 		);
-		const target = Number(offer.totalPrice);
+		const target = getOfferTargetPrice(offer);
 		let assigned = 0;
 		matchedLines.forEach((m, idx) => {
 			const isLast = idx === matchedLines.length - 1;
@@ -274,7 +298,7 @@
 	function startPayment() {
 		if (cart.length === 0) return;
 		saleError = ''; payMode = 'CASH'; cashReceived = String(cartTotal);
-		splitCash = ''; splitCard = ''; cardSurchargePercent = 0;
+		splitCash = ''; splitCard = '';
 		emitFactura = false; showPayModal = true;
 		setTimeout(() => {
 			const el = document.getElementById('pay-cash-input');
@@ -313,7 +337,6 @@
 					// Solo aplica al efectivo puro: el servidor ignora este flag cuando
 					// entra un cobro electrónico.
 					emitInvoice: isPureCash ? emitFactura : undefined,
-					cardSurchargePercent: payMode === 'CASH' || payMode === 'QR' ? 0 : surchargePercent
 				},
 				opts
 			);
@@ -611,14 +634,20 @@
 			</div>
 
 			{#if applicableOffers.length > 0}
-				<div class="border-t bg-amber-50 px-4 py-2 space-y-1">
+				<div class="border-t bg-amber-50/90 px-4 py-2.5 space-y-1.5 border-amber-200">
 					{#each applicableOffers as offer}
+						{@const targetPrice = getOfferTargetPrice(offer)}
 						<div class="flex items-center justify-between gap-2">
-							<span class="text-xs text-amber-800">
-								Oferta disponible: <strong>{offer.name}</strong> → ${formatMoney(Number(offer.totalPrice))}
+							<span class="text-xs text-amber-900">
+								Oferta disponible: <strong>{offer.name}</strong> → <span class="font-bold text-sm text-amber-950">${formatMoney(targetPrice)}</span>
+								{#if offer.discountType === 'PAY_X_GET_Y'}
+									<span class="text-[11px] text-amber-700 ml-1 font-medium">(Pagás {offer.payQuantity} al precio actual)</span>
+								{:else if offer.discountType === 'PERCENTAGE'}
+									<span class="text-[11px] text-violet-700 ml-1 font-medium">({offer.discountPercent}% OFF)</span>
+								{/if}
 							</span>
 							<button onclick={() => applyOffer(offer)}
-								class="rounded bg-amber-500 px-2 py-1 text-xs font-bold text-white hover:bg-amber-600">
+								class="rounded bg-amber-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-amber-700 shadow-sm transition-colors">
 								Aplicar
 							</button>
 						</div>
@@ -670,12 +699,13 @@
 	<!-- ===================== MODAL COBRAR ===================== -->
 	{#if showPayModal}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" onclick={(e) => { if (e.target === e.currentTarget) showPayModal = false; }} onkeydown={(e) => { if (e.key === 'Escape') showPayModal = false; }}>
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => { if (e.target === e.currentTarget) showPayModal = false; }} onkeydown={(e) => { if (e.key === 'Escape') showPayModal = false; }}>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" onclick={(e) => e.stopPropagation()}>
 				<div class="mb-4 flex items-center justify-between">
 					<h3 class="text-lg font-bold">Cobrar</h3>
-					<button onclick={() => { showPayModal = false; focusSearch(); }} class="text-gray-400 hover:text-gray-600">
+					<button onclick={() => { showPayModal = false; focusSearch(); }} class="text-gray-400 hover:text-gray-600" aria-label="Cerrar modal">
 						<svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
 					</button>
 				</div>
@@ -683,31 +713,15 @@
 					<p class="text-xs text-gray-400">Total a cobrar</p>
 					<p class="text-3xl font-black text-white tabular-nums">${formatMoney(totalToCharge())}</p>
 					{#if cardSurcharge() > 0}
-						<p class="text-[11px] text-amber-400">incluye recargo tarjeta ${formatMoney(cardSurcharge())} ({surchargePercent}%)</p>
+						<p class="text-[11px] text-amber-400">incluye recargo tarjeta ${formatMoney(cardSurcharge())} ({cardSurchargePercent}%)</p>
 					{/if}
 				</div>
 				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
 					<button onclick={() => { payMode = 'CASH'; cashReceived = String(cartTotal); }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Efectivo</button>
 					<button onclick={() => { payMode = 'CARD'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Tarjeta</button>
-					<button onclick={() => { payMode = 'QR'; cardSurchargePercent = 0; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'QR' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">QR</button>
+					<button onclick={() => { payMode = 'QR'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'QR' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">QR</button>
 					<button onclick={() => { payMode = 'SPLIT'; splitCash = ''; splitCard = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Mixto</button>
 				</div>
-
-				{#if payMode === 'CARD' || payMode === 'SPLIT'}
-					<div class="mb-4">
-						<label for="pay-card-surcharge" class="mb-1 block text-xs font-medium text-gray-500">Recargo tarjeta (%)</label>
-						<input
-							id="pay-card-surcharge"
-							type="number"
-							step="0.01"
-							min="0"
-							max="100"
-							bind:value={cardSurchargePercent}
-							class="w-full rounded-lg border py-2.5 px-3 text-sm font-medium focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-						/>
-						<p class="mt-1 text-[11px] text-gray-400">Se suma a esta venta. 0 = sin recargo. Nunca descuento.</p>
-					</div>
-				{/if}
 
 				{#if payMode === 'CASH'}
 					<div class="space-y-3">
@@ -733,7 +747,7 @@
 					<div class="rounded-lg bg-blue-50 p-4 text-center">
 						<p class="text-sm text-blue-700">Se cobrará <span class="font-bold">${formatMoney(totalToCharge())}</span> con tarjeta.</p>
 						{#if cardSurcharge() > 0}
-							<p class="text-xs text-blue-500 mt-1">Base ${formatMoney(cartTotal)} + recargo {surchargePercent}% (${formatMoney(cardSurcharge())})</p>
+							<p class="text-xs text-blue-500 mt-1">Base ${formatMoney(cartTotal)} + recargo {cardSurchargePercent}% (${formatMoney(cardSurcharge())})</p>
 						{/if}
 					</div>
 				{:else if payMode === 'QR'}
@@ -767,7 +781,7 @@
 							</p>
 						{/if}
 						{#if cardSurcharge() > 0}
-							<p class="text-center text-xs text-blue-600">Recargo tarjeta {surchargePercent}%: ${formatMoney(cardSurcharge())} → total ${formatMoney(totalToCharge())}</p>
+							<p class="text-center text-xs text-blue-600">Recargo tarjeta {cardSurchargePercent}%: ${formatMoney(cardSurcharge())} → total ${formatMoney(totalToCharge())}</p>
 						{/if}
 					</div>
 				{/if}
@@ -834,8 +848,9 @@
 	<!-- ===================== MODAL MONTO SUELTO ===================== -->
 	{#if showMontoModal}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" onclick={(e) => { if (e.target === e.currentTarget) showMontoModal = false; }} onkeydown={(e) => { if (e.key === 'Escape') showMontoModal = false; }}>
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => { if (e.target === e.currentTarget) showMontoModal = false; }} onkeydown={(e) => { if (e.key === 'Escape') showMontoModal = false; }}>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl" onclick={(e) => e.stopPropagation()}>
 				<h3 class="mb-4 text-lg font-bold">Monto suelto</h3>
 				<p class="mb-3 text-xs text-gray-500">Agregá un monto libre al ticket sin asociar a un producto.</p>
@@ -880,8 +895,9 @@
 	<!-- ===================== SHORTCUTS OVERLAY ===================== -->
 	{#if showShortcuts}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" onclick={() => { showShortcuts = false; }} onkeydown={(e) => { if (e.key === 'Escape') showShortcuts = false; }}>
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 print:hidden" role="dialog" aria-modal="true" tabindex="-1" onclick={() => { showShortcuts = false; }} onkeydown={(e) => { if (e.key === 'Escape') showShortcuts = false; }}>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl" onclick={(e) => e.stopPropagation()}>
 				<h3 class="mb-4 text-lg font-bold">Atajos de teclado</h3>
 				<div class="space-y-2 text-sm">

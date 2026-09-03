@@ -174,14 +174,14 @@ que una emisión fallida sale marcada.
 | Método | Recargo | Comprobante |
 |---|---|---|
 | `CASH` | no | opcional |
-| `CARD` | sí, % por venta → `Payment.surcharge` | obligatorio |
+| `CARD` | sí, % fijo global de Settings → `Payment.surcharge` | obligatorio |
 | `QR` | no | obligatorio |
 
 `QR` es un medio propio, no un alias de `CARD`: se concilia contra otro proveedor
 y aparece separado en el arqueo de cierre y en los resúmenes.
 
-El recargo de tarjeta es **por venta**, no global: se carga en el modal de cobro
-(0 = sin recargo, nunca descuento). `Payment.amount` guarda base + recargo,
+El recargo de tarjeta es **fijo global** configurado en `Settings.cardSurchargePercent`
+y no puede modificarse desde la caja. `Payment.amount` guarda base + recargo,
 `Payment.surcharge` guarda el recargo solo, y `Order.total` queda en la base.
 Por eso el resumen del día tiene columnas **Total** y **Cobrado** separadas.
 
@@ -190,11 +190,15 @@ mostrador. Sí en la caja distribuidora.
 
 ---
 
-## Ofertas
+## Ofertas y Combos
 
-`Offer` define un precio total fijo cuando el carrito cumple las cantidades de
-todos sus `OfferItem`. **Las aplica el cajero a mano**: la pantalla muestra las
-ofertas aplicables y un botón "Aplicar" que reparte el precio entre las líneas.
+`Offer` define precios especiales cuando el carrito cumple las cantidades de sus `OfferItem`.
+Soporta tres modalidades:
+1. `PAY_X_GET_Y` (Promos estilo 3x2 / Llevá X Pagá Y): atadas al precio de lista vigente del producto en el catálogo (`payQuantity * unitPrice`).
+2. `PERCENTAGE` (Combos con % de descuento): atados a la suma de precios de lista vigentes de sus productos (`listTotal * (1 - discountPercent / 100)`).
+3. `FIXED`: precio total fijo en pesos (escalas por volumen o combos cerrados).
+
+**Las aplica el cajero a mano**: la pantalla de caja muestra las ofertas aplicables según el carrito, calcula el precio dinámico vigente y con el botón "Aplicar" distribuye el importe proporcionalmente entre las líneas correspondientes, etiquetando la descripción con `(oferta: ...)`.
 
 > Discrepancia conocida: la pantalla exige cantidad **exacta** por producto,
 > mientras `offersService.getApplicableOffers` usa `>=`. Esa función no la llama

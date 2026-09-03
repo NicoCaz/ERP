@@ -181,13 +181,16 @@ enum OfferType {
 // Precio fijo total cuando el carrito cumple las cantidades de todos los OfferItem.
 // QTY_BREAK: un solo OfferItem (ej. 3 cervezas -> $1000 total). COMBO: varios OfferItem (ej. 1 cerveza + 1 vino -> $2500 total).
 model Offer {
-  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name       String
-  type       OfferType
-  totalPrice Decimal     @db.Decimal(12, 2)
-  isActive   Boolean     @default(true)
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @default(now()) @updatedAt
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name            String
+  type            OfferType
+  totalPrice      Decimal     @default(0) @db.Decimal(12, 2)
+  discountType    String      @default("FIXED")
+  payQuantity     Int?
+  discountPercent Decimal?    @db.Decimal(5, 2)
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @default(now()) @updatedAt
 
   items      OfferItem[]
 }

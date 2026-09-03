@@ -12,11 +12,30 @@ export interface OfferItemInput {
   quantity: number;
 }
 
+export interface OfferDataInput {
+  name: string;
+  type: 'QTY_BREAK' | 'COMBO';
+  totalPrice?: number;
+  discountType?: 'FIXED' | 'PAY_X_GET_Y' | 'PERCENTAGE';
+  payQuantity?: number | null;
+  discountPercent?: number | null;
+  items: OfferItemInput[];
+}
+
 export const offersService = {
   async getOffers(includeInactive = false) {
     return db.query.offers.findMany({
       where: includeInactive ? undefined : eq(schema.offers.isActive, true),
-      with: { items: { with: { product: { columns: { id: true, name: true } } } } },
+      with: {
+        items: {
+          with: {
+            product: {
+              columns: { id: true, name: true },
+              with: { prices: { with: { priceTier: true } } },
+            },
+          },
+        },
+      },
       orderBy: (o, { desc }) => desc(o.createdAt),
     });
   },
@@ -24,18 +43,22 @@ export const offersService = {
   async getOfferById(id: string) {
     const offer = await db.query.offers.findFirst({
       where: eq(schema.offers.id, id),
-      with: { items: { with: { product: { columns: { id: true, name: true } } } } },
+      with: {
+        items: {
+          with: {
+            product: {
+              columns: { id: true, name: true },
+              with: { prices: { with: { priceTier: true } } },
+            },
+          },
+        },
+      },
     });
     if (!offer) throw OfferNotFoundError();
     return offer;
   },
 
-  async createOffer(data: {
-    name: string;
-    type: 'QTY_BREAK' | 'COMBO';
-    totalPrice: number;
-    items: OfferItemInput[];
-  }) {
+  async createOffer(data: OfferDataInput) {
     if (!data.items.length) throw OfferNeedsItemsError();
 
     const created = await this.createOffers([data]);
@@ -44,14 +67,7 @@ export const offersService = {
     return offer;
   },
 
-  async createOffers(
-    offers: Array<{
-      name: string;
-      type: 'QTY_BREAK' | 'COMBO';
-      totalPrice: number;
-      items: OfferItemInput[];
-    }>,
-  ) {
+  async createOffers(offers: OfferDataInput[]) {
     if (offers.some((o) => !o.items.length)) throw OfferNeedsItemsError();
 
     return db.transaction(async (tx) => {
@@ -63,7 +79,10 @@ export const offersService = {
           .values({
             name: data.name,
             type: data.type,
-            totalPrice: String(data.totalPrice),
+            totalPrice: String(data.totalPrice ?? 0),
+            discountType: data.discountType ?? 'FIXED',
+            payQuantity: data.payQuantity ?? null,
+            discountPercent: data.discountPercent !== undefined && data.discountPercent !== null ? String(data.discountPercent) : null,
             updatedAt: now,
           })
           .returning();
@@ -81,10 +100,7 @@ export const offersService = {
     });
   },
 
-  async updateOffer(
-    id: string,
-    data: { name: string; type: 'QTY_BREAK' | 'COMBO'; totalPrice: number; items: OfferItemInput[] },
-  ) {
+  async updateOffer(id: string, data: OfferDataInput) {
     if (!data.items.length) throw OfferNeedsItemsError();
 
     return db.transaction(async (tx) => {
@@ -93,7 +109,10 @@ export const offersService = {
         .set({
           name: data.name,
           type: data.type,
-          totalPrice: String(data.totalPrice),
+          totalPrice: String(data.totalPrice ?? 0),
+          discountType: data.discountType ?? 'FIXED',
+          payQuantity: data.payQuantity ?? null,
+          discountPercent: data.discountPercent !== undefined && data.discountPercent !== null ? String(data.discountPercent) : null,
           updatedAt: new Date(),
         })
         .where(eq(schema.offers.id, id))

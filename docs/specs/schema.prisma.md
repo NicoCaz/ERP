@@ -80,7 +80,7 @@ Drizzle las nombra literal (`pgTable("Order", ...)`).
 | Modelo | Para qué | Notas |
 |---|---|---|
 | `User` | Acceso | `UserRole` de 4 valores. Sin borrado: `isActive=false` |
-| `Settings` | Config del negocio | Fila única. `cardSurchargePercent` **existe pero no se usa**: el recargo se carga por venta |
+| `Settings` | Config del negocio | Fila única. `cardSurchargePercent`: recargo fijo global para pagos con tarjeta (no editable desde caja) |
 | `Invoice` | Comprobante ARCA | `isMock` default **`true`**. Ver [`feature-arca.md`](feature-arca.md) |
 
 ---

@@ -140,7 +140,7 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
   <li>Elegir medio de pago:
     <ul>
       <li><strong>Efectivo</strong> — se carga el <em>efectivo recibido</em> y el sistema calcula el <strong>vuelto</strong>.</li>
-      <li><strong>Tarjeta</strong> — en el cobro se carga el recargo (%) de esa venta (0 = sin recargo).</li>
+      <li><strong>Tarjeta</strong> — aplica automáticamente el recargo fijo configurado (no modificable desde caja).</li>
       <li><strong>QR</strong> — se cobra el total sin recargo. Confirmar que el pago figure <em>aprobado</em> en la app antes de seguir.</li>
       <li><strong>Mixto</strong> — parte en efectivo y parte con tarjeta.</li>
     </ul>
@@ -236,15 +236,17 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
 </ul>
 <div class="box">Cada producto es <strong>una unidad de stock</strong>: un pack de 6 que se vende como tal se carga como su propio producto.</div>
 
-<h3>Ofertas <span class="path">/catalogo/ofertas</span></h3>
-<p>Una oferta es un <strong>precio total fijo</strong> para una combinación de productos: "3 Coca 2.25L = $X", o "1 Fernet + 2 Coca = $Y". Los productos siguen siendo los mismos; no se crea nada nuevo en el catálogo.</p>
+<h3>Ofertas y Combos <span class="path">/catalogo/ofertas</span></h3>
+<p>Permite crear promociones por cantidad y combos aplicables en el mostrador sin alterar el catálogo:</p>
 <ul>
-  <li><strong>Nueva Oferta</strong>: nombre, tipo (por cantidad o combo), los productos con su cantidad, y el precio total.</li>
-  <li>En la caja aparece un aviso cuando el ticket cumple la oferta, con un botón <strong>Aplicar</strong>.</li>
-  <li>Se prende y apaga con <em>Activa</em>. No tiene fecha de vigencia.</li>
+  <li><strong>Promo estilo 3x2 (Llevá X, Pagá Y)</strong>: atada al precio de lista del producto original. Al venderse, se cobra la cantidad fijada (ej. en un 3x2 se cobran 2 unidades) al precio vigente de lista, recalculándose sola si el producto sube de precio.</li>
+  <li><strong>Combo de productos</strong>: varios productos distintos juntos, cobrados a precio fijo o con un % de descuento sobre la suma de sus precios de lista.</li>
+  <li><strong>Escala de cantidad fija</strong>: varios niveles de volumen del mismo producto a un precio fijo en pesos.</li>
+  <li>En la caja aparece un aviso cuando el ticket cumple la oferta, con su precio vigente recalculado y el botón <strong>Aplicar</strong>.</li>
+  <li>Se prende y apaga con <em>Activa</em> / <em>Desactivar</em>.</li>
 </ul>
 <div class="box warn">
-<strong>La oferta no se aplica sola.</strong> El cajero tiene que tocar <strong>Aplicar</strong>: si no lo hace, el cliente paga precio de lista. Y hoy la cantidad tiene que ser <em>exacta</em> — con una oferta de 6 unidades, un ticket de 7 no la dispara.
+<strong>La oferta no se aplica sola.</strong> El cajero tiene que tocar <strong>Aplicar</strong>: si no lo hace, el cliente paga precio de lista. Y hoy la cantidad tiene que ser <em>exacta</em> — con una oferta de 3 unidades, un ticket de 4 no la dispara sola.
 </div>
 
 <h2>7. Backoffice: Inventario</h2>
@@ -374,6 +376,7 @@ Sin los gastos cargados, el reporte de ganancia miente: muestra el margen bruto 
   <li><strong>Nombre del Negocio</strong>, <strong>Dirección</strong>, <strong>Teléfono</strong> — encabezado del ticket.</li>
   <li><strong>Pie de Ticket</strong> — texto libre al final del comprobante.</li>
   <li><strong>WhatsApp</strong> — número para el catálogo / contacto.</li>
+  <li><strong>Recargo Tarjeta (%)</strong> — porcentaje fijo aplicado automáticamente a cobros con tarjeta en caja.</li>
 </ul>
 
 <h2>14. Comprobantes</h2>

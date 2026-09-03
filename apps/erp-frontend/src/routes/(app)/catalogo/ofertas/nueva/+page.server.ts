@@ -27,6 +27,15 @@ function productNameById(
 	return products.find((p) => p.id === productId)?.name ?? 'Producto';
 }
 
+function resolveProductPrice(product: any): number {
+	if (!product) return 0;
+	if (Array.isArray(product.prices) && product.prices.length > 0) {
+		const def = product.prices.find((p: any) => p.priceTier?.isDefault);
+		return Number(def?.price ?? product.prices[0]?.price ?? 0);
+	}
+	return Number(product.price || 0);
+}
+
 function offerName(base: string, productName: string, qty: number, multiple: boolean): string {
 	const stem = base.trim() || productName;
 	return multiple ? `${stem} x${qty}` : stem;
@@ -43,7 +52,28 @@ export const actions: Actions = {
 		}
 
 		try {
-			if (form.data.type === 'QTY_BREAK') {
+			if (form.data.discountType === 'PAY_X_GET_Y') {
+				const items = JSON.parse(form.data.itemsJson) as Array<{ productId: string; quantity: number }>;
+				if (!Array.isArray(items) || items.length === 0) {
+					return fail(400, { form, error: 'Seleccioná el producto para la promoción.' });
+				}
+				const item = items[0];
+				const prod = products.find((p) => p.id === item.productId);
+				const buyQty = item.quantity;
+				const payQty = form.data.payQuantity || 1;
+				const prodPrice = resolveProductPrice(prod);
+				const initialPrice = Math.round(prodPrice * payQty * 100) / 100;
+				const name = form.data.name.trim() || `${buyQty}x${payQty} ${prod?.name ?? 'Producto'}`;
+
+				await offersService.createOffer({
+					name,
+					type: 'QTY_BREAK',
+					discountType: 'PAY_X_GET_Y',
+					payQuantity: payQty,
+					totalPrice: initialPrice,
+					items: [{ productId: item.productId, quantity: buyQty }]
+				});
+			} else if (form.data.type === 'QTY_BREAK') {
 				const scales = JSON.parse(form.data.itemsJson) as QtyScaleInput[];
 				if (!Array.isArray(scales) || scales.length === 0) {
 					return fail(400, { form, error: 'Agregá al menos una escala de cantidad.' });
@@ -65,20 +95,33 @@ export const actions: Actions = {
 							multiple
 						),
 						type: 'QTY_BREAK',
+						discountType: 'FIXED',
 						totalPrice: scale.totalPrice,
 						items: [{ productId: scale.productId, quantity: scale.quantity }]
 					}))
 				);
 			} else {
+				// COMBO
 				const items = JSON.parse(form.data.itemsJson) as ComboItemInput[];
 				if (!Array.isArray(items) || items.length === 0) {
 					return fail(400, { form, error: 'Agregá al menos un producto al combo.' });
 				}
 
+				let computedTotalPrice = form.data.totalPrice;
+				if (form.data.discountType === 'PERCENTAGE' && form.data.discountPercent) {
+					const normalTotal = items.reduce((sum, item) => {
+						const prod = products.find((p) => p.id === item.productId);
+						return sum + resolveProductPrice(prod) * item.quantity;
+					}, 0);
+					computedTotalPrice = Math.round(normalTotal * (1 - form.data.discountPercent / 100) * 100) / 100;
+				}
+
 				await offersService.createOffer({
 					name: form.data.name.trim(),
 					type: 'COMBO',
-					totalPrice: form.data.totalPrice,
+					discountType: form.data.discountType,
+					discountPercent: form.data.discountPercent,
+					totalPrice: computedTotalPrice,
 					items
 				});
 			}

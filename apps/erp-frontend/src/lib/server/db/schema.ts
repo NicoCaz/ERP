@@ -137,12 +137,15 @@ export const productPrices = pgTable("ProductPrice", {
   ...timestamps,
 });
 
-// Precio fijo total cuando el carrito cumple las cantidades de todos los OfferItem.
+// Precio fijo o descuento (3x2, %, etc.) cuando el carrito cumple las cantidades de todos los OfferItem.
 export const offers = pgTable("Offer", {
   id: uuidPk(),
   name: text("name").notNull(),
   type: offerTypeEnum("type").notNull(),
-  totalPrice: numeric("totalPrice", { precision: 12, scale: 2 }).notNull(),
+  totalPrice: numeric("totalPrice", { precision: 12, scale: 2 }).notNull().default("0"),
+  discountType: text("discountType").notNull().default("FIXED"),
+  payQuantity: integer("payQuantity"),
+  discountPercent: numeric("discountPercent", { precision: 5, scale: 2 }),
   isActive: boolean("isActive").notNull().default(true),
   ...timestamps,
 });

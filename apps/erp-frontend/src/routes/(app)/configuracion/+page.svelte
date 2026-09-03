@@ -9,6 +9,7 @@
 		phone: string;
 		ticketFooter: string;
 		whatsappNumber: string;
+		cardSurchargePercent: number;
 	}
 
 	interface PageData {
@@ -23,6 +24,7 @@
 	let phone = $state(data.settings.phone);
 	let ticketFooter = $state(data.settings.ticketFooter);
 	let whatsappNumber = $state(data.settings.whatsappNumber);
+	let cardSurchargePercent = $state(data.settings.cardSurchargePercent ?? 0);
 	let saving = $state(false);
 	let feedback = $state<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -35,7 +37,8 @@
 				address,
 				phone,
 				ticketFooter,
-				whatsappNumber
+				whatsappNumber,
+				cardSurchargePercent: Number(cardSurchargePercent) || 0
 			}, { token: data.token });
 			feedback = { type: 'success', message: 'Configuración guardada correctamente.' };
 		} catch (e) {
@@ -92,6 +95,22 @@
 				bind:value={ticketFooter}
 				placeholder="Texto que aparecerá al pie del ticket impreso"
 			></textarea>
+		</div>
+
+		<div class="space-y-2">
+			<label for="cardSurchargePercent" class="text-sm font-medium">Recargo Tarjeta (%)</label>
+			<Input
+				id="cardSurchargePercent"
+				type="number"
+				step="0.01"
+				min="0"
+				max="100"
+				bind:value={cardSurchargePercent}
+				placeholder="Ej. 10"
+			/>
+			<p class="text-xs text-muted-foreground">
+				Recargo fijo para todos los productos cuando el cliente paga con tarjeta. Se aplica automáticamente en caja y no se puede modificar desde allí.
+			</p>
 		</div>
 	</div>
 

@@ -52,8 +52,9 @@ export const inventoryService = {
         where: eq(schema.inventory.productId, item.productId),
       });
       if (!inv) throw ProductNotInInventoryError(item.productId);
-      if (inv.quantity < item.quantity)
-        throw InsufficientStockError(item.productId, inv.quantity, item.quantity);
+      // TEMPORAL: Bypasear límite de stock (sin tiempo de cargar stock inicial)
+      // if (inv.quantity < item.quantity)
+      //   throw InsufficientStockError(item.productId, inv.quantity, item.quantity);
 
       const updated = await tx
         .update(schema.inventory)

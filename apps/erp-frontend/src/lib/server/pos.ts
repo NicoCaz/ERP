@@ -182,19 +182,23 @@ export const posService = {
       );
 
       // Descontar stock (solo productos con gestión de stock)
+      // TEMPORAL: Bypasear límite de stock para venta minorista (sin tiempo de cargar stock inicial)
+      /*
       const stockItems = resolvedItems
         .filter((i) => i.isStockManaged)
         .map((i) => ({ productId: i.productId, quantity: i.quantity }));
       if (stockItems.length > 0) {
         await inventoryService.decrementStock(tx, stockItems, `pos-sale:${order.id}`, userId);
       }
+      */
 
       // Procesar pagos (montos base, deben cubrir el total del pedido)
       const paymentTotal = input.payments.reduce((sum, p) => sum + p.amount, 0);
       if (Math.abs(paymentTotal - total) > 0.001) throw PaymentMismatchError(total, paymentTotal);
 
-      // Recargo por tarjeta: % de esta cobrada (no Settings global). Siempre recargo (>= 0).
-      const surchargePercent = parseCardSurchargePercent(input.cardSurchargePercent);
+      // Recargo por tarjeta: fijo global de Settings (no modificable desde caja).
+      const settings = await tx.query.settings.findFirst();
+      const surchargePercent = settings ? parseCardSurchargePercent(settings.cardSurchargePercent) : 0;
 
       for (const payment of input.payments) {
         const surcharge =
