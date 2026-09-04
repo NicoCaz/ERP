@@ -20,7 +20,7 @@
 		<div class="flex items-center gap-4">
 			{#if data.user}
 				<span class="text-xs text-gray-500">
-					{data.user.username}
+					{data.user?.username ?? 'Usuario'}
 					<span class="ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
 						{ROLE_LABELS[data.user.role] ?? data.user.role}
 					</span>

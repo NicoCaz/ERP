@@ -20,8 +20,18 @@ export function signToken(user: SessionUser): string {
 /** Verifies signature + expiry. Returns null on any failure (bad sig, expired, malformed). */
 export function verifyToken(token: string): SessionUser | null {
   try {
-    const decoded = jwt.verify(token, env.JWT_SECRET) as TokenPayload;
-    return { id: decoded.sub, username: decoded.username, role: decoded.role };
+    const decoded = jwt.verify(token, env.JWT_SECRET) as any;
+    if (!decoded || typeof decoded !== "object") return null;
+    const id = decoded.sub || decoded.id;
+    if (!id || typeof id !== "string") return null;
+    const role = decoded.role;
+    if (!role || typeof role !== "string") return null;
+    const username =
+      decoded.username ||
+      decoded.name ||
+      (typeof decoded.email === "string" ? decoded.email.split("@")[0] : "") ||
+      "Usuario";
+    return { id, username, role };
   } catch {
     return null;
   }
