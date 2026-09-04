@@ -86,10 +86,17 @@
 	// --- Ofertas (se aplican solas; el cajero solo las ve) ---
 	const offers = $derived(data.offers ?? []);
 
+	// ponytail: por defecto las ofertas solo aplican en efectivo (CASH). Al abrir
+	// el modal de cobro, el medio seleccionado recalcula las ofertas aplicables.
+	const currentPaymentMethod = $derived(showPayModal ? payMode : 'CASH');
+
 	// El carrito guarda SIEMPRE precio de lista. Estas son las líneas que se cobran.
-	const priced = $derived(applyOffersToCart(cart, offers as any));
+	const priced = $derived(applyOffersToCart(cart, offers as any, currentPaymentMethod));
 	const appliedOffers = $derived(priced.applied);
 	const offerDiscount = $derived(priced.applied.reduce((sum, a) => sum + a.discount, 0));
+
+	const cashPriced = $derived(applyOffersToCart(cart, offers as any, 'CASH'));
+	const hasExcludedCashOffers = $derived(currentPaymentMethod !== 'CASH' && cashPriced.applied.length > appliedOffers.length);
 
 	const cartListTotal = $derived(cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0));
 	const cartTotal = $derived(priced.total);
@@ -603,7 +610,7 @@
 						<span class="tabular-nums line-through">${formatMoney(cartListTotal)}</span>
 					</div>
 					<div class="flex items-center justify-between px-5 pb-1 text-xs font-semibold text-emerald-700">
-						<span>Descuento por ofertas</span>
+						<span>Descuento por ofertas <span class="font-normal text-emerald-600">(solo efectivo)</span></span>
 						<span class="tabular-nums">-${formatMoney(offerDiscount)}</span>
 					</div>
 				{/if}
@@ -668,11 +675,17 @@
 					{/if}
 				</div>
 				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
-					<button onclick={() => { payMode = 'CASH'; cashReceived = String(cartTotal); }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Efectivo</button>
+					<button onclick={() => { payMode = 'CASH'; setTimeout(() => { cashReceived = String(cartTotal); }, 0); }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Efectivo</button>
 					<button onclick={() => { payMode = 'CARD'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Tarjeta</button>
 					<button onclick={() => { payMode = 'QR'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'QR' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">QR</button>
 					<button onclick={() => { payMode = 'SPLIT'; splitCash = ''; splitCard = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Mixto</button>
 				</div>
+
+				{#if hasExcludedCashOffers}
+					<div class="mb-3 rounded-lg bg-amber-50 p-2.5 text-center text-xs text-amber-800 border border-amber-200">
+						Ofertas no aplicables con este medio de pago (solo efectivo).
+					</div>
+				{/if}
 
 				{#if payMode === 'CASH'}
 					<div class="space-y-3">

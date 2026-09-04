@@ -79,4 +79,50 @@ describe('applyOffersToCart', () => {
 		expect(r.applied).toHaveLength(0);
 		expect(r.total).toBe(12500);
 	});
+
+	it('por defecto las ofertas solo aplican en CASH (efectivo)', () => {
+		const rCash = applyOffersToCart([line('gambel', 2, 6000)], [gambelX2], 'CASH');
+		expect(rCash.total).toBe(10000);
+		expect(rCash.applied).toHaveLength(1);
+
+		// Con tarjeta o QR no aplican ofertas solo efectivo
+		const rCard = applyOffersToCart([line('gambel', 2, 6000)], [gambelX2], 'CARD');
+		expect(rCard.total).toBe(12000);
+		expect(rCard.applied).toHaveLength(0);
+
+		const rQr = applyOffersToCart([line('gambel', 2, 6000)], [gambelX2], 'QR');
+		expect(rQr.total).toBe(12000);
+		expect(rQr.applied).toHaveLength(0);
+	});
+
+	it('oferta configurada con tarjeta o qr aplica si coincide el medio', () => {
+		const promoTarjeta = {
+			...gambelX2,
+			id: 'o-card',
+			name: 'GAMBEL x2 Tarjeta',
+			paymentMethods: ['CASH', 'CARD']
+		};
+
+		const rCard = applyOffersToCart([line('gambel', 2, 6000)], [promoTarjeta], 'CARD');
+		expect(rCard.total).toBe(10000);
+		expect(rCard.applied).toHaveLength(1);
+
+		// Pero sigue sin aplicar en QR si no está en paymentMethods
+		const rQr = applyOffersToCart([line('gambel', 2, 6000)], [promoTarjeta], 'QR');
+		expect(rQr.total).toBe(12000);
+		expect(rQr.applied).toHaveLength(0);
+	});
+
+	it('en cobro SPLIT (mixto) solo aplican ofertas que admitan ambos medios', () => {
+		// Solo efectivo -> en SPLIT no aplica
+		const rSplitSoloCash = applyOffersToCart([line('gambel', 2, 6000)], [gambelX2], 'SPLIT');
+		expect(rSplitSoloCash.total).toBe(12000);
+		expect(rSplitSoloCash.applied).toHaveLength(0);
+
+		// Efectivo + Tarjeta -> en SPLIT sí aplica
+		const promoAmbas = { ...gambelX2, id: 'o-both', paymentMethods: ['CASH', 'CARD'] };
+		const rSplitAmbas = applyOffersToCart([line('gambel', 2, 6000)], [promoAmbas], 'SPLIT');
+		expect(rSplitAmbas.total).toBe(10000);
+		expect(rSplitAmbas.applied).toHaveLength(1);
+	});
 });

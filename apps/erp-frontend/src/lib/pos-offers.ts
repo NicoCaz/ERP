@@ -18,6 +18,7 @@ export type OfferLike = {
   totalPrice: string | number;
   payQuantity?: number | null;
   discountPercent?: string | number | null;
+  paymentMethods?: string[];
   items: OfferItemLike[];
 };
 
@@ -68,6 +69,7 @@ function offerUnitTargetPrice(offer: OfferLike, basePrice: (productId: string) =
 export function applyOffersToCart(
   cart: CartLineLike[],
   offers: OfferLike[],
+  paymentMethod: string = 'CASH',
 ): { lines: PricedLine[]; applied: AppliedOffer[]; total: number } {
   // Cantidad disponible y precio base por producto (el carrito manda: si el cajero
   // editó el precio, la oferta se calcula sobre lo que él puso).
@@ -83,7 +85,17 @@ export function applyOffersToCart(
   const applied: AppliedOffer[] = [];
   const offerLines: PricedLine[] = [];
 
-  const candidates = offers.filter((o) => o.items.length > 0);
+  // ponytail: por defecto las ofertas solo aplican en CASH; si en el futuro
+  // la oferta trae paymentMethods, se respeta ese filtro. En cobro SPLIT
+  // (efectivo + tarjeta), solo aplica si la oferta admite ambos medios.
+  const candidates = offers.filter((o) => {
+    if (!o.items || o.items.length === 0) return false;
+    const allowed = o.paymentMethods && o.paymentMethods.length > 0 ? o.paymentMethods : ['CASH'];
+    if (paymentMethod === 'SPLIT') {
+      return allowed.includes('CASH') && allowed.includes('CARD');
+    }
+    return allowed.includes(paymentMethod);
+  });
   // Un pase por oferta, ordenadas por ahorro unitario descendente.
   const ranked = candidates
     .map((offer) => {
