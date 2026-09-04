@@ -164,6 +164,33 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
 ];
 
+export function parseSearchTokens(raw: string): string[] {
+  let text = raw.toLowerCase().trim();
+  text = text
+    // "2 y 25", "2 con 25", "2,25", "2.25", "2 25" -> 2.25
+    .replace(/(\d+)\s*(?:y|con|\.|\,)\s*25\b/g, '$1.25')
+    // "2 y cuarto", "2 litros y cuarto", "dos litros y cuarto", "dos y cuarto" -> 2.25
+    .replace(/(\d+)\s*(?:litros?\s*)?(?:y\s*)?(?:un\s*)?cuarto\b/g, (_m, n) => `${n}.25`)
+    .replace(/dos\s*(?:litros?\s*)?(?:y\s*)?(?:un\s*)?cuarto\b/g, '2.25')
+    .replace(/dos\s*(?:y|con)?\s*(?:veinticinco|25)\b/g, '2.25')
+    .replace(/(\d+)\s*(?:litros?\s*)?(?:y\s*)?(?:un\s*)?medio\b/g, (_m, n) => `${n}.5`)
+    .replace(/un\s*(?:litro\s*)?(?:y\s*)?(?:un\s*)?medio\b/g, '1.5')
+    .replace(/tres\s*cuartos?\b/g, '750')
+    .replace(/medio\s*litro\b/g, '500')
+    .replace(/(\d+(?:\.\d+)?)\s*(?:lts?|litros?|l)\b/g, '$1')
+    .replace(/(\d+)\s*ml\b/g, '$1ml');
+
+  text = text.replace(/[-_/]/g, ' ');
+  const stopWords = new Set([
+    'de', 'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas',
+    'y', 'en', 'para', 'con', 'por', 'favor', 'precio', 'costo',
+    'stock', 'litro', 'litros', 'lts', 'lt', 'cuanto', 'sale',
+    'cuesta', 'traeme', 'dame', 'tene', 'tenes', 'hay', 'solo',
+    'quiero', 'informacion', 'disponible', 'disponibles', 'prom'
+  ]);
+  return text.split(/\s+/).map((t) => t.trim()).filter((t) => t.length > 1 && !stopWords.has(t));
+}
+
 export async function executeTool(name: string, args: Record<string, any>): Promise<any> {
   switch (name) {
     case 'get_daily_sales': {
@@ -218,8 +245,8 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
     }
 
     case 'get_sales_period_report': {
-      const from = args.from;
-      const to = args.to;
+      const from = (args.from as string) || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+      const to = (args.to as string) || new Date().toISOString().slice(0, 10);
       const summary = await reportsService.getSalesSummary(from, to);
       return {
         period: { from, to },
@@ -242,6 +269,7 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
     case 'get_stock_status': {
       const limit = Math.min(Math.max(1, args.limit || 20), 50);
       const search = (args.search || '').trim().toLowerCase();
+      const tokens = parseSearchTokens(search);
       const lowStockOnly = !!args.lowStockOnly;
 
       const items = await db.query.inventory.findMany({
@@ -257,11 +285,19 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
 
       let filtered = items.filter((inv) => {
         if (!inv.product) return false;
-        if (search && !inv.product.name.toLowerCase().includes(search) && !inv.product.sku?.toLowerCase().includes(search)) {
-          return false;
+        const nameLower = inv.product.name.toLowerCase();
+        const skuLower = (inv.product.sku || '').toLowerCase();
+
+        if (tokens.length > 0) {
+          const matchesAll = tokens.every((t) => nameLower.includes(t) || skuLower.includes(t));
+          if (!matchesAll) return false;
+        } else if (search) {
+          if (!nameLower.includes(search) && !skuLower.includes(search)) return false;
         }
+
+        const min = inv.product.minStock ?? 0;
         if (lowStockOnly) {
-          return inv.quantity <= inv.minStock || inv.quantity <= 0;
+          return inv.quantity <= min || inv.quantity <= 0;
         }
         return true;
       });
@@ -275,9 +311,9 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
           sku: inv.product.sku,
           category: inv.product.category?.name ?? 'Sin categoría',
           currentStock: inv.quantity,
-          minStock: inv.minStock,
+          minStock: inv.product.minStock ?? 0,
           unitCost: Number(inv.avgCost),
-          isLowStock: inv.quantity <= inv.minStock,
+          isLowStock: inv.quantity <= (inv.product.minStock ?? 0),
           isZeroStock: inv.quantity <= 0,
         })),
       };
@@ -285,45 +321,131 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
 
     case 'get_product_price_and_details': {
       const query = (args.query || '').trim();
-      const products = await db.query.products.findMany({
-        where: or(
-          ilike(schema.products.name, `%${query}%`),
-          ilike(schema.products.sku, `%${query}%`),
-          ilike(schema.products.barcode, `%${query}%`)
-        ),
-        with: {
-          category: { columns: { name: true } },
-          prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
-          inventory: true,
-        },
-        limit: 6,
+      const tokens = parseSearchTokens(query);
+
+      // Si el usuario buscó "2.5" (común al referirse a botellas familiares de 2.25L en Argentina),
+      // armamos variantes de búsqueda
+      const alternativeTokensList: string[][] = [tokens];
+      if (tokens.includes('2.5')) {
+        alternativeTokensList.push(tokens.map((t) => (t === '2.5' ? '2.25' : t)));
+      }
+
+      let products: any[] = [];
+      const fetchLimit = Math.min(Math.max(1, args.limit || 25), 50);
+
+      // 1. Probar con cada conjunto de tokens (coincidencia estricta AND)
+      for (const tks of alternativeTokensList) {
+        if (tks.length === 0) continue;
+        const allTokensCondition = and(
+          ...tks.map((t) =>
+            or(
+              ilike(schema.products.name, `%${t}%`),
+              ilike(schema.products.sku, `%${t}%`),
+              ilike(schema.products.barcode, `%${t}%`)
+            )
+          )
+        );
+
+        const found = await db.query.products.findMany({
+          where: allTokensCondition,
+          with: {
+            category: { columns: { name: true } },
+            prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
+            inventory: true,
+          },
+          limit: fetchLimit,
+        });
+
+        if (found.length > 0) {
+          products = found;
+          break;
+        }
+      }
+
+      // 2. Si no hubo coincidencia o no había tokens, fallback a búsqueda más amplia
+      if (products.length === 0) {
+        const fallbackCondition = tokens.length > 1
+          ? or(
+              ...tokens.map((t) =>
+                or(
+                  ilike(schema.products.name, `%${t}%`),
+                  ilike(schema.products.sku, `%${t}%`),
+                  ilike(schema.products.barcode, `%${t}%`)
+                )
+              )
+            )
+          : or(
+              ilike(schema.products.name, `%${query}%`),
+              ilike(schema.products.sku, `%${query}%`),
+              ilike(schema.products.barcode, `%${query}%`)
+            );
+
+        products = await db.query.products.findMany({
+          where: fallbackCondition,
+          with: {
+            category: { columns: { name: true } },
+            prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
+            inventory: true,
+          },
+          limit: fetchLimit,
+        });
+      }
+
+      // Mapear productos con formato claro y detección de precios válidos
+      const mapped = products.map((p) => {
+        const prices = (p.prices || []).map((pr: any) => {
+          const num = Number(pr.price);
+          const formatted = num % 1 === 0
+            ? `$${num.toLocaleString('es-AR')}`
+            : `$${num.toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
+          return {
+            tier: pr.priceTier?.name ?? 'Precio',
+            price: num,
+            formatted,
+            spokenPrice: `${num.toLocaleString('es-AR')} pesos`,
+            isDefault: pr.priceTier?.isDefault ?? false,
+          };
+        });
+
+        const defaultPriceObj = prices.find((pr: any) => pr.isDefault) ?? prices[0];
+        const currentStock = p.inventory?.quantity ?? 0;
+        const unitCostNum = Number(p.inventory?.avgCost ?? 0);
+        const hasValidPrice = prices.some((pr: any) => pr.price > 0);
+
+        return {
+          name: p.name,
+          sku: p.sku,
+          barcode: p.barcode,
+          category: p.category?.name ?? 'Sin categoría',
+          hasValidPrice,
+          defaultPrice: defaultPriceObj?.price ?? 0,
+          defaultPriceFormatted: defaultPriceObj?.formatted ?? '$0',
+          allPrices: prices,
+          stock: currentStock,
+          minStock: p.minStock ?? 0,
+          unitCost: unitCostNum,
+          unitCostFormatted: `$${unitCostNum.toLocaleString('es-AR')}`,
+        };
+      });
+
+      // Ordenar: primero los que TIENEN precios configurados (> 0),
+      // luego los que tienen stock (> 0), luego alfabéticamente
+      mapped.sort((a, b) => {
+        const aPrice = a.hasValidPrice ? 1 : 0;
+        const bPrice = b.hasValidPrice ? 1 : 0;
+        if (bPrice !== aPrice) return bPrice - aPrice;
+
+        const aStock = a.stock > 0 ? 1 : 0;
+        const bStock = b.stock > 0 ? 1 : 0;
+        if (bStock !== aStock) return bStock - aStock;
+
+        return a.name.localeCompare(b.name);
       });
 
       return {
         query,
-        count: products.length,
-        products: products.map((p) => {
-          const prices = (p.prices || []).map((pr) => ({
-            tier: pr.priceTier?.name ?? 'Precio',
-            price: Number(pr.price),
-            isDefault: pr.priceTier?.isDefault ?? false,
-          }));
-
-          const defaultPrice = prices.find((pr) => pr.isDefault)?.price ?? prices[0]?.price ?? 0;
-          const currentStock = p.inventory?.quantity ?? 0;
-
-          return {
-            name: p.name,
-            sku: p.sku,
-            barcode: p.barcode,
-            category: p.category?.name ?? 'Sin categoría',
-            defaultPrice,
-            allPrices: prices,
-            stock: currentStock,
-            minStock: p.inventory?.minStock ?? 0,
-            unitCost: Number(p.inventory?.avgCost ?? 0),
-          };
-        }),
+        count: mapped.length,
+        products: mapped,
       };
     }
 
@@ -334,20 +456,24 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
       const clients = await db.query.clients.findMany({
         where: clientName ? ilike(schema.clients.name, `%${clientName}%`) : undefined,
         with: {
-          balance: true,
+          accountTransactions: {
+            orderBy: (tx, { desc }) => [desc(tx.seq)],
+            limit: 1,
+          },
         },
         limit: 100,
       });
 
-      // balance positivo o negativo según convención: en este ERP balance > 0 o balance pendiente
-      const withBalances = clients.map((c) => ({
-        id: c.id,
-        name: c.name,
-        contactName: c.contactName,
-        phone: c.phone,
-        currentBalance: Number(c.balance?.currentBalance ?? 0),
-        creditLimit: Number(c.creditLimit ?? 0),
-      }));
+      const withBalances = clients.map((c) => {
+        const lastTx = c.accountTransactions?.[0];
+        const currentBalance = Number(lastTx?.balance ?? 0);
+        return {
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          currentBalance,
+        };
+      });
 
       // ordenar por balance descendente (los que más deben)
       withBalances.sort((a, b) => b.currentBalance - a.currentBalance);
@@ -446,7 +572,8 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
           columns: { total: true },
         }),
         db.query.inventory.findMany({
-          columns: { quantity: true, avgCost: true, minStock: true },
+          columns: { quantity: true, avgCost: true },
+          with: { product: { columns: { minStock: true } } },
         }),
       ]);
 
@@ -456,7 +583,7 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
 
       for (const item of inventoryItems) {
         totalInventoryValuation += item.quantity * Number(item.avgCost || 0);
-        if (item.quantity <= item.minStock) lowStockCount++;
+        if (item.quantity <= (item.product?.minStock ?? 0)) lowStockCount++;
       }
 
       return {

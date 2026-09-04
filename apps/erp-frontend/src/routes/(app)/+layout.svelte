@@ -129,6 +129,7 @@
 					<span class="hidden md:inline">Asistente IA</span>
 				</Button>
 
+
 				<Button
 					variant="outline"
 					size="sm"
@@ -152,3 +153,4 @@
 		</div>
 	</Sidebar.Inset>
 </Sidebar.Provider>
+

@@ -12,6 +12,12 @@
 	import UsersIcon from '@lucide/svelte/icons/users';
 	import TrendingUpIcon from '@lucide/svelte/icons/trending-up';
 	import Building2Icon from '@lucide/svelte/icons/building-2';
+	import MicIcon from '@lucide/svelte/icons/mic';
+	import Volume2Icon from '@lucide/svelte/icons/volume-2';
+	import VolumeXIcon from '@lucide/svelte/icons/volume-x';
+	import SquareIcon from '@lucide/svelte/icons/square';
+	import { VoiceAssistant, isSpeechRecognitionSupported } from '$lib/voice/voice-assistant.svelte';
+	import { onDestroy } from 'svelte';
 
 	type ToolCall = {
 		id: string;
@@ -29,6 +35,26 @@
 	let loading = $state(false);
 	let waiting = $state(false);
 	let error = $state<string | null>(null);
+
+	let isMicAvailable = $state(false);
+
+	const assistant = new VoiceAssistant({
+		voice: 'nova',
+		language: 'es-AR',
+		autoSendDelayMs: 1400,
+		onSendMessage: async (spokenText) => {
+			const reply = await send(spokenText);
+			return reply || undefined;
+		}
+	});
+
+	$effect(() => {
+		isMicAvailable = isSpeechRecognitionSupported();
+	});
+
+	onDestroy(() => {
+		assistant.destroy();
+	});
 
 	let scrollContainer = $state<HTMLDivElement | null>(null);
 	let textareaEl = $state<HTMLTextAreaElement | null>(null);
@@ -97,9 +123,9 @@
 		}
 	}
 
-	async function send(overrideText?: string) {
+	async function send(overrideText?: string): Promise<string> {
 		const text = (overrideText !== undefined ? overrideText : input).trim();
-		if (!text || loading) return;
+		if (!text || loading) return '';
 
 		error = null;
 		input = '';
@@ -204,6 +230,8 @@
 			loading = false;
 			waiting = false;
 		}
+
+		return currentAssistantText;
 	}
 
 	function handleKeydown(e: KeyboardEvent) {
@@ -243,6 +271,19 @@
 		</div>
 
 		<div class="flex items-center gap-2">
+			<button
+				type="button"
+				onclick={() => (assistant.isMuted = !assistant.isMuted)}
+				title={assistant.isMuted ? 'Activar voz del asistente' : 'Silenciar voz del asistente'}
+				class="flex size-8 items-center justify-center rounded-lg text-xs transition-colors cursor-pointer {assistant.isMuted ? 'text-muted-foreground hover:bg-muted' : 'text-primary bg-primary/10'}"
+			>
+				{#if assistant.isMuted}
+					<VolumeXIcon class="size-4" />
+				{:else}
+					<Volume2Icon class="size-4" />
+				{/if}
+			</button>
+
 			{#if messages.length > 0}
 				<button
 					type="button"
@@ -275,6 +316,22 @@
 						Preguntame sobre ventas, cobranzas, productos con stock bajo, saldo fiado de clientes o márgenes financieros del negocio.
 					</p>
 				</div>
+
+				{#if isMicAvailable}
+					<button
+						type="button"
+						onclick={() => assistant.startListening()}
+						class="flex w-full items-center gap-3 rounded-xl border border-primary/40 bg-primary/5 p-3.5 text-left text-xs transition-all hover:bg-primary/10 hover:border-primary/60 cursor-pointer shadow-xs"
+					>
+						<div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+							<MicIcon class="size-5" />
+						</div>
+						<div>
+							<span class="font-semibold text-foreground text-sm block">🎙️ Hablar por Micrófono (1 clic)</span>
+							<span class="text-xs text-muted-foreground">Tocá para hablar y el asistente te responderá con voz fluida</span>
+						</div>
+					</button>
+				{/if}
 
 				<!-- Acciones Rápidas -->
 				<div class="space-y-2.5">
@@ -364,6 +421,79 @@
 
 	<!-- Barra inferior de entrada -->
 	<div class="border-t bg-card p-3 sm:p-4 shrink-0">
+		<!-- Indicador de voz inline con waveform (copiado de horizon-finance-ai) -->
+		{#if assistant.status !== 'idle'}
+			<div class="mb-2.5 flex items-center justify-between rounded-xl border border-primary/40 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-3.5 py-2 text-xs shadow-xs">
+				<div class="flex items-center gap-2.5 overflow-hidden">
+					<div class="relative flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+						<span
+							class="absolute inline-flex h-full w-full rounded-full opacity-75 {assistant.status === 'listening'
+								? 'animate-ping bg-red-500'
+								: assistant.status === 'speaking'
+									? 'animate-ping bg-emerald-500'
+									: 'animate-ping bg-purple-500'}"
+						></span>
+						<span
+							class="relative inline-flex h-2.5 w-2.5 rounded-full {assistant.status === 'listening'
+								? 'bg-red-500'
+								: assistant.status === 'speaking'
+									? 'bg-emerald-500'
+									: 'bg-purple-500'}"
+						></span>
+					</div>
+
+					<!-- Visualizador de ondas dinámico según audioLevel -->
+					{#if assistant.status === 'listening'}
+						<div class="flex items-center gap-0.5">
+							<span
+								class="w-1 rounded-full bg-red-500 transition-all duration-75"
+								style="height: {Math.max(4, Math.min(16, 4 + assistant.audioLevel * 20))}px"
+							></span>
+							<span
+								class="w-1 rounded-full bg-red-500 transition-all duration-75"
+								style="height: {Math.max(6, Math.min(20, 6 + assistant.audioLevel * 28))}px"
+							></span>
+							<span
+								class="w-1 rounded-full bg-red-500 transition-all duration-75"
+								style="height: {Math.max(4, Math.min(16, 4 + assistant.audioLevel * 18))}px"
+							></span>
+						</div>
+					{/if}
+
+					<span class="font-medium text-foreground truncate">
+						{#if assistant.status === 'listening'}
+							{assistant.transcript ? `"${assistant.transcript}"` : 'Te escucho... hablá libremente'}
+						{:else if assistant.status === 'processing'}
+							⚡ Interpretando y ejecutando...
+						{:else}
+							🔊 Asistente hablando (decí 'Pará' o tocá para cortar)...
+						{/if}
+					</span>
+				</div>
+
+				<div class="flex items-center gap-1.5 shrink-0">
+					{#if assistant.status === 'speaking'}
+						<button
+							type="button"
+							onclick={assistant.interrupt}
+							class="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 transition-colors hover:bg-emerald-500/20 cursor-pointer"
+						>
+							<SquareIcon class="size-2.5" />
+							Cortar voz
+						</button>
+					{/if}
+					<button
+						type="button"
+						onclick={assistant.stopListening}
+						class="flex items-center gap-1 rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+					>
+						<SquareIcon class="size-2.5" />
+						Cerrar
+					</button>
+				</div>
+			</div>
+		{/if}
+
 		<form
 			onsubmit={(e) => {
 				e.preventDefault();
@@ -376,15 +506,53 @@
 				bind:value={input}
 				oninput={adjustTextareaHeight}
 				onkeydown={handleKeydown}
-				placeholder="Hacé una pregunta sobre ventas, stock, clientes o finanzas... (Enter para enviar)"
+				placeholder={assistant.status === 'listening'
+					? 'Te escucho... hablá libremente'
+					: 'Hacé una pregunta sobre ventas, stock, clientes o finanzas... (Enter para enviar)'}
 				rows="1"
 				class="min-h-10 max-h-36 w-full resize-none bg-transparent px-3 py-2 text-xs sm:text-sm placeholder:text-muted-foreground/70 focus:outline-none"
 			></textarea>
 
+			{#if isMicAvailable}
+				<button
+					type="button"
+					onclick={() => {
+						if (assistant.status === 'idle') {
+							assistant.startListening();
+						} else if (assistant.status === 'speaking') {
+							assistant.interrupt();
+						} else {
+							assistant.stopListening();
+						}
+					}}
+					disabled={loading && assistant.status === 'idle'}
+					title={assistant.status === 'idle'
+						? 'Hablar por micrófono (1 clic)'
+						: assistant.status === 'speaking'
+							? 'Cortar voz del asistente'
+							: 'Detener micrófono'}
+					class="flex size-9 shrink-0 items-center justify-center rounded-lg transition-all cursor-pointer {assistant.status === 'listening'
+						? 'bg-red-500 text-white shadow-xs ring-2 ring-red-400 ring-offset-1 animate-pulse'
+						: assistant.status === 'speaking'
+							? 'bg-emerald-500 text-white shadow-xs ring-2 ring-emerald-400 ring-offset-1 animate-pulse'
+							: assistant.status === 'processing'
+								? 'bg-purple-500 text-white animate-spin'
+								: 'border border-border/80 bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60'}"
+				>
+					{#if assistant.status === 'listening'}
+						<MicIcon class="size-4" />
+					{:else if assistant.status === 'speaking'}
+						<Volume2Icon class="size-4" />
+					{:else}
+						<MicIcon class="size-4 text-primary" />
+					{/if}
+				</button>
+			{/if}
+
 			<button
 				type="submit"
 				disabled={loading || !input.trim()}
-				class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+				class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
 				title="Enviar mensaje"
 			>
 				{#if loading}

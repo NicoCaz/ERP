@@ -65,25 +65,21 @@ const arcaFakeAdapter = {
     };
   },
 };
-
-const arcaSoapAdapter = {
-  async solicitarCAE(_params: SolicitarCAEParams): Promise<CAEResponse> {
+/**
+ * Devuelve el adapter activo junto con su origen.
+ * Hoy corre el adapter fake con CAE ficticios. `isMock: true` viaja hasta la fila
+ * de Invoice para garantizar que los comprobantes de prueba no se confundan con
+ * comprobantes fiscales reales.
+ */
+function getArcaPort(): { adapter: typeof arcaFakeAdapter; isMock: boolean } {
+  if (env.ARCA_CERT_PATH && env.ARCA_KEY_PATH) {
     throw new Error(
       'ARCA SOAP adapter no está implementado. Requiere certificados ARCA reales y firma CMS (WSAA + WSFEv1).',
     );
-  },
-};
-
-/**
- * Devuelve el adapter activo junto con su origen. `isMock` viaja hasta la fila
- * de Invoice: sin delegacion de claves ARCA lo unico que corre es el fake, y sin
- * esa marca los CAE ficticios de hoy serian indistinguibles de los reales de
- * manana dentro de la misma tabla.
- */
-function getArcaPort(): { adapter: typeof arcaFakeAdapter; isMock: boolean } {
-  if (env.ARCA_CERT_PATH && env.ARCA_KEY_PATH) return { adapter: arcaSoapAdapter, isMock: false };
+  }
   return { adapter: arcaFakeAdapter, isMock: true };
 }
+
 
 export const arcaService = {
   async emitFacturaC(orderId: string) {

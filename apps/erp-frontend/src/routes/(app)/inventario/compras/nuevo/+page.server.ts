@@ -9,8 +9,11 @@ export const load: PageServerLoad = async () => {
 		.getProducts({ limit: 10_000 })
 		.catch(() => ({ data: [] }));
 
+	const categories = await catalogService.getCategories().catch(() => []);
+
 	return {
-		products
+		products,
+		categories
 	};
 };
 
