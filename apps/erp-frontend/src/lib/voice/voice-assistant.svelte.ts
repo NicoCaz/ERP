@@ -1,6 +1,6 @@
 /**
  * Motor de Asistente de Voz en tiempo real con Web Speech API + OpenAI TTS.
- * Portado y adaptado de horizon-finance-ai para Svelte 5 runes.
+ * Portado y optimizado para móviles y escritorio con Svelte 5 runes.
  */
 
 export type VoiceAssistantStatus = 'idle' | 'listening' | 'processing' | 'speaking';
@@ -11,6 +11,7 @@ export interface VoiceAssistantOptions {
   autoSendDelayMs?: number;
   keepListeningAfterReply?: boolean;
   onSendMessage?: (text: string) => Promise<string | void>;
+  onTranscriptChange?: (text: string) => void;
 }
 
 const STOP_WORDS = new Set([
@@ -60,6 +61,7 @@ export class VoiceAssistant {
   autoSendDelayMs: number;
   keepListeningAfterReply: boolean;
   onSendMessage?: (text: string) => Promise<string | void>;
+  onTranscriptChange?: (text: string) => void;
 
   private isSessionActive = false;
   private isRecognitionRunning = false;
@@ -69,16 +71,19 @@ export class VoiceAssistant {
   private mediaStream: MediaStream | null = null;
   private animFrameId: number | null = null;
   private silenceTimer: any = null;
+  private maxUtteranceTimer: any = null;
   private currentAudio: HTMLAudioElement | null = null;
   private currentUtteranceText = '';
+  private lastHeardText = '';
   private assistantSpeakingStartedAt = 0;
 
   constructor(options: VoiceAssistantOptions = {}) {
     this.language = options.language ?? 'es-AR';
     this.voice = options.voice ?? 'nova';
-    this.autoSendDelayMs = options.autoSendDelayMs ?? 1400;
+    this.autoSendDelayMs = options.autoSendDelayMs ?? 1000;
     this.keepListeningAfterReply = options.keepListeningAfterReply ?? false;
     this.onSendMessage = options.onSendMessage;
+    this.onTranscriptChange = options.onTranscriptChange;
   }
 
   get isSupported(): boolean {
@@ -121,6 +126,7 @@ export class VoiceAssistant {
           this.status = 'listening';
           this.transcript = '';
           this.currentUtteranceText = '';
+          this.lastHeardText = '';
           this.ensureRecognitionRunning();
         } else {
           this.stopListening();
@@ -140,6 +146,7 @@ export class VoiceAssistant {
         this.status = 'listening';
         this.transcript = '';
         this.currentUtteranceText = '';
+        this.lastHeardText = '';
         this.ensureRecognitionRunning();
       } else {
         this.stopListening();
@@ -219,6 +226,18 @@ export class VoiceAssistant {
     }
   };
 
+  /**
+   * Envía inmediatamente lo transcripto hasta el momento, deteniendo el micrófono
+   */
+  submitNow = () => {
+    const textToSubmit = (this.currentUtteranceText || this.transcript).trim();
+    if (!textToSubmit) {
+      this.stopListening();
+      return;
+    }
+    this.submitSpeech(textToSubmit);
+  };
+
   submitSpeech = async (textToSubmit: string) => {
     const cleaned = textToSubmit.trim();
     if (!cleaned || this.status === 'processing') return;
@@ -228,14 +247,21 @@ export class VoiceAssistant {
       return;
     }
 
-    if (this.silenceTimer) {
-      clearTimeout(this.silenceTimer);
-      this.silenceTimer = null;
+    this.clearTimers();
+
+    // Detenemos el reconocimiento antes de procesar para liberar el micrófono
+    if (this.recognition) {
+      try {
+        this.recognition.stop();
+      } catch {}
+      this.recognition = null;
     }
+    this.isRecognitionRunning = false;
 
     this.status = 'processing';
     this.transcript = cleaned;
     this.currentUtteranceText = '';
+    this.lastHeardText = '';
 
     try {
       if (this.onSendMessage) {
@@ -260,13 +286,31 @@ export class VoiceAssistant {
     }
   };
 
+  private clearTimers = () => {
+    if (this.silenceTimer) {
+      clearTimeout(this.silenceTimer);
+      this.silenceTimer = null;
+    }
+    if (this.maxUtteranceTimer) {
+      clearTimeout(this.maxUtteranceTimer);
+      this.maxUtteranceTimer = null;
+    }
+  };
+
   private setupAudioMeter = async () => {
     try {
       if (typeof window === 'undefined') return;
+      // En dispositivos táctiles/móviles, NO abrimos getUserMedia simultáneamente con SpeechRecognition
+      // para evitar que el sistema operativo o WebKit bloqueen la sesión de audio del reconocimiento
+      const isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+      if (isMobile) return;
+
+      if (!navigator.mediaDevices?.getUserMedia) return;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       this.mediaStream = stream;
 
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
       const audioCtx = new AudioCtx();
       this.audioContext = audioCtx;
 
@@ -294,7 +338,7 @@ export class VoiceAssistant {
 
       updateMeter();
     } catch {
-      // Permiso de micrófono o Web Audio no disponible
+      // Audio meter opcional, no interfiere con el reconocimiento
     }
   };
 
@@ -304,11 +348,15 @@ export class VoiceAssistant {
       this.animFrameId = null;
     }
     if (this.mediaStream) {
-      this.mediaStream.getTracks().forEach((t) => t.stop());
+      try {
+        this.mediaStream.getTracks().forEach((t) => t.stop());
+      } catch {}
       this.mediaStream = null;
     }
     if (this.audioContext && this.audioContext.state !== 'closed') {
-      this.audioContext.close();
+      try {
+        this.audioContext.close();
+      } catch {}
       this.audioContext = null;
     }
     this.audioLevel = 0;
@@ -317,8 +365,10 @@ export class VoiceAssistant {
   startListening = async () => {
     this.error = null;
     this.stopAudio();
+    this.clearTimers();
     this.isSessionActive = true;
     this.currentUtteranceText = '';
+    this.lastHeardText = '';
     this.transcript = '';
 
     if (typeof window === 'undefined') return;
@@ -348,11 +398,13 @@ export class VoiceAssistant {
       recognition.onresult = (event: any) => {
         let interim = '';
         let final = '';
+        let hasFinalResult = false;
 
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           const res = event.results[i];
           if (res.isFinal) {
             final += res[0].transcript;
+            hasFinalResult = true;
           } else {
             interim += res[0].transcript;
           }
@@ -361,7 +413,7 @@ export class VoiceAssistant {
         const currentText = (final || interim).trim();
         if (!currentText || !this.isSessionActive) return;
 
-        // Barge-in inteligente: interrumpe el habla de la IA si el usuario habla
+        // Barge-in: interrumpe el habla de la IA si el usuario habla
         if (this.status === 'speaking') {
           const timeSinceSpeechStarted = Date.now() - this.assistantSpeakingStartedAt;
           if (timeSinceSpeechStarted > 300 && currentText.length >= 2) {
@@ -371,6 +423,7 @@ export class VoiceAssistant {
             if (isPureStopCommand(currentText)) {
               this.transcript = '';
               this.currentUtteranceText = '';
+              this.lastHeardText = '';
               return;
             }
           } else {
@@ -378,17 +431,72 @@ export class VoiceAssistant {
           }
         }
 
+        const isNewText = currentText !== this.lastHeardText;
+        this.lastHeardText = currentText;
         this.transcript = currentText;
         this.currentUtteranceText = currentText;
 
-        if (this.silenceTimer) {
-          clearTimeout(this.silenceTimer);
+        if (this.onTranscriptChange) {
+          this.onTranscriptChange(currentText);
         }
-        this.silenceTimer = setTimeout(() => {
-          if (this.currentUtteranceText && this.isSessionActive) {
-            this.submitSpeech(this.currentUtteranceText);
+
+        // Si el usuario dijo algo nuevo, reseteamos el timer de silencio
+        if (isNewText) {
+          if (this.silenceTimer) {
+            clearTimeout(this.silenceTimer);
+            this.silenceTimer = null;
           }
-        }, this.autoSendDelayMs);
+
+          // Si el motor ya finalizó la frase gramatical, cortamos más rápido (700ms); si es interim, esperamos 1000ms
+          const delay = hasFinalResult ? 700 : this.autoSendDelayMs;
+
+          this.silenceTimer = setTimeout(() => {
+            if (this.currentUtteranceText && this.isSessionActive) {
+              this.submitSpeech(this.currentUtteranceText);
+            }
+          }, delay);
+
+          // Timer máximo de seguridad: si después de 4.5s no se ha cortado, enviar
+          if (!this.maxUtteranceTimer) {
+            this.maxUtteranceTimer = setTimeout(() => {
+              if (this.currentUtteranceText && this.isSessionActive) {
+                this.submitSpeech(this.currentUtteranceText);
+              }
+            }, 4500);
+          }
+        } else {
+          // El texto no cambió (el motor solo emite ruido de fondo o eventos duplicados)
+          // NO reseteamos el timer para permitir que corte con seguridad
+          if (!this.silenceTimer) {
+            this.silenceTimer = setTimeout(() => {
+              if (this.currentUtteranceText && this.isSessionActive) {
+                this.submitSpeech(this.currentUtteranceText);
+              }
+            }, 700);
+          }
+        }
+      };
+
+      // Detección nativa del navegador cuando finaliza el habla
+      recognition.onspeechend = () => {
+        if (this.currentUtteranceText.trim() && this.isSessionActive) {
+          this.clearTimers();
+          this.silenceTimer = setTimeout(() => {
+            if (this.currentUtteranceText && this.isSessionActive) {
+              this.submitSpeech(this.currentUtteranceText);
+            }
+          }, 450);
+        }
+      };
+
+      recognition.onsoundend = () => {
+        if (this.currentUtteranceText.trim() && this.isSessionActive && !this.silenceTimer) {
+          this.silenceTimer = setTimeout(() => {
+            if (this.currentUtteranceText && this.isSessionActive) {
+              this.submitSpeech(this.currentUtteranceText);
+            }
+          }, 500);
+        }
       };
 
       recognition.onerror = (event: any) => {
@@ -396,15 +504,24 @@ export class VoiceAssistant {
           this.error = 'Permiso de micrófono denegado en el navegador.';
           this.isSessionActive = false;
           this.status = 'idle';
+        } else if (event.error === 'no-speech') {
+          // Si no detectó habla durante un tiempo y no hay texto, mantener en listening o volver a idle
+          if (!this.currentUtteranceText.trim()) {
+            // silencio normal
+          }
         }
       };
 
       recognition.onend = () => {
         this.isRecognitionRunning = false;
         if (this.isSessionActive && this.status === 'listening') {
-          setTimeout(() => {
-            this.ensureRecognitionRunning();
-          }, 100);
+          if (this.currentUtteranceText.trim()) {
+            this.submitSpeech(this.currentUtteranceText);
+          } else {
+            setTimeout(() => {
+              this.ensureRecognitionRunning();
+            }, 100);
+          }
         } else if (!this.isSessionActive) {
           this.status = 'idle';
         }
@@ -419,14 +536,14 @@ export class VoiceAssistant {
     }
   };
 
-  stopListening = () => {
+  /**
+   * Cancela la escucha sin enviar nada y resetea
+   */
+  cancelListening = () => {
     this.isSessionActive = false;
     this.isRecognitionRunning = false;
+    this.clearTimers();
 
-    if (this.silenceTimer) {
-      clearTimeout(this.silenceTimer);
-      this.silenceTimer = null;
-    }
     if (this.recognition) {
       try {
         this.recognition.stop();
@@ -438,20 +555,23 @@ export class VoiceAssistant {
     this.status = 'idle';
     this.transcript = '';
     this.currentUtteranceText = '';
+    this.lastHeardText = '';
+  };
+
+  stopListening = () => {
+    this.cancelListening();
   };
 
   interrupt = () => {
     this.stopAudio();
-    if (this.silenceTimer) {
-      clearTimeout(this.silenceTimer);
-      this.silenceTimer = null;
-    }
+    this.clearTimers();
     this.transcript = '';
     this.currentUtteranceText = '';
+    this.lastHeardText = '';
     this.stopListening();
   };
 
   destroy = () => {
-    this.stopListening();
+    this.cancelListening();
   };
 }

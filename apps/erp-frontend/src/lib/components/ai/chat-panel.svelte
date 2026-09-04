@@ -16,6 +16,7 @@
 	import Volume2Icon from '@lucide/svelte/icons/volume-2';
 	import VolumeXIcon from '@lucide/svelte/icons/volume-x';
 	import SquareIcon from '@lucide/svelte/icons/square';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { VoiceAssistant, isSpeechRecognitionSupported } from '$lib/voice/voice-assistant.svelte';
 	import { onDestroy } from 'svelte';
 
@@ -41,10 +42,14 @@
 	const assistant = new VoiceAssistant({
 		voice: 'nova',
 		language: 'es-AR',
-		autoSendDelayMs: 1400,
+		autoSendDelayMs: 1000,
 		onSendMessage: async (spokenText) => {
 			const reply = await send(spokenText);
 			return reply || undefined;
+		},
+		onTranscriptChange: (text) => {
+			input = text;
+			adjustTextareaHeight();
 		}
 	});
 
@@ -102,7 +107,6 @@
 	}
 
 	$effect(() => {
-		// Observar cambios en messages y waiting para autoscroll
 		if (messages.length || waiting) {
 			setTimeout(scrollToBottom, 50);
 		}
@@ -111,7 +115,7 @@
 	function adjustTextareaHeight() {
 		if (!textareaEl) return;
 		textareaEl.style.height = 'auto';
-		textareaEl.style.height = `${Math.min(textareaEl.scrollHeight, 160)}px`;
+		textareaEl.style.height = `${Math.min(textareaEl.scrollHeight, 120)}px`;
 	}
 
 	function renderMarkdown(raw: string | null): string {
@@ -237,6 +241,9 @@
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter' && !e.shiftKey) {
 			e.preventDefault();
+			if (assistant.status === 'listening') {
+				assistant.cancelListening();
+			}
 			send();
 		}
 	}
@@ -245,6 +252,9 @@
 		messages = [];
 		error = null;
 		input = '';
+		if (assistant.status !== 'idle') {
+			assistant.cancelListening();
+		}
 		if (textareaEl) {
 			textareaEl.style.height = 'auto';
 			textareaEl.focus();
@@ -252,25 +262,25 @@
 	}
 </script>
 
-<div class="flex h-[calc(100vh-8.5rem)] flex-col rounded-xl border bg-card shadow-sm overflow-hidden">
+<div class="flex flex-1 flex-col h-full min-h-0 rounded-none sm:rounded-xl border-0 sm:border bg-card shadow-none sm:shadow-sm overflow-hidden">
 	<!-- Header del Asistente -->
-	<header class="flex items-center justify-between border-b bg-card px-4 py-3 shrink-0">
-		<div class="flex items-center gap-2.5">
-			<div class="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-				<SparklesIcon class="size-5" />
+	<header class="flex items-center justify-between border-b bg-card px-3 py-2 sm:px-4 sm:py-3 shrink-0">
+		<div class="flex items-center gap-2 sm:gap-2.5">
+			<div class="flex size-8 sm:size-9 items-center justify-center rounded-lg bg-primary/10 text-primary shrink-0">
+				<SparklesIcon class="size-4 sm:size-5" />
 			</div>
-			<div>
+			<div class="min-w-0">
 				<div class="flex items-center gap-2">
-					<h2 class="text-sm font-semibold tracking-tight text-foreground">Asistente IA</h2>
-					<span class="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+					<h2 class="text-xs sm:text-sm font-semibold tracking-tight text-foreground truncate">Asistente IA</h2>
+					<span class="rounded-full bg-emerald-500/10 px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
 						Online
 					</span>
 				</div>
-				<p class="text-xs text-muted-foreground">Consultas en tiempo real para Sede de Bebidas</p>
+				<p class="text-[10px] sm:text-xs text-muted-foreground truncate">Consultas en tiempo real para Sede de Bebidas</p>
 			</div>
 		</div>
 
-		<div class="flex items-center gap-2">
+		<div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
 			<button
 				type="button"
 				onclick={() => (assistant.isMuted = !assistant.isMuted)}
@@ -278,9 +288,9 @@
 				class="flex size-8 items-center justify-center rounded-lg text-xs transition-colors cursor-pointer {assistant.isMuted ? 'text-muted-foreground hover:bg-muted' : 'text-primary bg-primary/10'}"
 			>
 				{#if assistant.isMuted}
-					<VolumeXIcon class="size-4" />
+					<VolumeXIcon class="size-3.5 sm:size-4" />
 				{:else}
-					<Volume2Icon class="size-4" />
+					<Volume2Icon class="size-3.5 sm:size-4" />
 				{/if}
 			</button>
 
@@ -289,7 +299,7 @@
 					type="button"
 					onclick={resetChat}
 					disabled={loading}
-					class="flex items-center gap-1.5 rounded-lg border border-border/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-50"
+					class="flex items-center gap-1 rounded-lg border border-border/70 px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-50 cursor-pointer"
 					title="Reiniciar conversación"
 				>
 					<RotateCcwIcon class="size-3.5" />
@@ -302,39 +312,23 @@
 	<!-- Contenedor principal de mensajes -->
 	<div
 		bind:this={scrollContainer}
-		class="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5"
+		class="flex-1 min-h-0 space-y-3 sm:space-y-4 overflow-y-auto p-3 sm:p-5"
 	>
 		{#if messages.length === 0}
 			<!-- Estado inicial con bienvenida y chips rápidos -->
-			<div class="mx-auto max-w-2xl py-6 sm:py-10 space-y-6">
-				<div class="rounded-2xl border border-primary/20 bg-primary/5 p-5 text-center sm:p-6">
-					<div class="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-						<BotIcon class="size-6" />
+			<div class="mx-auto max-w-2xl py-2 sm:py-6 space-y-4 sm:space-y-6">
+				<div class="rounded-xl sm:rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:p-6 text-center">
+					<div class="mx-auto mb-2 sm:mb-3 flex size-10 sm:size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+						<BotIcon class="size-5 sm:size-6" />
 					</div>
-					<h3 class="text-lg font-bold text-foreground">¿En qué puedo ayudarte hoy?</h3>
+					<h3 class="text-base sm:text-lg font-bold text-foreground">¿En qué puedo ayudarte hoy?</h3>
 					<p class="mt-1 text-xs text-muted-foreground sm:text-sm max-w-lg mx-auto">
 						Preguntame sobre ventas, cobranzas, productos con stock bajo, saldo fiado de clientes o márgenes financieros del negocio.
 					</p>
 				</div>
 
-				{#if isMicAvailable}
-					<button
-						type="button"
-						onclick={() => assistant.startListening()}
-						class="flex w-full items-center gap-3 rounded-xl border border-primary/40 bg-primary/5 p-3.5 text-left text-xs transition-all hover:bg-primary/10 hover:border-primary/60 cursor-pointer shadow-xs"
-					>
-						<div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-							<MicIcon class="size-5" />
-						</div>
-						<div>
-							<span class="font-semibold text-foreground text-sm block">🎙️ Hablar por Micrófono (1 clic)</span>
-							<span class="text-xs text-muted-foreground">Tocá para hablar y el asistente te responderá con voz fluida</span>
-						</div>
-					</button>
-				{/if}
-
 				<!-- Acciones Rápidas -->
-				<div class="space-y-2.5">
+				<div class="space-y-2">
 					<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">
 						Consultas frecuentes
 					</span>
@@ -344,13 +338,13 @@
 							<button
 								type="button"
 								onclick={() => send(action.prompt)}
-								class="flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all hover:border-primary/50 hover:bg-accent/50 hover:shadow-xs group"
+								class="flex items-center gap-2.5 sm:gap-3 rounded-xl border p-2.5 sm:p-3.5 text-left transition-all hover:border-primary/50 hover:bg-accent/50 hover:shadow-xs group cursor-pointer"
 							>
-								<div class="flex size-9 shrink-0 items-center justify-center rounded-lg border {action.color}">
-									<ActionIcon class="size-4.5" />
+								<div class="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-lg border {action.color}">
+									<ActionIcon class="size-4 sm:size-4.5" />
 								</div>
 								<div class="min-w-0 flex-1">
-									<p class="text-xs font-semibold text-foreground group-hover:text-primary transition-colors">
+									<p class="text-xs font-semibold text-foreground group-hover:text-primary transition-colors truncate">
 										{action.title}
 									</p>
 									<p class="text-[11px] text-muted-foreground truncate">
@@ -368,17 +362,17 @@
 		{#each messages as msg, i (i)}
 			{#if msg.role === 'user'}
 				<div class="flex justify-end">
-					<div class="max-w-[88%] sm:max-w-[80%] rounded-2xl rounded-tr-xs bg-primary px-4 py-2.5 text-xs sm:text-sm font-medium text-primary-foreground shadow-xs">
+					<div class="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tr-xs bg-primary px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-medium text-primary-foreground shadow-xs">
 						{msg.content}
 					</div>
 				</div>
 			{:else if msg.role === 'assistant'}
 				{#if msg.content}
-					<div class="flex items-start gap-3">
-						<div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary mt-0.5">
-							<BotIcon class="size-4.5" />
+					<div class="flex items-start gap-2 sm:gap-3">
+						<div class="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary mt-0.5">
+							<BotIcon class="size-4 sm:size-4.5" />
 						</div>
-						<div class="ai-prose max-w-[90%] sm:max-w-[85%] rounded-2xl rounded-tl-xs border bg-card p-4 text-xs sm:text-sm leading-relaxed shadow-xs text-foreground overflow-x-auto">
+						<div class="ai-prose max-w-[92%] sm:max-w-[85%] rounded-2xl rounded-tl-xs border bg-card p-3 sm:p-4 text-xs sm:text-sm leading-relaxed shadow-xs text-foreground overflow-x-auto break-words">
 							{@html renderMarkdown(msg.content)}
 						</div>
 					</div>
@@ -386,16 +380,16 @@
 
 				{#if msg.tool_calls && msg.tool_calls.length > 0}
 					{#each msg.tool_calls as tc}
-						<div class="flex items-center gap-2 pl-11 text-xs text-muted-foreground">
+						<div class="flex items-center gap-2 pl-9 sm:pl-11 text-xs text-muted-foreground">
 							<div class="flex items-center gap-1.5 rounded-md border border-border/80 bg-muted/60 px-2.5 py-1 font-mono text-[11px]">
 								<WrenchIcon class="size-3 text-primary animate-pulse" />
-								<span>Consultando base de datos ({tc.function.name})...</span>
+								<span class="truncate">Consultando base de datos ({tc.function.name})...</span>
 							</div>
 						</div>
 					{/each}
 				{/if}
 			{:else if msg.role === 'tool'}
-				<div class="flex items-center gap-2 pl-11 text-xs text-muted-foreground">
+				<div class="flex items-center gap-2 pl-9 sm:pl-11 text-xs text-muted-foreground">
 					<div class="flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
 						<CheckIcon class="size-3" />
 						<span>Datos del sistema sincronizados</span>
@@ -405,27 +399,27 @@
 		{/each}
 
 		{#if waiting}
-			<div class="flex items-center gap-2.5 pl-11 text-xs text-muted-foreground">
+			<div class="flex items-center gap-2.5 pl-9 sm:pl-11 text-xs text-muted-foreground">
 				<Loader2Icon class="size-4 animate-spin text-primary" />
 				<span class="animate-pulse">Analizando información del ERP...</span>
 			</div>
 		{/if}
 
 		{#if error}
-			<div class="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive flex items-center gap-2">
+			<div class="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-center gap-2">
 				<AlertTriangleIcon class="size-4 shrink-0" />
-				<span>{error}</span>
+				<span class="break-words">{error}</span>
 			</div>
 		{/if}
 	</div>
 
 	<!-- Barra inferior de entrada -->
-	<div class="border-t bg-card p-3 sm:p-4 shrink-0">
-		<!-- Indicador de voz inline con waveform (copiado de horizon-finance-ai) -->
+	<div class="border-t bg-card p-2 sm:p-3 shrink-0">
+		<!-- Indicador de voz inline interactivo -->
 		{#if assistant.status !== 'idle'}
-			<div class="mb-2.5 flex items-center justify-between rounded-xl border border-primary/40 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-3.5 py-2 text-xs shadow-xs">
-				<div class="flex items-center gap-2.5 overflow-hidden">
-					<div class="relative flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+			<div class="mb-2 flex items-center justify-between rounded-xl border border-primary/40 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-3 py-1.5 text-xs shadow-xs">
+				<div class="flex items-center gap-2 overflow-hidden mr-2">
+					<div class="relative flex h-3 w-3 shrink-0 items-center justify-center">
 						<span
 							class="absolute inline-flex h-full w-full rounded-full opacity-75 {assistant.status === 'listening'
 								? 'animate-ping bg-red-500'
@@ -434,7 +428,7 @@
 									: 'animate-ping bg-purple-500'}"
 						></span>
 						<span
-							class="relative inline-flex h-2.5 w-2.5 rounded-full {assistant.status === 'listening'
+							class="relative inline-flex h-2 w-2 rounded-full {assistant.status === 'listening'
 								? 'bg-red-500'
 								: assistant.status === 'speaking'
 									? 'bg-emerald-500'
@@ -442,53 +436,46 @@
 						></span>
 					</div>
 
-					<!-- Visualizador de ondas dinámico según audioLevel -->
-					{#if assistant.status === 'listening'}
-						<div class="flex items-center gap-0.5">
-							<span
-								class="w-1 rounded-full bg-red-500 transition-all duration-75"
-								style="height: {Math.max(4, Math.min(16, 4 + assistant.audioLevel * 20))}px"
-							></span>
-							<span
-								class="w-1 rounded-full bg-red-500 transition-all duration-75"
-								style="height: {Math.max(6, Math.min(20, 6 + assistant.audioLevel * 28))}px"
-							></span>
-							<span
-								class="w-1 rounded-full bg-red-500 transition-all duration-75"
-								style="height: {Math.max(4, Math.min(16, 4 + assistant.audioLevel * 18))}px"
-							></span>
-						</div>
-					{/if}
-
-					<span class="font-medium text-foreground truncate">
+					<span class="font-medium text-foreground truncate text-xs">
 						{#if assistant.status === 'listening'}
-							{assistant.transcript ? `"${assistant.transcript}"` : 'Te escucho... hablá libremente'}
+							{assistant.transcript ? `"${assistant.transcript}"` : 'Te escucho... hablá ahora'}
 						{:else if assistant.status === 'processing'}
-							⚡ Interpretando y ejecutando...
+							Interpretando y consultando ERP...
 						{:else}
-							🔊 Asistente hablando (decí 'Pará' o tocá para cortar)...
+							Asistente hablando...
 						{/if}
 					</span>
 				</div>
 
-				<div class="flex items-center gap-1.5 shrink-0">
+				<div class="flex items-center gap-1 shrink-0">
+					{#if assistant.status === 'listening' && assistant.transcript.trim()}
+						<button
+							type="button"
+							onclick={assistant.submitNow}
+							class="flex items-center gap-1 rounded-md border border-primary/40 bg-primary/20 px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/30 cursor-pointer"
+						>
+							<CheckIcon class="size-3" />
+							<span>Enviar</span>
+						</button>
+					{/if}
 					{#if assistant.status === 'speaking'}
 						<button
 							type="button"
 							onclick={assistant.interrupt}
-							class="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 transition-colors hover:bg-emerald-500/20 cursor-pointer"
+							class="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 transition-colors hover:bg-emerald-500/20 cursor-pointer"
 						>
 							<SquareIcon class="size-2.5" />
-							Cortar voz
+							<span>Cortar</span>
 						</button>
 					{/if}
 					<button
 						type="button"
-						onclick={assistant.stopListening}
-						class="flex items-center gap-1 rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+						onclick={assistant.cancelListening}
+						class="flex items-center gap-1 rounded-md border border-border/60 bg-card px-2 py-1 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+						title="Cancelar escucha"
 					>
-						<SquareIcon class="size-2.5" />
-						Cerrar
+						<XIcon class="size-2.5" />
+						<span>Cancelar</span>
 					</button>
 				</div>
 			</div>
@@ -497,9 +484,12 @@
 		<form
 			onsubmit={(e) => {
 				e.preventDefault();
+				if (assistant.status === 'listening') {
+					assistant.cancelListening();
+				}
 				send();
 			}}
-			class="relative flex items-end gap-2 rounded-xl border bg-background p-1.5 shadow-xs focus-within:border-primary/80 focus-within:ring-2 focus-within:ring-primary/20 transition-all"
+			class="relative flex items-end gap-1.5 sm:gap-2 rounded-xl border bg-background p-1 sm:p-1.5 shadow-xs focus-within:border-primary/80 focus-within:ring-2 focus-within:ring-primary/20 transition-all"
 		>
 			<textarea
 				bind:this={textareaEl}
@@ -507,10 +497,10 @@
 				oninput={adjustTextareaHeight}
 				onkeydown={handleKeydown}
 				placeholder={assistant.status === 'listening'
-					? 'Te escucho... hablá libremente'
-					: 'Hacé una pregunta sobre ventas, stock, clientes o finanzas... (Enter para enviar)'}
+					? 'Escuchando... (tocá el mic para enviar)'
+					: 'Hacé una pregunta sobre ventas, stock, clientes... (Enter)'}
 				rows="1"
-				class="min-h-10 max-h-36 w-full resize-none bg-transparent px-3 py-2 text-xs sm:text-sm placeholder:text-muted-foreground/70 focus:outline-none"
+				class="min-h-10 max-h-32 w-full resize-none bg-transparent px-2.5 py-2 text-xs sm:text-sm placeholder:text-muted-foreground/70 focus:outline-none"
 			></textarea>
 
 			{#if isMicAvailable}
@@ -521,8 +511,12 @@
 							assistant.startListening();
 						} else if (assistant.status === 'speaking') {
 							assistant.interrupt();
-						} else {
-							assistant.stopListening();
+						} else if (assistant.status === 'listening') {
+							if (assistant.transcript.trim()) {
+								assistant.submitNow();
+							} else {
+								assistant.cancelListening();
+							}
 						}
 					}}
 					disabled={loading && assistant.status === 'idle'}
@@ -530,7 +524,7 @@
 						? 'Hablar por micrófono (1 clic)'
 						: assistant.status === 'speaking'
 							? 'Cortar voz del asistente'
-							: 'Detener micrófono'}
+							: 'Enviar lo hablado'}
 					class="flex size-9 shrink-0 items-center justify-center rounded-lg transition-all cursor-pointer {assistant.status === 'listening'
 						? 'bg-red-500 text-white shadow-xs ring-2 ring-red-400 ring-offset-1 animate-pulse'
 						: assistant.status === 'speaking'
@@ -562,7 +556,7 @@
 				{/if}
 			</button>
 		</form>
-		<p class="mt-1.5 text-center text-[10px] text-muted-foreground/70">
+		<p class="mt-1 text-center text-[10px] text-muted-foreground/70 hidden sm:block">
 			El Asistente consulta directamente la base de datos de Sede de Bebidas. Los datos son privados y en tiempo real.
 		</p>
 	</div>

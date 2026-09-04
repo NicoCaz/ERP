@@ -148,7 +148,8 @@
 				{/if}
 			</div>
 		</header>
-		<div class="flex flex-1 flex-col gap-4 p-4">
+		{@const isAsistente = page.url.pathname === '/asistente'}
+		<div class="flex flex-1 flex-col min-h-0 {isAsistente ? 'p-2 sm:p-4 h-[calc(100dvh-3.5rem)] overflow-hidden' : 'gap-4 p-4'}">
 			{@render children()}
 		</div>
 	</Sidebar.Inset>
