@@ -44,8 +44,8 @@ Las dos definiciones **tienen que moverse juntas**. `db/schema.ts` no crea nada:
 si una columna está ahí pero no en una migración aplicada, la query explota en
 producción. Ver [Cambios de schema](#cambios-de-schema).
 
-`packages/database/index.ts` exporta un `PrismaClient` que **hoy no importa
-nadie** — queda solo como utilería para scripts.
+Prisma vive entero en `devDependencies`: `pnpm prune --prod` lo saca de la
+imagen, que no lleva ni cliente ni engine.
 
 ---
 
@@ -71,7 +71,6 @@ packages/
 docs/
   specs/                  → specs funcionales por dominio
   features/               → notas de features y trabajo pendiente
-  migracion-odoo/         → scripts one-shot de la migración inicial de datos
   manual-uso.html/.pdf    → manual para el usuario final
 ```
 

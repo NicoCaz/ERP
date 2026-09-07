@@ -41,7 +41,7 @@ packages/
   solo si el usuario la pide.
 - Al tocar el schema, **siempre** avisar que hay que correr la migración, y en qué orden.
 - Dependencias nuevas: `pnpm add <dep> --filter erp-frontend`. En la raíz solo
-  herramientas globales (turbo, prettier, typescript).
+  herramientas globales (prettier, typescript).
 - Comentarios y documentación **en español**, salvo nombres de código.
 
 ---
