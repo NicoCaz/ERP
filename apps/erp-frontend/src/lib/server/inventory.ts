@@ -5,12 +5,6 @@ import { BusinessError } from './catalog';
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 type MovementType = (typeof schema.movementTypeEnum.enumValues)[number];
 
-export const InsufficientStockError = (productId: string, available: number, requested: number) =>
-  new BusinessError(
-    `Stock insuficiente para el producto. Disponible: ${available}, Solicitado: ${requested}`,
-    409,
-    'INSUFFICIENT_STOCK',
-  );
 export const StockConflictError = (productId: string) =>
   new BusinessError(
     `Conflicto de concurrencia al actualizar stock del producto ${productId}. Por favor, reintente.`,
@@ -22,12 +16,6 @@ export const ProductNotInInventoryError = (productId: string) =>
     `El producto ${productId} no tiene registro en el inventario.`,
     404,
     'PRODUCT_NOT_IN_INVENTORY',
-  );
-export const NotAPurchaseError = (movementId: string) =>
-  new BusinessError(
-    `El movimiento ${movementId} no es una compra (PURCHASE), no se puede corregir su costo.`,
-    400,
-    'NOT_A_PURCHASE',
   );
 
 function endOfDay(dateStr: string): Date {
@@ -52,9 +40,8 @@ export const inventoryService = {
         where: eq(schema.inventory.productId, item.productId),
       });
       if (!inv) throw ProductNotInInventoryError(item.productId);
-      // TEMPORAL: Bypasear límite de stock (sin tiempo de cargar stock inicial)
-      // if (inv.quantity < item.quantity)
-      //   throw InsufficientStockError(item.productId, inv.quantity, item.quantity);
+      // ponytail: stock puede quedar negativo a propósito — el stock inicial nunca
+      // se cargó. Para volver a frenar la venta: if (inv.quantity < item.quantity) throw.
 
       const updated = await tx
         .update(schema.inventory)
@@ -190,7 +177,11 @@ export const inventoryService = {
         where: eq(schema.stockMovements.id, movementId),
       });
       if (!movement) throw new BusinessError('Movimiento no encontrado', 404, 'MOVEMENT_NOT_FOUND');
-      if (movement.type !== 'PURCHASE') throw NotAPurchaseError(movementId);
+      if (movement.type !== 'PURCHASE') throw new BusinessError(
+        `El movimiento ${movementId} no es una compra (PURCHASE), no se puede corregir su costo.`,
+        400,
+        'NOT_A_PURCHASE',
+      );
 
       const inv = await tx.query.inventory.findFirst({
         where: eq(schema.inventory.productId, movement.productId),

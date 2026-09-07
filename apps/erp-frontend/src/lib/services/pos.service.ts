@@ -1,4 +1,4 @@
-import { api, type FetchOptions } from './caja-api';
+import { cajaApi as api, type FetchOptions } from './api';
 
 export interface PosProduct {
 	id: string;

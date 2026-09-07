@@ -1,5 +1,3 @@
-import { env } from '$env/dynamic/public';
-
 export interface FetchOptions extends RequestInit {
 	fetch?: typeof fetch;
 	token?: string;
@@ -45,6 +43,6 @@ function createApiClient(baseUrl: string) {
 	};
 }
 
-export const api = createApiClient(env.PUBLIC_API_URL || '/api');
+export const api = createApiClient('/api');
 export const cajaApi = createApiClient('/caja/api');
 

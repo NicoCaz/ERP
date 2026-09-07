@@ -44,63 +44,16 @@ export async function extractReceiptData(args: {
   const mimeType = args.mimeType || 'image/jpeg';
   const cleanBase64 = args.imageBase64.replace(/^data:image\/[a-zA-Z]+;base64,/, '');
 
-  let rawJsonText = '';
-
-  if (config.provider === 'anthropic' && config.baseUrl.includes('anthropic.com')) {
-    const res = await fetch(`${config.baseUrl}/messages`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': config.apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: config.model || 'claude-3-5-sonnet-latest',
-        max_tokens: 2000,
-        system: VISION_SYSTEM_PROMPT,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'image',
-                source: {
-                  type: 'base64',
-                  media_type: mimeType,
-                  data: cleanBase64,
-                },
-              },
-              {
-                type: 'text',
-                text: 'Extraé los productos, cantidades, costos y referencia de este comprobante.',
-              },
-            ],
-          },
-        ],
-      }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Error en el proveedor de visión Anthropic (${res.status}): ${errText}`);
-    }
-
-    const data = await res.json();
-    rawJsonText = data.content?.[0]?.text || '';
-  } else {
-    // OpenAI o compatible (OpenRouter, Ollama, etc.)
-    const headers: Record<string, string> = {
+  const res = await fetch(`${config.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${config.apiKey}`,
-    };
-
-    if (config.provider === 'openrouter') {
-      headers['HTTP-Referer'] = 'https://sededebebidas.com.ar';
-      headers['X-Title'] = 'Sede de Bebidas ERP';
-    }
-
-    const payload = {
-      model: config.model.includes('gpt') || config.provider === 'openai' ? config.model : 'gpt-4o-mini',
+      'HTTP-Referer': 'https://sededebebidas.com.ar',
+      'X-Title': 'Sede de Bebidas ERP',
+    },
+    body: JSON.stringify({
+      model: config.model,
       messages: [
         { role: 'system', content: VISION_SYSTEM_PROMPT },
         {
@@ -121,22 +74,15 @@ export async function extractReceiptData(args: {
         },
       ],
       response_format: { type: 'json_object' },
-    };
+    }),
+  });
 
-    const res = await fetch(`${config.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Error en el servicio de visión (${res.status}): ${errText}`);
-    }
-
-    const data = await res.json();
-    rawJsonText = data.choices?.[0]?.message?.content || '';
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Error en el servicio de visión (${res.status}): ${errText}`);
   }
+
+  const rawJsonText: string = (await res.json()).choices?.[0]?.message?.content || '';
 
   // Parse JSON response
   try {

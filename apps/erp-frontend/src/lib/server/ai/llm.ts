@@ -26,64 +26,26 @@ export interface ToolDefinition {
 }
 
 export interface ResolvedLlmConfig {
-  provider: 'openai' | 'openrouter' | 'anthropic' | 'ollama' | 'custom';
   apiKey: string;
   baseUrl: string;
   model: string;
 }
 
+/**
+ * Un solo camino: endpoint OpenAI-compatible (OpenAI, OpenRouter, Ollama,
+ * Groq, vLLM…). LLM_BASE_URL manda; si no, decide la clave que esté cargada.
+ */
 export function resolveLlmConfig(): ResolvedLlmConfig | null {
-  const providerEnv = (env.LLM_PROVIDER || '').toLowerCase();
-  const apiKeyEnv = env.LLM_API_KEY || env.OPENAI_API_KEY || env.OPENROUTER_API_KEY || env.ANTHROPIC_API_KEY || '';
-  const customBaseUrl = env.LLM_BASE_URL;
-  const model = env.LLM_MODEL || 'gpt-4o-mini';
+  const apiKey = env.LLM_API_KEY || env.OPENAI_API_KEY || env.OPENROUTER_API_KEY || '';
+  const baseUrl = env.LLM_BASE_URL
+    ? env.LLM_BASE_URL.replace(/\/$/, '')
+    : env.OPENROUTER_API_KEY && !env.OPENAI_API_KEY
+      ? 'https://openrouter.ai/api/v1'
+      : 'https://api.openai.com/v1';
 
-  if (customBaseUrl) {
-    return {
-      provider: 'custom',
-      apiKey: apiKeyEnv || 'dummy-key',
-      baseUrl: customBaseUrl.replace(/\/$/, ''),
-      model,
-    };
-  }
+  if (!apiKey && !env.LLM_BASE_URL) return null;
 
-  if (env.OPENROUTER_API_KEY || providerEnv === 'openrouter') {
-    return {
-      provider: 'openrouter',
-      apiKey: env.OPENROUTER_API_KEY || apiKeyEnv,
-      baseUrl: 'https://openrouter.ai/api/v1',
-      model: env.LLM_MODEL || 'openai/gpt-4o-mini',
-    };
-  }
-
-  if (env.OPENAI_API_KEY || providerEnv === 'openai') {
-    return {
-      provider: 'openai',
-      apiKey: env.OPENAI_API_KEY || apiKeyEnv,
-      baseUrl: 'https://api.openai.com/v1',
-      model: env.LLM_MODEL || 'gpt-4o-mini',
-    };
-  }
-
-  if (env.ANTHROPIC_API_KEY || providerEnv === 'anthropic') {
-    return {
-      provider: 'anthropic',
-      apiKey: env.ANTHROPIC_API_KEY || apiKeyEnv,
-      baseUrl: 'https://api.anthropic.com/v1',
-      model: env.LLM_MODEL || 'claude-3-5-sonnet-latest',
-    };
-  }
-
-  if (apiKeyEnv) {
-    return {
-      provider: 'openai',
-      apiKey: apiKeyEnv,
-      baseUrl: 'https://api.openai.com/v1',
-      model,
-    };
-  }
-
-  return null;
+  return { apiKey: apiKey || 'dummy-key', baseUrl, model: env.LLM_MODEL };
 }
 
 export async function* streamLlm(args: {
@@ -97,13 +59,6 @@ export async function* streamLlm(args: {
     );
   }
 
-  // Handle Anthropic directly if provider is anthropic and native endpoint is used
-  if (config.provider === 'anthropic' && config.baseUrl.includes('anthropic.com')) {
-    yield* streamAnthropic(config, args.messages, args.tools);
-    return;
-  }
-
-  // Standard OpenAI-compatible format (OpenAI, OpenRouter, Ollama, Groq, xAI, LocalAI, vLLM)
   yield* streamOpenAiCompatible(config, args.messages, args.tools);
 }
 
@@ -112,15 +67,14 @@ async function* streamOpenAiCompatible(
   messages: ChatMessage[],
   tools: ToolDefinition[]
 ): AsyncGenerator<StreamEvent> {
+  // HTTP-Referer/X-Title los usa OpenRouter para atribuir la app; el resto de
+  // los endpoints OpenAI-compatible ignoran headers que no conocen.
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${config.apiKey}`,
+    'HTTP-Referer': 'https://sededebebidas.com.ar',
+    'X-Title': 'Sede de Bebidas ERP',
   };
-
-  if (config.provider === 'openrouter') {
-    headers['HTTP-Referer'] = 'https://sededebebidas.com.ar';
-    headers['X-Title'] = 'Sede de Bebidas ERP';
-  }
 
   const payload: Record<string, unknown> = {
     model: config.model,
@@ -232,149 +186,6 @@ async function* streamOpenAiCompatible(
       },
     };
   });
-
-  yield {
-    type: 'done',
-    finalMessage: {
-      role: 'assistant',
-      content: content || null,
-      ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-    },
-  };
-}
-
-async function* streamAnthropic(
-  config: ResolvedLlmConfig,
-  messages: ChatMessage[],
-  tools: ToolDefinition[]
-): AsyncGenerator<StreamEvent> {
-  const systemMsg = messages.find((m) => m.role === 'system');
-  const nonSystemMessages = messages.filter((m) => m.role !== 'system');
-
-  const anthropicMessages = nonSystemMessages.map((m) => {
-    if (m.role === 'tool') {
-      return {
-        role: 'user',
-        content: [
-          {
-            type: 'tool_result',
-            tool_use_id: m.tool_call_id,
-            content: m.content,
-          },
-        ],
-      };
-    }
-    if (m.role === 'assistant') {
-      const contentParts: any[] = [];
-      if (m.content) contentParts.push({ type: 'text', text: m.content });
-      if (m.tool_calls) {
-        for (const tc of m.tool_calls) {
-          let input = {};
-          try {
-            input = JSON.parse(tc.function.arguments);
-          } catch {}
-          contentParts.push({
-            type: 'tool_use',
-            id: tc.id,
-            name: tc.function.name,
-            input,
-          });
-        }
-      }
-      return {
-        role: 'assistant',
-        content: contentParts.length > 0 ? contentParts : (m.content || ''),
-      };
-    }
-    return {
-      role: 'user',
-      content: m.content,
-    };
-  });
-
-  const anthropicTools = tools.map((t) => ({
-    name: t.function.name,
-    description: t.function.description,
-    input_schema: t.function.parameters,
-  }));
-
-  const res = await fetch(`${config.baseUrl}/messages`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': config.apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: config.model,
-      max_tokens: 3000,
-      system: systemMsg?.content,
-      messages: anthropicMessages,
-      tools: anthropicTools.length > 0 ? anthropicTools : undefined,
-      stream: true,
-    }),
-  });
-
-  if (!res.ok || !res.body) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Anthropic error (${res.status}): ${errText}`);
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let content = '';
-  const toolCalls: ToolCall[] = [];
-  let currentToolCall: { id: string; name: string; argumentsJson: string } | null = null;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      const dataStr = trimmed.slice(5).trim();
-      let event: any;
-      try {
-        event = JSON.parse(dataStr);
-      } catch {
-        continue;
-      }
-
-      if (event.type === 'content_block_start') {
-        if (event.content_block?.type === 'tool_use') {
-          currentToolCall = {
-            id: event.content_block.id,
-            name: event.content_block.name,
-            argumentsJson: '',
-          };
-        }
-      } else if (event.type === 'content_block_delta') {
-        if (event.delta?.type === 'text_delta') {
-          content += event.delta.text;
-          yield { type: 'text', text: event.delta.text };
-        } else if (event.delta?.type === 'input_json_delta' && currentToolCall) {
-          currentToolCall.argumentsJson += event.delta.partial_json;
-        }
-      } else if (event.type === 'content_block_stop') {
-        if (currentToolCall) {
-          toolCalls.push({
-            id: currentToolCall.id,
-            type: 'function',
-            function: {
-              name: currentToolCall.name,
-              arguments: currentToolCall.argumentsJson || '{}',
-            },
-          });
-          currentToolCall = null;
-        }
-      }
-    }
-  }
 
   yield {
     type: 'done',

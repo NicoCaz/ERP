@@ -9,19 +9,11 @@ import { barcodeQueryVariants } from '$lib/barcode-query';
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
 
-export const OrderRequiresClientError = () =>
-  new BusinessError('El pedido requiere un cliente válido y activo', 400, 'ORDER_REQUIRES_CLIENT');
 export const PaymentMismatchError = (expected: number, received: number) =>
   new BusinessError(
     `La suma de los pagos ($${received}) no coincide con el total del pedido ($${expected})`,
     400,
     'PAYMENT_MISMATCH',
-  );
-export const OrderNotCancellableError = () =>
-  new BusinessError(
-    'El pedido no puede ser cancelado (ya fue entregado o está cancelado)',
-    409,
-    'ORDER_NOT_CANCELLABLE',
   );
 export const OrderNotFoundError = () => new BusinessError('Pedido no encontrado', 404, 'ORDER_NOT_FOUND');
 export const PriceNotFoundError = (productId: string) =>
@@ -65,7 +57,7 @@ export const orderService = {
       const client = await tx.query.clients.findFirst({
         where: and(eq(schema.clients.id, input.clientId), eq(schema.clients.isActive, true)),
       });
-      if (!client) throw OrderRequiresClientError();
+      if (!client) throw new BusinessError('El pedido requiere un cliente válido y activo', 400, 'ORDER_REQUIRES_CLIENT');
 
       // B2B siempre usa tier "Mayorista"
       const mayoristaTier = await tx.query.priceTiers.findFirst({
@@ -196,7 +188,11 @@ export const orderService = {
         with: { items: true, payments: true },
       });
       if (!order) throw OrderNotFoundError();
-      if (order.status !== 'PENDING' && order.status !== 'CONFIRMED') throw OrderNotCancellableError();
+      if (order.status !== 'PENDING' && order.status !== 'CONFIRMED') throw new BusinessError(
+        'El pedido no puede ser cancelado (ya fue entregado o está cancelado)',
+        409,
+        'ORDER_NOT_CANCELLABLE',
+      );
 
       // Devolver stock
       await inventoryService.incrementStock(

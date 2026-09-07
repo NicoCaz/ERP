@@ -4,10 +4,6 @@ import { BusinessError } from './catalog';
 
 type ExpenseCategory = (typeof schema.expenseCategoryEnum.enumValues)[number];
 
-export const ExpenseNotFoundError = () =>
-  new BusinessError('Gasto operativo no encontrado', 404, 'EXPENSE_NOT_FOUND');
-export const ExpenseNotCancellableError = () =>
-  new BusinessError('El gasto operativo ya se encuentra anulado', 409, 'EXPENSE_NOT_CANCELLABLE');
 
 function endOfDay(dateStr: string): Date {
   const d = new Date(dateStr);
@@ -63,8 +59,8 @@ export const expenseService = {
 
   async cancel(id: string) {
     const expense = await db.query.expenses.findFirst({ where: eq(schema.expenses.id, id) });
-    if (!expense) throw ExpenseNotFoundError();
-    if (expense.status === 'CANCELLED') throw ExpenseNotCancellableError();
+    if (!expense) throw new BusinessError('Gasto operativo no encontrado', 404, 'EXPENSE_NOT_FOUND');
+    if (expense.status === 'CANCELLED') throw new BusinessError('El gasto operativo ya se encuentra anulado', 409, 'EXPENSE_NOT_CANCELLABLE');
 
     const [updated] = await db
       .update(schema.expenses)

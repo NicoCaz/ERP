@@ -13,12 +13,6 @@ export class BusinessError extends Error {
 
 export const CategoryNotFoundError = () =>
   new BusinessError('Categoría no encontrada.', 404, 'CATEGORY_NOT_FOUND');
-export const CategoryHasProductsError = () =>
-  new BusinessError(
-    'No se puede eliminar una categoría que contiene productos activos.',
-    409,
-    'CATEGORY_HAS_PRODUCTS',
-  );
 export const ProductNotFoundError = () =>
   new BusinessError('Producto no encontrado.', 404, 'PRODUCT_NOT_FOUND');
 export type SkuLookup = {
@@ -39,20 +33,8 @@ export const DuplicateSkuError = (existing: SkuLookup, attempted?: string) => {
     'DUPLICATE_SKU',
   );
 };
-export const SkuLockedError = () =>
-  new BusinessError(
-    'El SKU MONTO-AJUSTE es interno de caja y no se puede cambiar.',
-    409,
-    'SKU_LOCKED',
-  );
 export const PriceTierNotFoundError = () =>
   new BusinessError('Lista de precios no encontrada.', 404, 'PRICE_TIER_NOT_FOUND');
-export const CannotDeactivateDefaultTierError = () =>
-  new BusinessError(
-    'No se puede eliminar la lista de precios por defecto.',
-    409,
-    'CANNOT_DEACTIVATE_DEFAULT_TIER',
-  );
 
 type NewCategory = Partial<typeof schema.categories.$inferInsert> & { name: string };
 type NewProduct = Partial<typeof schema.products.$inferInsert> & {
@@ -134,7 +116,11 @@ export const catalogService = {
       .select({ value: count() })
       .from(schema.products)
       .where(and(eq(schema.products.categoryId, id), eq(schema.products.isActive, true)));
-    if (activeProducts > 0) throw CategoryHasProductsError();
+    if (activeProducts > 0) throw new BusinessError(
+      'No se puede eliminar una categoría que contiene productos activos.',
+      409,
+      'CATEGORY_HAS_PRODUCTS',
+    );
 
     await db
       .update(schema.categories)
@@ -220,7 +206,11 @@ export const catalogService = {
     const patch: Partial<NewProduct> = { ...data };
     if ('sku' in data) {
       const sku = normalizeSku(data.sku);
-      if (product.sku === 'MONTO-AJUSTE' && sku !== 'MONTO-AJUSTE') throw SkuLockedError();
+      if (product.sku === 'MONTO-AJUSTE' && sku !== 'MONTO-AJUSTE') throw new BusinessError(
+        'El SKU MONTO-AJUSTE es interno de caja y no se puede cambiar.',
+        409,
+        'SKU_LOCKED',
+      );
       if (sku && sku !== product.sku) {
         const existing = await findProductBySku(sku, id);
         if (existing) throw DuplicateSkuError(existing, sku);
@@ -291,7 +281,11 @@ export const catalogService = {
   async deletePriceTier(id: string) {
     const tier = await db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.id, id) });
     if (!tier) throw PriceTierNotFoundError();
-    if (tier.isDefault) throw CannotDeactivateDefaultTierError();
+    if (tier.isDefault) throw new BusinessError(
+      'No se puede eliminar la lista de precios por defecto.',
+      409,
+      'CANNOT_DEACTIVATE_DEFAULT_TIER',
+    );
     await db
       .update(schema.priceTiers)
       .set({ isActive: false, updatedAt: new Date() })

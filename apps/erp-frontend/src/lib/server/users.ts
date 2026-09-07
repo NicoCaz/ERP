@@ -3,9 +3,6 @@ import { eq } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
 
-export const DuplicateUsernameError = () =>
-  new BusinessError('El nombre de usuario ya existe.', 409, 'DUPLICATE_USERNAME');
-export const UserNotFoundError = () => new BusinessError('Usuario no encontrado.', 404, 'USER_NOT_FOUND');
 
 type UserRole = (typeof schema.userRoleEnum.enumValues)[number];
 
@@ -28,7 +25,7 @@ export const usersService = {
 
   async create(data: { username: string; password: string; role: UserRole }) {
     const existing = await db.query.users.findFirst({ where: eq(schema.users.username, data.username) });
-    if (existing) throw DuplicateUsernameError();
+    if (existing) throw new BusinessError('El nombre de usuario ya existe.', 409, 'DUPLICATE_USERNAME');
 
     const passwordHash = await bcrypt.hash(data.password, 10);
     const [user] = await db
@@ -40,7 +37,7 @@ export const usersService = {
 
   async update(id: string, data: { role?: UserRole; isActive?: boolean; password?: string }) {
     const user = await db.query.users.findFirst({ where: eq(schema.users.id, id) });
-    if (!user) throw UserNotFoundError();
+    if (!user) throw new BusinessError('Usuario no encontrado.', 404, 'USER_NOT_FOUND');
 
     const patch: Record<string, unknown> = { updatedAt: new Date() };
     if (data.role !== undefined) patch.role = data.role;

@@ -6,12 +6,6 @@ import { ledgerService, ClientNotFoundError } from './ledger';
 export { ClientNotFoundError };
 export const DuplicateCuitError = () =>
   new BusinessError('Ya existe un cliente registrado con ese CUIT', 409, 'DUPLICATE_CUIT');
-export const ClientHasDebtError = () =>
-  new BusinessError(
-    'No se puede dar de baja al cliente porque tiene saldo pendiente',
-    409,
-    'CLIENT_HAS_DEBT',
-  );
 
 type NewClient = Partial<typeof schema.clients.$inferInsert> & { name: string };
 
@@ -119,7 +113,11 @@ export const clientService = {
     if (!client) throw ClientNotFoundError();
 
     const balance = await ledgerService.getBalance(id);
-    if (balance > 0) throw ClientHasDebtError();
+    if (balance > 0) throw new BusinessError(
+      'No se puede dar de baja al cliente porque tiene saldo pendiente',
+      409,
+      'CLIENT_HAS_DEBT',
+    );
 
     await db
       .update(schema.clients)

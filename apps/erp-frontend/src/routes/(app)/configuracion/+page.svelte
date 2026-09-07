@@ -8,7 +8,6 @@
 		address: string;
 		phone: string;
 		ticketFooter: string;
-		whatsappNumber: string;
 		cardSurchargePercent: number;
 	}
 
@@ -23,7 +22,6 @@
 	let address = $state(data.settings.address);
 	let phone = $state(data.settings.phone);
 	let ticketFooter = $state(data.settings.ticketFooter);
-	let whatsappNumber = $state(data.settings.whatsappNumber);
 	let cardSurchargePercent = $state(data.settings.cardSurchargePercent ?? 0);
 	let saving = $state(false);
 	let feedback = $state<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -37,7 +35,6 @@
 				address,
 				phone,
 				ticketFooter,
-				whatsappNumber,
 				cardSurchargePercent: Number(cardSurchargePercent) || 0
 			}, { token: data.token });
 			feedback = { type: 'success', message: 'Configuración guardada correctamente.' };
@@ -80,10 +77,6 @@
 			<div class="space-y-2">
 				<label for="phone" class="text-sm font-medium">Teléfono</label>
 				<Input id="phone" bind:value={phone} placeholder="Ej. 011-4567-8900" />
-			</div>
-			<div class="space-y-2">
-				<label for="whatsappNumber" class="text-sm font-medium">WhatsApp</label>
-				<Input id="whatsappNumber" bind:value={whatsappNumber} placeholder="Ej. +5491155551234" />
 			</div>
 		</div>
 

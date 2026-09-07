@@ -35,3 +35,6 @@ pnpm-debug.log*
 
 # Bun lockfile (repo uses pnpm workspace)
 bun.lock
+
+# Artefactos locales de la migración Odoo (ya aplicada, fuera del repo)
+docs/migracion-odoo/

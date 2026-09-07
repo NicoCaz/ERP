@@ -6,7 +6,6 @@ type UpdateSettings = Partial<{
   address: string;
   phone: string;
   ticketFooter: string;
-  whatsappNumber: string;
   cardSurchargePercent: number;
 }>;
 

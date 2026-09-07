@@ -12,14 +12,6 @@ export const RouteNotModifiableError = () =>
     409,
     'ROUTE_NOT_MODIFIABLE',
   );
-export const OrderAlreadyInRouteError = (orderId: string) =>
-  new BusinessError(`El pedido ${orderId} ya está asignado a otra hoja de ruta`, 409, 'ORDER_ALREADY_IN_ROUTE');
-export const OrderNotConfirmedError = (orderId: string) =>
-  new BusinessError(
-    `El pedido ${orderId} no está confirmado y no puede asignarse a una hoja de ruta`,
-    409,
-    'ORDER_NOT_CONFIRMED',
-  );
 
 /** Parses a "YYYY-MM-DD" date-only string as local midnight, not UTC — `new
  * Date("2026-08-14")` parses as UTC midnight, which displays as the previous
@@ -147,8 +139,12 @@ export const deliveryRouteService = {
         const order = await tx.query.orders.findFirst({ where: eq(schema.orders.id, orderId) });
         if (!order) continue;
 
-        if (order.deliveryRouteId && order.deliveryRouteId !== routeId) throw OrderAlreadyInRouteError(orderId);
-        if (order.status !== 'CONFIRMED') throw OrderNotConfirmedError(orderId);
+        if (order.deliveryRouteId && order.deliveryRouteId !== routeId) throw new BusinessError(`El pedido ${orderId} ya está asignado a otra hoja de ruta`, 409, 'ORDER_ALREADY_IN_ROUTE');
+        if (order.status !== 'CONFIRMED') throw new BusinessError(
+          `El pedido ${orderId} no está confirmado y no puede asignarse a una hoja de ruta`,
+          409,
+          'ORDER_NOT_CONFIRMED',
+        );
 
         await tx
           .update(schema.orders)

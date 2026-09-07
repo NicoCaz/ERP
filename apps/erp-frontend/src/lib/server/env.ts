@@ -10,18 +10,15 @@ const schema = z.object({
   DATABASE_URL: z.string().url(),
   JWT_SECRET: z.string().min(16),
   JWT_EXPIRES_IN: z.string().default("12h"),
-  ARCA_ENV: z.enum(["homologacion", "produccion"]).default("homologacion"),
   ARCA_CUIT: z.string().default("00000000000"),
   ARCA_PUNTO_DE_VENTA: z.coerce.number().int().default(1),
   ARCA_CERT_PATH: z.string().optional(),
   ARCA_KEY_PATH: z.string().optional(),
-  LLM_PROVIDER: z.string().default("openai"),
   LLM_MODEL: z.string().default("gpt-4o-mini"),
   LLM_API_KEY: z.string().optional(),
   LLM_BASE_URL: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
   OPENROUTER_API_KEY: z.string().optional(),
-  ANTHROPIC_API_KEY: z.string().optional(),
 });
 
 function parseEnv() {

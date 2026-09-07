@@ -22,14 +22,8 @@ function openSessionWhere(userId: string, channel: SalesChannel) {
 
 export const NoCashSessionOpenError = () =>
   new BusinessError('No hay una sesión de caja abierta. Abrí una sesión antes de vender.', 400, 'NO_CASH_SESSION_OPEN');
-export const CashSessionAlreadyOpenError = () =>
-  new BusinessError('Ya tenés una sesión de caja abierta. Cerrala antes de abrir otra.', 409, 'CASH_SESSION_ALREADY_OPEN');
-export const CashSessionAlreadyClosedError = () =>
-  new BusinessError('La sesión de caja ya está cerrada.', 409, 'CASH_SESSION_ALREADY_CLOSED');
 export const InvalidCashMovementError = (msg: string) =>
   new BusinessError(msg, 400, 'INVALID_CASH_MOVEMENT');
-export const CashMovementNotFoundError = () =>
-  new BusinessError('Movimiento de caja no encontrado', 404, 'CASH_MOVEMENT_NOT_FOUND');
 export const CashMovementNotCancellableError = () =>
   new BusinessError('El movimiento ya está anulado o la caja está cerrada.', 409, 'CASH_MOVEMENT_NOT_CANCELLABLE');
 
@@ -68,7 +62,7 @@ export const cashSessionService = {
     const existing = await db.query.cashSessions.findFirst({
       where: openSessionWhere(userId, data.channel),
     });
-    if (existing) throw CashSessionAlreadyOpenError();
+    if (existing) throw new BusinessError('Ya tenés una sesión de caja abierta. Cerrala antes de abrir otra.', 409, 'CASH_SESSION_ALREADY_OPEN');
 
     const [session] = await db
       .insert(schema.cashSessions)
@@ -87,7 +81,7 @@ export const cashSessionService = {
       where: openSessionWhere(userId, data.channel),
     });
     if (!session) throw NoCashSessionOpenError();
-    if (session.status === 'CLOSED') throw CashSessionAlreadyClosedError();
+    if (session.status === 'CLOSED') throw new BusinessError('La sesión de caja ya está cerrada.', 409, 'CASH_SESSION_ALREADY_CLOSED');
 
     const [updated] = await db
       .update(schema.cashSessions)
@@ -194,7 +188,7 @@ export const cashSessionService = {
       const movement = await tx.query.cashMovements.findFirst({
         where: eq(schema.cashMovements.id, movementId),
       });
-      if (!movement) throw CashMovementNotFoundError();
+      if (!movement) throw new BusinessError('Movimiento de caja no encontrado', 404, 'CASH_MOVEMENT_NOT_FOUND');
 
       const session = await tx.query.cashSessions.findFirst({
         where: and(

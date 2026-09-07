@@ -1,10 +1,8 @@
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
 import { env } from './env';
 
-export const InvoiceAlreadyExistsError = (orderId: string) =>
-  new BusinessError(`Ya existe una factura emitida (ISSUED) para el pedido ${orderId}.`, 409, 'INVOICE_ALREADY_EXISTS');
 export const OrderNotInvoiceableError = (orderId: string) =>
   new BusinessError(`El pedido ${orderId} no puede facturarse (estado inválido).`, 400, 'ORDER_NOT_INVOICEABLE');
 
@@ -41,11 +39,10 @@ function formatDate(date: Date): string {
 }
 
 /**
- * ARCA (AFIP) port. `arcaSoapAdapter` below mirrors the old NestJS backend's
- * ArcaSoapAdapter — it was never actually implemented there either (WSAA/WSFEv1
- * SOAP + CMS signing, needs real certs); it throws just like the original.
- * `arcaFakeAdapter` is what actually runs today (no ARCA_CERT_PATH configured),
- * producing sequential fake CAEs — same behavior as before the migration.
+ * Facturación ARCA (AFIP) MOCKEADA: emite CAE ficticios secuenciales. El
+ * adapter SOAP real (WSAA + WSFEv1 con firma CMS) nunca existió, ni acá ni en
+ * el NestJS original. `isMock: true` viaja hasta la fila de Invoice para que un
+ * comprobante de prueba no se confunda nunca con uno fiscal.
  */
 let fakeLastNumber = 0;
 
@@ -65,21 +62,6 @@ const arcaFakeAdapter = {
     };
   },
 };
-/**
- * Devuelve el adapter activo junto con su origen.
- * Hoy corre el adapter fake con CAE ficticios. `isMock: true` viaja hasta la fila
- * de Invoice para garantizar que los comprobantes de prueba no se confundan con
- * comprobantes fiscales reales.
- */
-function getArcaPort(): { adapter: typeof arcaFakeAdapter; isMock: boolean } {
-  if (env.ARCA_CERT_PATH && env.ARCA_KEY_PATH) {
-    throw new Error(
-      'ARCA SOAP adapter no está implementado. Requiere certificados ARCA reales y firma CMS (WSAA + WSFEv1).',
-    );
-  }
-  return { adapter: arcaFakeAdapter, isMock: true };
-}
-
 
 export const arcaService = {
   async emitFacturaC(orderId: string) {
@@ -93,7 +75,7 @@ export const arcaService = {
     const existingIssued = await db.query.invoices.findFirst({
       where: and(eq(schema.invoices.orderId, orderId), eq(schema.invoices.status, 'ISSUED')),
     });
-    if (existingIssued) throw InvoiceAlreadyExistsError(orderId);
+    if (existingIssued) throw new BusinessError(`Ya existe una factura emitida (ISSUED) para el pedido ${orderId}.`, 409, 'INVOICE_ALREADY_EXISTS');
 
     const puntoDeVenta = env.ARCA_PUNTO_DE_VENTA;
     const cuit = env.ARCA_CUIT;
@@ -118,7 +100,14 @@ export const arcaService = {
 
     let requestPayload: string | undefined;
     let responsePayload: string | undefined;
-    const { adapter, isMock } = getArcaPort();
+    // Con certificados cargados alguien espera comprobantes fiscales reales:
+    // cortamos antes de grabar un CAE ficticio como si fuera válido.
+    if (env.ARCA_CERT_PATH && env.ARCA_KEY_PATH) {
+      throw new Error(
+        'ARCA SOAP adapter no está implementado. Requiere certificados ARCA reales y firma CMS (WSAA + WSFEv1).',
+      );
+    }
+    const isMock = true;
 
     try {
       const params: SolicitarCAEParams = {
@@ -134,7 +123,7 @@ export const arcaService = {
       };
       requestPayload = JSON.stringify(params);
 
-      const result = await adapter.solicitarCAE(params);
+      const result = await arcaFakeAdapter.solicitarCAE(params);
       responsePayload = JSON.stringify(result);
 
       const status = result.resultado === 'A' ? 'ISSUED' : 'ERROR';
@@ -186,34 +175,5 @@ export const arcaService = {
         .returning();
       return invoice;
     }
-  },
-
-  async findAll(filters: { page?: number; limit?: number; status?: string; from?: string; to?: string } = {}) {
-    const { page = 1, limit = 50, status, from, to } = filters;
-    const offset = (page - 1) * limit;
-
-    const conditions = [];
-    if (status) conditions.push(eq(schema.invoices.status, status as any));
-    if (from) conditions.push(gte(schema.invoices.createdAt, new Date(from)));
-    if (to) conditions.push(lte(schema.invoices.createdAt, new Date(to)));
-    const where = conditions.length ? and(...conditions) : undefined;
-
-    const data = await db.query.invoices.findMany({
-      where,
-      orderBy: desc(schema.invoices.createdAt),
-      limit,
-      offset,
-      with: { order: { with: { client: true } } },
-    });
-    const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(schema.invoices).where(where);
-
-    return { data, total, page, limit };
-  },
-
-  async findById(id: string) {
-    return db.query.invoices.findFirst({
-      where: eq(schema.invoices.id, id),
-      with: { order: { with: { client: true, items: true } } },
-    });
   },
 };

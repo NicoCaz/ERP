@@ -11,8 +11,6 @@ type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 
 export const NoCashSessionOpenError = () =>
   new BusinessError('No hay una sesión de caja abierta. Abrí una sesión antes de vender.', 400, 'NO_CASH_SESSION_OPEN');
-export const ConsumidorFinalNotFoundError = () =>
-  new BusinessError('No se encontró el cliente Consumidor Final. Ejecutá el seed.', 500, 'CONSUMIDOR_FINAL_NOT_FOUND');
 
 interface PosSaleItem {
   productId?: string;
@@ -83,7 +81,7 @@ export const posService = {
       const consumidorFinal = await tx.query.clients.findFirst({
         where: and(eq(schema.clients.cuit, '00000000000'), eq(schema.clients.isActive, true)),
       });
-      if (!consumidorFinal) throw ConsumidorFinalNotFoundError();
+      if (!consumidorFinal) throw new BusinessError('No se encontró el cliente Consumidor Final. Ejecutá el seed.', 500, 'CONSUMIDOR_FINAL_NOT_FOUND');
 
       const defaultTier = await tx.query.priceTiers.findFirst({
         where: eq(schema.priceTiers.isDefault, true),
