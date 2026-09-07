@@ -1,8 +1,7 @@
 /**
  * Drizzle client — shared singleton (postgres-js driver).
  *
- * Schema mirrors the existing Postgres tables created by the old NestJS
- * backend's Prisma migrations (packages/database/prisma) — table/column
+ * Schema mirrors the Postgres tables created by `migrations/` — table/column
  * names match exactly (PascalCase tables, camelCase columns). Do NOT run
  * `drizzle-kit push`/`migrate` against prod; the schema here is for typed
  * queries only. New schema changes go through a hand-written SQL migration.

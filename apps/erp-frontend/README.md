@@ -30,17 +30,15 @@ Desde la raíz del repo:
 
 ```bash
 pnpm install
-docker compose up -d postgres
 cp apps/erp-frontend/.env.example apps/erp-frontend/.env
 ```
 
-Migrar y sembrar (Prisma **no** lee el `.env` de esta app):
+Migrar y sembrar (leen `DATABASE_URL` del entorno, no del `.env` de la app):
 
 ```bash
 export DATABASE_URL="postgresql://postgres:password@localhost:5432/erp?schema=public"
-pnpm --filter @sede/database exec prisma migrate deploy
-SEED_ADMIN_PASSWORD=cambiar pnpm --filter @sede/database exec ts-node \
-  --compiler-options '{"module":"commonjs","moduleResolution":"node"}' prisma/seed.ts
+pnpm db:reset
+SEED_ADMIN_PASSWORD=cambiar pnpm db:seed
 ```
 
 Arrancar:
@@ -79,9 +77,8 @@ El seed crea `marisol` (PROPIETARIO) y `cajero1` (CAJERO_LOCAL), las listas
 
 ## Schema
 
-`src/lib/server/db/schema.ts` es un **espejo tipado** del schema de Prisma: no
-crea nada. Todo cambio arranca en `packages/database/prisma/schema.prisma` + una
-migración SQL, y recién después se espeja acá. **Nunca** `drizzle-kit push` ni
-`drizzle-kit migrate`.
+`src/lib/server/db/schema.ts` es un **espejo tipado** de lo que crean las
+migraciones: no crea nada. Todo cambio arranca en `migrations/`, y recién
+después se espeja acá. **Nunca** `drizzle-kit push` ni `drizzle-kit migrate`.
 
-Procedimiento: [`packages/database/prisma/migrations/README.md`](../../packages/database/prisma/migrations/README.md).
+Procedimiento: [`migrations/README.md`](../../migrations/README.md).

@@ -34,24 +34,18 @@ sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='erp'" | grep
 # --- Dependencies ---
 pnpm install --frozen-lockfile
 
-# Prisma lee DATABASE_URL de este archivo via dotenv.
-printf 'DATABASE_URL="%s"\n' "$DATABASE_URL" > packages/database/.env
-
-# La app es otra cosa: Vite carga su .env desde la raiz de apps/erp-frontend.
+# Vite carga el .env de la app desde la raiz de apps/erp-frontend.
 if [ ! -f apps/erp-frontend/.env ]; then
   cp apps/erp-frontend/.env.example apps/erp-frontend/.env
 fi
 
 # --- Database schema + seed ---
-pnpm --filter @sede/database exec prisma generate
-# migrate deploy, no db push: aplica el historial real y de paso valida que la
-# cadena de migraciones levante desde cero.
-pnpm --filter @sede/database exec prisma migrate deploy
-# ts-node's default seed command fails to resolve .ts under Node 22's ESM loader,
-# so run it with an explicit CommonJS module target.
-SEED_ADMIN_PASSWORD="$SEED_ADMIN_PASSWORD" pnpm --filter @sede/database exec ts-node \
-  --compiler-options '{"module":"commonjs","moduleResolution":"node"}' \
-  prisma/seed.ts
+# Aplica el historial completo en orden: la base recien creada arranca vacia y
+# de paso valida que la cadena de migraciones levante desde cero.
+for f in migrations/*/migration.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+done
+SEED_ADMIN_PASSWORD="$SEED_ADMIN_PASSWORD" pnpm --filter erp-frontend exec node scripts/seed.mjs
 
 # Pre-build de la app para validar que compila al momento de instalar.
 pnpm --filter erp-frontend run build

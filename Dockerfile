@@ -9,7 +9,6 @@ RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
 WORKDIR /app
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY apps/erp-frontend/package.json ./apps/erp-frontend/package.json
-COPY packages/database/package.json ./packages/database/package.json
 RUN pnpm install --frozen-lockfile
 
 FROM node:20-bookworm-slim AS builder
@@ -36,8 +35,8 @@ RUN groupadd --system --gid 1001 nodejs \
  && useradd --system --uid 1001 --gid nodejs nodejs
 # pnpm workspaces symlink each package's deps into ITS OWN node_modules (not
 # just root) — Node's resolution walks up from build/index.js, so the whole
-# monorepo layout (root + apps/erp-frontend + packages/database node_modules)
-# has to survive, not just a cherry-picked ./node_modules.
+# workspace layout (root + apps/erp-frontend node_modules) has to survive,
+# not just a cherry-picked ./node_modules.
 COPY --from=builder --chown=nodejs:nodejs /app ./
 USER nodejs
 EXPOSE 3000

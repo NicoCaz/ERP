@@ -24,7 +24,7 @@ los web services WSAA (autenticación) y WSFEv1 (factura electrónica).
 |---|---|
 | Servicio y adapters | `src/lib/server/arca.ts` (`arcaService`) |
 | Config | `src/lib/server/env.ts` (`ARCA_*`) |
-| Modelo | `Invoice` en `schema.prisma` / `db/schema.ts` |
+| Modelo | `Invoice` en `db/schema.ts` |
 | Quién lo llama | `posService.createSale` y `orderService.createOrder` |
 
 **No tiene pantalla propia.** `arcaService.findAll` y `findById` existen pero no

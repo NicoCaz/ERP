@@ -6,13 +6,12 @@ archivo son las reglas; la arquitectura está allá.
 ## Arquitectura en una línea
 
 **Una sola app SvelteKit** (`apps/erp-frontend`) que sirve el backoffice y las dos
-cajas, con **Drizzle** para consultar y **Prisma** solo para migraciones y seed.
+cajas, con **Drizzle** para consultar. Las migraciones son SQL plano.
 
 ```
 apps/
   erp-frontend/    → LA app (backoffice + Caja Local + Caja Distribuidora)
-packages/
-  database/        → schema Prisma, migraciones SQL, seed (@sede/database)
+migrations/        → SQL plano, una carpeta por cambio de schema
 ```
 
 > No hay backend NestJS ni app `pos-frontend`. Si un doc, un script o un comentario
@@ -22,8 +21,9 @@ packages/
 
 - **App:** SvelteKit 2, Svelte 5 (runes), TypeScript strict, Tailwind 4, shadcn-svelte.
 - **Datos en runtime:** Drizzle ORM (`postgres-js`). Schema espejo en `src/lib/server/db/schema.ts`.
-- **Migraciones:** Prisma. `packages/database/prisma/schema.prisma` es la fuente de verdad del modelo.
-- **Monorepo:** pnpm workspaces + Turborepo.
+- **Migraciones:** SQL plano en `migrations/`, aplicado con `psql`. Es la fuente
+  de verdad del modelo; `db/schema.ts` lo espeja.
+- **Monorepo:** pnpm workspaces (una sola app).
 
 ---
 
@@ -105,12 +105,12 @@ Es el reemplazo de los módulos NestJS del diseño original.
 ### Base de datos
 
 - **Nomenclatura existente:** tablas en `PascalCase` singular (`Product`, `Order`),
-  columnas en `camelCase`. Viene de Prisma; respetarla.
-- Dinero: `Decimal(12,2)` en Prisma / `numeric(12,2)` en Drizzle. **Nunca** float.
+  columnas en `camelCase`. Viene del Prisma original; respetarla.
+- Dinero: `numeric(12,2)` en la migración y en Drizzle. **Nunca** float.
 - Toda tabla transaccional lleva `createdAt` y `updatedAt`.
 - **Soft delete:** `isActive` en catálogo, `status = 'CANCELLED'` en pedidos,
   gastos y movimientos. Nunca DELETE físico de datos transaccionales.
-- Relaciones explícitas, tanto en `schema.prisma` como en las `relations()` de Drizzle.
+- Relaciones explícitas, tanto en la migración como en las `relations()` de Drizzle.
 
 #### Cambios de schema
 
@@ -119,7 +119,7 @@ push a `main`. Y nunca `drizzle-kit push` / `drizzle-kit migrate` — Drizzle no
 dueño del schema.
 
 Procedimiento completo, idempotencia y la trampa del `updatedAt`:
-[`packages/database/prisma/migrations/README.md`](../packages/database/prisma/migrations/README.md).
+[`migrations/README.md`](../migrations/README.md).
 **Leerlo antes de tocar el schema.**
 
 ### Zona horaria

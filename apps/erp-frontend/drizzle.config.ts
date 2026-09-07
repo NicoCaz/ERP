@@ -7,9 +7,9 @@ if (!process.env.DATABASE_URL) {
   );
 }
 
-// NOTE: schema/table names mirror the DB created by the old Prisma
-// migrations. Do not `db:push`/`db:migrate` against prod — this config
-// exists for `db:studio` / ad-hoc introspection only.
+// NOTE: schema/table names mirror the DB created by `migrations/`. Do not
+// `db:push`/`db:migrate` against prod — this config exists for `db:studio` /
+// ad-hoc introspection only.
 export default defineConfig({
   schema: "./src/lib/server/db/schema.ts",
   out: "./drizzle",

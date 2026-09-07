@@ -23,29 +23,26 @@ Facturación electrónica ante **ARCA** (ex-AFIP): Factura C para monotributista
 | Estilos / UI | Tailwind CSS 4 (solo plugin de Vite) + shadcn-svelte |
 | Acceso a datos en runtime | **Drizzle ORM** sobre `postgres-js` |
 | Base de datos | PostgreSQL |
-| Migraciones + seed | **Prisma** (`packages/database`) — no se usa en runtime |
+| Migraciones + seed | SQL plano en `migrations/` + `scripts/seed.mjs`, aplicados con `psql`/node |
 | Deploy | Docker, `@sveltejs/adapter-node` |
-| Monorepo | pnpm workspaces + Turborepo |
+| Monorepo | pnpm workspaces (una sola app) |
 
 > **Una sola app.** No hay backend NestJS ni una app de POS separada: todo
 > (backoffice y cajas) vive en `apps/erp-frontend` y se separa por ruta y por rol.
-> El monorepo se conserva porque `packages/database` sigue siendo el dueño de las
-> migraciones.
+> El workspace pnpm se conserva por `apps/*`; las migraciones son SQL suelto en
+> `migrations/`, sin package propio.
 
-### Por qué conviven Drizzle y Prisma
+### Quién es dueño del schema
 
-| | Prisma (`packages/database`) | Drizzle (`apps/erp-frontend/src/lib/server/db`) |
+| | `migrations/` | Drizzle (`apps/erp-frontend/src/lib/server/db`) |
 |---|---|---|
-| Rol | Migraciones (`prisma/migrations/`) y seed (`prisma/seed.ts`) | **Todas** las consultas de la app |
-| Fuente de verdad | `prisma/schema.prisma` — define lo que existe en la base | `db/schema.ts` — espeja esas tablas para tipar las queries |
-| Se ejecuta | A mano, antes de deployar | En cada request |
+| Rol | Define lo que existe en la base | **Todas** las consultas de la app |
+| Formato | SQL plano, una carpeta por cambio | `db/schema.ts` espeja esas tablas para tipar las queries |
+| Se ejecuta | A mano con `psql`, antes de deployar | En cada request |
 
 Las dos definiciones **tienen que moverse juntas**. `db/schema.ts` no crea nada:
 si una columna está ahí pero no en una migración aplicada, la query explota en
 producción. Ver [Cambios de schema](#cambios-de-schema).
-
-Prisma vive entero en `devDependencies`: `pnpm prune --prod` lo saca de la
-imagen, que no lleva ni cliente ni engine.
 
 ---
 
@@ -65,9 +62,8 @@ apps/
         (app)/            → backoffice
         caja/             → Caja Local + Caja Distribuidora + su API
         api/              → endpoints del backoffice (settings, users)
-    scripts/              → utilidades y autochequeos sin framework
-packages/
-  database/               → schema Prisma, migraciones SQL y seed
+    scripts/              → seed, utilidades y autochequeos sin framework
+migrations/               → SQL plano, una carpeta por cambio de schema
 docs/
   specs/                  → specs funcionales por dominio
   features/               → notas de features y trabajo pendiente
@@ -175,7 +171,7 @@ a los módulos NestJS del diseño original — mismas fronteras, sin la ceremoni
 | `settings.ts` | `settingsService` | Config del negocio y del ticket | — |
 | `env.ts` | `env` | Validación de variables de entorno con Zod, al primer acceso | — |
 | `db/index.ts` | `db`, `schema` | Cliente Drizzle (singleton perezoso) | — |
-| `db/schema.ts` | tablas + relaciones | Espejo tipado del schema de Prisma | — |
+| `db/schema.ts` | tablas + relaciones | Espejo tipado de lo que crean las migraciones | — |
 
 ### Reglas de dependencia
 
@@ -310,7 +306,8 @@ Detalle y pasos para pasar a real: [`docs/features/facturacion-caja-local.md`](d
 | Decisión | Resolución | Justificación |
 |----------|-----------|---------------|
 | Una sola app | Backoffice y cajas en `apps/erp-frontend`, separadas por ruta, rol y host | El backend NestJS y la app POS aparte se descartaron: un solo negocio, un solo deploy, cero contratos de API que mantener |
-| ORM en runtime | Drizzle | Consultas tipadas sin generación de cliente ni engine binario. Prisma quedó para migraciones |
+| ORM en runtime | Drizzle | Consultas tipadas sin generación de cliente ni engine binario |
+| Migraciones | SQL plano aplicado con `psql` | Prisma solo corría estos mismos archivos: 6 dependencias y ~120 MB de `node_modules` para un `psql -f` |
 | Solo unidades | Cada SKU = una unidad de stock. Sin BOM | El negocio vende unidades |
 | Ofertas | `Offer` + `OfferItem`: precio total fijo cuando el carrito cumple las cantidades. Las aplica el cajero a mano | Cubre combos y descuento por cantidad sin tocar el stock ni inventar packs |
 | Venta por peso | **No implementada.** `OfferItem.quantity` y `OrderItem.quantity` son enteros | Requiere cantidad decimal en toda la cadena; ver `feature-combos-peso.md` |
@@ -350,7 +347,7 @@ Dos reglas que no se negocian:
 
 El procedimiento completo (los 5 pasos, la idempotencia y la trampa del
 `updatedAt` sin default) vive en **un solo lugar**:
-[`packages/database/prisma/migrations/README.md`](packages/database/prisma/migrations/README.md).
+[`migrations/README.md`](migrations/README.md).
 
 ---
 
@@ -358,23 +355,21 @@ El procedimiento completo (los 5 pasos, la idempotencia y la trampa del
 
 ```bash
 pnpm install
-docker compose up -d postgres                          # Postgres local en :5432
 
 # La app lee su .env desde apps/erp-frontend/ (raíz de Vite)
 cp apps/erp-frontend/.env.example apps/erp-frontend/.env
 
-# Prisma NO lee ese archivo: necesita DATABASE_URL en el entorno
+# psql y el seed leen DATABASE_URL del entorno, no de ese .env
 export DATABASE_URL="postgresql://postgres:password@localhost:5432/erp?schema=public"
-pnpm --filter @sede/database exec prisma migrate deploy
-SEED_ADMIN_PASSWORD=cambiar pnpm --filter @sede/database exec ts-node \
-  --compiler-options '{"module":"commonjs","moduleResolution":"node"}' prisma/seed.ts
+pnpm db:reset                                          # aplica migrations/ en orden
+SEED_ADMIN_PASSWORD=cambiar pnpm db:seed
 
 pnpm dev                                               # http://localhost:5173
 ```
 
-> Dos archivos `.env` distintos: `apps/erp-frontend/.env` para la app (lo carga
-> Vite) y `packages/database/.env` —o la variable exportada— para Prisma. Es la
-> trampa más común al levantar el proyecto por primera vez.
+> `apps/erp-frontend/.env` lo carga Vite para la app; `psql` y el seed necesitan
+> `DATABASE_URL` exportada en el entorno. Es la trampa más común al levantar el
+> proyecto por primera vez.
 
 El seed crea: usuario `marisol` (PROPIETARIO) y `cajero1` (CAJERO_LOCAL), las
 listas **Local** y **Mayorista**, el cliente **Consumidor Final** (CUIT
@@ -400,9 +395,11 @@ obligatorio, la app no arranca.
 
 | Comando | Dónde | Qué hace |
 |---|---|---|
-| `pnpm dev` | raíz | Levanta la app (Turborepo) |
+| `pnpm dev` | raíz | Levanta la app |
 | `pnpm build` | raíz | Build de producción |
-| `pnpm check` | `apps/erp-frontend` | `svelte-check` (tipos + a11y) |
+| `pnpm check` | raíz | `svelte-check` (tipos + a11y) |
+| `pnpm db:reset` | raíz | Aplica `migrations/` en orden (base nueva) |
+| `pnpm db:seed` | raíz | Seed idempotente (necesita `SEED_ADMIN_PASSWORD`) |
 | `pnpm db:studio` | `apps/erp-frontend` | Drizzle Studio (solo lectura recomendada) |
 | `node scripts/check-pos-invoicing.mjs` | `apps/erp-frontend` | Regla de comprobante y corte del día |
 | `node scripts/check-day-report.mjs` | `apps/erp-frontend` | Armado de los CSV de caja |

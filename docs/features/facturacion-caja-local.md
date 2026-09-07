@@ -101,7 +101,7 @@ Si el dueño usa ese número para algo, hay que decidirlo.
 
 ## Notas técnicas
 
-- Migración: `packages/database/prisma/migrations/20260830140000_pos_qr_and_invoice_origin/`
+- Migración: `migrations/20260830140000_pos_qr_and_invoice_origin/`
   — agrega el valor `QR` al enum `PaymentMethod` y la columna `Invoice.isMock`.
   Correr **antes** de pushear (la app no migra sola).
 - `QR` es un medio de cobro propio, no un alias de `CARD`: se concilia contra

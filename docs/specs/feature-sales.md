@@ -4,7 +4,7 @@
 
 El **orquestador** del sistema. Maneja el ciclo de vida completo de las ventas B2B de la distribuidora, las hojas de ruta de distribución, repartidores y gastos operativos.
 
-Es el único módulo que coordina **transacciones distribuidas** usando `prisma.$transaction()`, pasando el contexto transaccional (`tx`) a los servicios de `InventoryModule` y `ClientModule`.
+Es el único módulo que coordina varias escrituras en **una sola transacción**, pasando el contexto transaccional (`tx`) a los servicios de inventario y clientes.
 
 ## Implementación
 

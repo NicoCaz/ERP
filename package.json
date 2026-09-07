@@ -6,7 +6,9 @@
     "build": "pnpm --filter erp-frontend build",
     "dev": "pnpm --filter erp-frontend dev",
     "check": "pnpm --filter erp-frontend check",
-    "format": "prettier --write \"**/*.{ts,tsx,md}\""
+    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
+    "db:reset": "for f in migrations/*/migration.sql; do psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f \"$f\" || exit 1; done",
+    "db:seed": "pnpm --filter erp-frontend exec node scripts/seed.mjs"
   },
   "packageManager": "pnpm@9.0.0",
   "devDependencies": {

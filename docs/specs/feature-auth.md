@@ -127,7 +127,7 @@ loguear. Así el histórico de caja y de movimientos de stock sigue atribuido.
 
 ## Seed
 
-`packages/database/prisma/seed.ts` crea (idempotente, con `upsert`):
+`apps/erp-frontend/scripts/seed.mjs` crea (idempotente):
 
 | Usuario | Rol | Password |
 |---|---|---|
