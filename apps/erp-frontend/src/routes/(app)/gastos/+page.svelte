@@ -9,6 +9,7 @@
 	import { zodClient } from "sveltekit-superforms/adapters";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import BanIcon from "@lucide/svelte/icons/ban";
+	import Pagination from "$lib/components/pagination.svelte";
 	import { enhance as kEnhance } from "$app/forms";
 
 	import type { z } from "zod";
@@ -110,19 +111,7 @@
 				{/each}
 			</Table.Body>
 		</Table.Root>
-		{#if data.total > data.limit}
-			<div class="flex justify-center items-center gap-2 border-t p-3">
-				{#if data.page > 1}
-					<Button variant="outline" size="sm" href={pageUrl(data.page - 1)}>Anterior</Button>
-				{/if}
-				<span class="px-2 text-sm text-muted-foreground">
-					Página {data.page} de {lastPage} · {data.total} gastos
-				</span>
-				{#if data.page < lastPage}
-					<Button variant="outline" size="sm" href={pageUrl(data.page + 1)}>Siguiente</Button>
-				{/if}
-			</div>
-		{/if}
+		<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} class="border-t p-3 mt-0" />
 	</div>
 
 	<div class="rounded-md border p-4 bg-card h-fit">

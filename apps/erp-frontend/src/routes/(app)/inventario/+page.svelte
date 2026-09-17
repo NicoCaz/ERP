@@ -6,6 +6,7 @@
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import PackageIcon from "@lucide/svelte/icons/package";
 	import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
+	import Pagination from "$lib/components/pagination.svelte";
 
 	interface InventoryProduct {
 		name: string;
@@ -158,16 +159,4 @@
 	</Table.Root>
 </div>
 
-{#if data.total > data.limit}
-	<div class="flex justify-center gap-2 mt-4">
-		{#if data.page > 1}
-			<Button variant="outline" href={pageUrl(data.page - 1)}>Anterior</Button>
-		{/if}
-		<span class="flex items-center px-4 text-sm text-muted-foreground">
-			Página {data.page} de {lastPage}
-		</span>
-		{#if data.page < lastPage}
-			<Button variant="outline" href={pageUrl(data.page + 1)}>Siguiente</Button>
-		{/if}
-	</div>
-{/if}
+<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} />

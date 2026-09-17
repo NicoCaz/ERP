@@ -4,6 +4,7 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
+	import Pagination from "$lib/components/pagination.svelte";
 
 	let { data } = $props();
 
@@ -74,7 +75,7 @@
 						{/if}
 					</Table.Cell>
 					<Table.Cell class="text-right">
-						<Button variant="ghost" size="sm" href="/clientes/{client.id}">
+						<Button variant="ghost" size="sm" href="/clientes/{client.id}" target="_blank">
 							Ver / Editar
 						</Button>
 					</Table.Cell>
@@ -90,16 +91,4 @@
 	</Table.Root>
 </div>
 
-{#if data.total > data.limit}
-	<div class="flex justify-center gap-2 mt-4">
-		{#if data.page > 1}
-			<Button variant="outline" href={pageUrl(data.page - 1)}>Anterior</Button>
-		{/if}
-		<span class="flex items-center px-4 text-sm text-muted-foreground">
-			Página {data.page} de {lastPage}
-		</span>
-		{#if data.page < lastPage}
-			<Button variant="outline" href={pageUrl(data.page + 1)}>Siguiente</Button>
-		{/if}
-	</div>
-{/if}
+<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} />

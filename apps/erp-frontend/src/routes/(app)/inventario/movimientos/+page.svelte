@@ -4,6 +4,7 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
+	import Pagination from "$lib/components/pagination.svelte";
 
 	interface InventoryMovement {
 		id: string;
@@ -30,6 +31,7 @@
 
 	let fromDate = $state(data.from);
 	let toDate = $state(data.to);
+	const pageUrl = (page: number) => `/inventario/movimientos?from=${data.from}&to=${data.to}&page=${page}&limit=${data.limit}`;
 	let productFilter = $state('');
 
 	let filteredMovements = $derived(
@@ -149,20 +151,4 @@
 	</Table.Root>
 </div>
 
-{#if data.total > data.limit}
-	<div class="flex justify-center gap-2 mt-4">
-		{#if data.page > 1}
-			<Button variant="outline" href={`/inventario/movimientos?from=${data.from}&to=${data.to}&page=${data.page - 1}&limit=${data.limit}`}>
-				Anterior
-			</Button>
-		{/if}
-		<span class="flex items-center px-4 text-sm text-muted-foreground">
-			Página {data.page} de {Math.ceil(data.total / data.limit)}
-		</span>
-		{#if data.page * data.limit < data.total}
-			<Button variant="outline" href={`/inventario/movimientos?from=${data.from}&to=${data.to}&page=${data.page + 1}&limit=${data.limit}`}>
-				Siguiente
-			</Button>
-		{/if}
-	</div>
-{/if}
+<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} />

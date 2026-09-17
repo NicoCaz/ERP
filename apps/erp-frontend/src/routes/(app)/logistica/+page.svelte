@@ -6,6 +6,7 @@
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import TruckIcon from "@lucide/svelte/icons/truck";
 	import UserIcon from "@lucide/svelte/icons/user";
+	import Pagination from "$lib/components/pagination.svelte";
 
 	let { data } = $props();
 
@@ -196,7 +197,7 @@
 							{/if}
 						</Table.Cell>
 						<Table.Cell class="text-right">
-							<Button variant="ghost" size="sm" href="/logistica/hojas/{route.id}">
+							<Button variant="ghost" size="sm" href="/logistica/hojas/{route.id}" target="_blank">
 								Ver Detalle
 							</Button>
 						</Table.Cell>
@@ -210,19 +211,7 @@
 				{/each}
 			</Table.Body>
 		</Table.Root>
-		{#if data.total > data.limit}
-			<div class="flex justify-center items-center gap-2 border-t p-3">
-				{#if data.page > 1}
-					<Button variant="outline" size="sm" href={pageUrl(data.page - 1)}>Anterior</Button>
-				{/if}
-				<span class="px-2 text-sm text-muted-foreground">
-					Página {data.page} de {lastPage} · {data.total} hojas de ruta
-				</span>
-				{#if data.page < lastPage}
-					<Button variant="outline" size="sm" href={pageUrl(data.page + 1)}>Siguiente</Button>
-				{/if}
-			</div>
-		{/if}
+		<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} class="border-t p-3 mt-0" />
 	</div>
 {:else}
 	{#if showCreateDriver}
