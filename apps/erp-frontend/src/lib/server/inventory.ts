@@ -68,6 +68,7 @@ export const inventoryService = {
     type: MovementType,
     reference?: string,
     userId?: string,
+    receiptId?: string,
   ): Promise<void> {
     for (const item of items) {
       const inv = await tx.query.inventory.findFirst({
@@ -109,6 +110,7 @@ export const inventoryService = {
         unitCost: item.unitCost !== undefined ? String(item.unitCost) : null,
         reference,
         userId,
+        receiptId,
       });
     }
   },
@@ -161,6 +163,7 @@ export const inventoryService = {
       with: {
         product: { columns: { name: true, sku: true, barcode: true } },
         user: { columns: { username: true } },
+        receipt: { columns: { id: true, imageBase64: true } },
       },
     });
     const [{ value: total }] = await db
@@ -405,9 +408,28 @@ export const inventoryService = {
     });
   },
 
-  async purchaseStock(data: { items: Array<{ productId: string; quantity: number; unitCost: number }>; reference?: string }, userId?: string) {
+  async purchaseStock(
+    data: {
+      items: Array<{ productId: string; quantity: number; unitCost: number }>;
+      reference?: string;
+      receiptImageBase64?: string;
+    },
+    userId?: string,
+  ) {
     return db.transaction(async (tx) => {
-      await inventoryService.incrementStock(tx, data.items, 'PURCHASE', data.reference, userId);
+      let receiptId: string | undefined = undefined;
+      if (data.receiptImageBase64) {
+        const [insertedReceipt] = await tx
+          .insert(schema.purchaseReceipts)
+          .values({
+            reference: data.reference,
+            imageBase64: data.receiptImageBase64,
+          })
+          .returning({ id: schema.purchaseReceipts.id });
+        receiptId = insertedReceipt?.id;
+      }
+
+      await inventoryService.incrementStock(tx, data.items, 'PURCHASE', data.reference, userId, receiptId);
 
       const productIds = data.items.map((i) => i.productId);
       return tx.query.stockMovements.findMany({

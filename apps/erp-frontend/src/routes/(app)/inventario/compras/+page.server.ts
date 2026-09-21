@@ -1,3 +1,4 @@
+import { catalogService } from '$lib/server/catalog';
 import { inventoryService } from '$lib/server/inventory';
 import type { PageServerLoad } from './$types';
 
@@ -12,6 +13,7 @@ export interface PurchaseRecord {
 	subtotal: number;
 	username: string;
 	reference: string;
+	receiptImage?: string | null;
 }
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -24,13 +26,18 @@ export const load: PageServerLoad = async ({ url }) => {
 	const limit = url.searchParams.get('limit') || '50';
 
 	try {
-		const result = await inventoryService.findPurchases({
-			from,
-			to,
-			page: Number(page),
-			limit: Number(limit)
-		});
-		const purchases: PurchaseRecord[] = result.data.map((m) => ({
+		const [result, { data: products }, categories] = await Promise.all([
+			inventoryService.findPurchases({
+				from,
+				to,
+				page: Number(page),
+				limit: Number(limit)
+			}),
+			catalogService.getProducts({ limit: 10_000 }).catch(() => ({ data: [] as any[] })),
+			catalogService.getCategories().catch(() => [] as any[])
+		]);
+
+		const purchases: PurchaseRecord[] = result.data.map((m: any) => ({
 			id: m.id,
 			createdAt: m.createdAt.toISOString(),
 			productName: m.product?.name ?? '',
@@ -40,11 +47,31 @@ export const load: PageServerLoad = async ({ url }) => {
 			unitCost: m.unitCost ? Number(m.unitCost) : 0,
 			subtotal: (m.unitCost ? Number(m.unitCost) : 0) * m.quantity,
 			username: m.user?.username ?? '',
-			reference: m.reference ?? ''
+			reference: m.reference ?? '',
+			receiptImage: m.receipt?.imageBase64 ?? null
 		}));
-		return { purchases, total: result.total, from, to, page: Number(page), limit: Number(limit) };
+
+		return {
+			purchases,
+			products: products || [],
+			categories: categories || [],
+			total: result.total,
+			from,
+			to,
+			page: Number(page),
+			limit: Number(limit)
+		};
 	} catch (e) {
 		console.error('Error cargando compras:', e);
-		return { purchases: [], total: 0, from, to, page: Number(page), limit: Number(limit) };
+		return {
+			purchases: [],
+			products: [],
+			categories: [],
+			total: 0,
+			from,
+			to,
+			page: Number(page),
+			limit: Number(limit)
+		};
 	}
 };

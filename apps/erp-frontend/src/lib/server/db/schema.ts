@@ -208,6 +208,13 @@ export const inventory = pgTable("Inventory", {
   ...timestamps,
 });
 
+export const purchaseReceipts = pgTable("PurchaseReceipt", {
+  id: uuidPk(),
+  reference: text("reference"),
+  imageBase64: text("imageBase64").notNull(),
+  ...timestamps,
+});
+
 export const stockMovements = pgTable("StockMovement", {
   id: uuidPk(),
   productId: uuid("productId")
@@ -218,6 +225,7 @@ export const stockMovements = pgTable("StockMovement", {
   unitCost: numeric("unitCost", { precision: 12, scale: 2 }),
   reference: text("reference"),
   userId: uuid("userId"),
+  receiptId: uuid("receiptId").references(() => purchaseReceipts.id, { onDelete: "set null" }),
   ...timestamps,
 });
 
@@ -453,6 +461,11 @@ export const inventoryRelations = relations(inventory, ({ one }) => ({
 export const stockMovementsRelations = relations(stockMovements, ({ one }) => ({
   product: one(products, { fields: [stockMovements.productId], references: [products.id] }),
   user: one(users, { fields: [stockMovements.userId], references: [users.id] }),
+  receipt: one(purchaseReceipts, { fields: [stockMovements.receiptId], references: [purchaseReceipts.id] }),
+}));
+
+export const purchaseReceiptsRelations = relations(purchaseReceipts, ({ many }) => ({
+  stockMovements: many(stockMovements),
 }));
 
 export const ordersRelations = relations(orders, ({ one, many }) => ({
