@@ -1,36 +1,6 @@
 import { reportsService } from '$lib/server/reports';
 import type { PageServerLoad } from './$types';
 
-export interface SalesSummary {
-	totalRevenue: number;
-	totalProfit: number;
-	marginPercent: number;
-	averageTicket: number;
-	totalSales: number;
-	byPaymentMethod: PaymentMethodSummary[];
-	topProducts: TopProduct[];
-}
-
-export interface PaymentMethodSummary {
-	method: string;
-	total: number;
-	count: number;
-}
-
-export interface TopProduct {
-	name: string;
-	units: number;
-	revenue: number;
-	cost: number;
-	margin: number;
-}
-
-export interface DailySegmentSummary {
-	segment: string;
-	total: number;
-	count: number;
-}
-
 export const load: PageServerLoad = async ({ url }) => {
 	const now = new Date();
 	const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -49,16 +19,16 @@ export const load: PageServerLoad = async ({ url }) => {
 				segment: s.segment,
 				total: Number(s.total),
 				count: s.count
-			})) satisfies DailySegmentSummary[]
+			}))
 		}))
 		.catch((e) => {
 			console.error('Error cargando resumen diario:', e);
-			return { date: day, totalRevenue: 0, salesCount: 0, segments: [] as DailySegmentSummary[] };
+			return { date: day, totalRevenue: 0, salesCount: 0, segments: [] };
 		});
 
 	try {
 		const r = await reportsService.getSalesSummary(from, to);
-		const report: SalesSummary = {
+		const report = {
 			totalRevenue: Number(r.totalRevenue),
 			totalProfit: Number(r.grossProfit),
 			marginPercent: Number(r.marginPercent),
@@ -89,7 +59,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				totalSales: 0,
 				byPaymentMethod: [],
 				topProducts: []
-			} satisfies SalesSummary,
+			},
 			from,
 			to,
 			dailyBreakdown

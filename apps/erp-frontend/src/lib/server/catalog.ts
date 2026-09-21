@@ -260,37 +260,6 @@ export const catalogService = {
     return tier;
   },
 
-  async updatePriceTier(id: string, data: { name?: string; isDefault?: boolean; isActive?: boolean }) {
-    const tier = await db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.id, id) });
-    if (!tier) throw PriceTierNotFoundError();
-
-    if (data.isDefault === true && !tier.isDefault) {
-      await db
-        .update(schema.priceTiers)
-        .set({ isDefault: false, updatedAt: new Date() })
-        .where(eq(schema.priceTiers.isDefault, true));
-    }
-    const [updated] = await db
-      .update(schema.priceTiers)
-      .set({ ...data, updatedAt: new Date() })
-      .where(eq(schema.priceTiers.id, id))
-      .returning();
-    return updated;
-  },
-
-  async deletePriceTier(id: string) {
-    const tier = await db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.id, id) });
-    if (!tier) throw PriceTierNotFoundError();
-    if (tier.isDefault) throw new BusinessError(
-      'No se puede eliminar la lista de precios por defecto.',
-      409,
-      'CANNOT_DEACTIVATE_DEFAULT_TIER',
-    );
-    await db
-      .update(schema.priceTiers)
-      .set({ isActive: false, updatedAt: new Date() })
-      .where(eq(schema.priceTiers.id, id));
-  },
 
   async setProductPrice(productId: string, data: { priceTierId: string; price: number }) {
     const product = await db.query.products.findFirst({ where: eq(schema.products.id, productId) });

@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { db, schema, type DB } from './db';
 import { BusinessError } from './catalog';
+import { endOfDay } from './date';
+import { round2 } from '$lib/utils';
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 type MovementType = (typeof schema.movementTypeEnum.enumValues)[number];
@@ -17,15 +19,6 @@ export const ProductNotInInventoryError = (productId: string) =>
     404,
     'PRODUCT_NOT_IN_INVENTORY',
   );
-
-function endOfDay(dateStr: string): Date {
-  const d = new Date(dateStr);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
 
 export const inventoryService = {
   /** Descuenta stock atómicamente con optimistic locking. Crea un StockMovement SALE por producto. Run inside db.transaction. */

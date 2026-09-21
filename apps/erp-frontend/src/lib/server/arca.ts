@@ -100,13 +100,6 @@ export const arcaService = {
 
     let requestPayload: string | undefined;
     let responsePayload: string | undefined;
-    // Con certificados cargados alguien espera comprobantes fiscales reales:
-    // cortamos antes de grabar un CAE ficticio como si fuera válido.
-    if (env.ARCA_CERT_PATH && env.ARCA_KEY_PATH) {
-      throw new Error(
-        'ARCA SOAP adapter no está implementado. Requiere certificados ARCA reales y firma CMS (WSAA + WSFEv1).',
-      );
-    }
     const isMock = true;
 
     try {

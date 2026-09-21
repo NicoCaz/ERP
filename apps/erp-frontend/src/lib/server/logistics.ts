@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
+import { endOfDay, parseLocalDate } from './date';
 
 type RouteStatus = (typeof schema.deliveryRouteStatusEnum.enumValues)[number];
 
@@ -12,19 +13,6 @@ export const RouteNotModifiableError = () =>
     409,
     'ROUTE_NOT_MODIFIABLE',
   );
-
-/** Parses a "YYYY-MM-DD" date-only string as local midnight, not UTC — `new
- * Date("2026-08-14")` parses as UTC midnight, which displays as the previous
- * day in any timezone behind UTC (e.g. Argentina, UTC-3). */
-function parseLocalDate(dateStr: string): Date {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  return new Date(y, m - 1, d);
-}
-
-function endOfDay(dateStr: string): Date {
-  const d = new Date(dateStr);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
-}
 
 export const driverService = {
   async findAll(activeOnly = true) {

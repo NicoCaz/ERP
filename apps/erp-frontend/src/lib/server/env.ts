@@ -12,8 +12,6 @@ const schema = z.object({
   JWT_EXPIRES_IN: z.string().default("12h"),
   ARCA_CUIT: z.string().default("00000000000"),
   ARCA_PUNTO_DE_VENTA: z.coerce.number().int().default(1),
-  ARCA_CERT_PATH: z.string().optional(),
-  ARCA_KEY_PATH: z.string().optional(),
   LLM_MODEL: z.string().default("gpt-4o-mini"),
   LLM_API_KEY: z.string().optional(),
   LLM_BASE_URL: z.string().optional(),

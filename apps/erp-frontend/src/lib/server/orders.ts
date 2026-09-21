@@ -5,6 +5,7 @@ import { inventoryService } from './inventory';
 import { ledgerService } from './ledger';
 import { arcaService } from './arca';
 import { barcodeQueryVariants } from '$lib/barcode-query';
+import { endOfDay } from './date';
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
@@ -22,11 +23,6 @@ export const PriceNotFoundError = (productId: string) =>
     404,
     'PRICE_NOT_FOUND',
   );
-
-function endOfDay(dateStr: string): Date {
-  const d = new Date(dateStr);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
-}
 
 interface CreateOrderItem {
   productId: string;

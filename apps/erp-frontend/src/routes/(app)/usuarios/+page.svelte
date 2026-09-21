@@ -17,7 +17,6 @@
 
 	interface PageData {
 		users: User[];
-		token: string;
 	}
 
 	let { data }: { data: PageData } = $props();
@@ -56,8 +55,7 @@
 		try {
 			await api.patch<User>(
 				`/users/${passwordUser.id}`,
-				{ password: newUserPassword },
-				{ token: data.token }
+				{ password: newUserPassword }
 			);
 			showPasswordModal = false;
 		} catch (e) {
@@ -77,8 +75,7 @@
 		try {
 			const user = await api.post<User>(
 				'/users',
-				{ username: newUsername, password: newPassword, role: newRole },
-				{ token: data.token }
+				{ username: newUsername, password: newPassword, role: newRole }
 			);
 			users = [...users, user];
 			showModal = false;
@@ -96,8 +93,7 @@
 		try {
 			const updated = await api.patch<User>(
 				`/users/${user.id}`,
-				{ isActive: !user.isActive },
-				{ token: data.token }
+				{ isActive: !user.isActive }
 			);
 			users = users.map(u => u.id === updated.id ? updated : u);
 		} catch (e) {
@@ -109,8 +105,7 @@
 		try {
 			const updated = await api.patch<User>(
 				`/users/${user.id}`,
-				{ role },
-				{ token: data.token }
+				{ role }
 			);
 			users = users.map(u => u.id === updated.id ? updated : u);
 		} catch (e) {

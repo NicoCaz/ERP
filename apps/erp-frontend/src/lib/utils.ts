@@ -5,6 +5,10 @@ export function cn(...inputs: ClassValue[]) {
 	return twMerge(clsx(inputs));
 }
 
+export function round2(n: number): number {
+	return Math.round(n * 100) / 100;
+}
+
 export type WithElementRef<T, U = HTMLElement> = T & {
 	ref?: U | null;
 };

@@ -2,16 +2,12 @@ import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { PgTransaction } from 'drizzle-orm/pg-core';
 import { db, schema, type DB } from './db';
 import { BusinessError } from './catalog';
+import { endOfDay } from './date';
 
 export const ClientNotFoundError = () =>
   new BusinessError('Cliente no encontrado', 404, 'CLIENT_NOT_FOUND');
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
-
-function endOfDay(dateStr: string): Date {
-  const d = new Date(dateStr);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
-}
 
 async function lockClient(tx: Tx, clientId: string) {
   await tx.execute(sql`SELECT id FROM "Client" WHERE id = ${clientId} FOR UPDATE`);

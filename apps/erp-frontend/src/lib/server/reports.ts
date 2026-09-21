@@ -1,11 +1,7 @@
 import { and, gte, inArray, lte } from 'drizzle-orm';
 import { db, schema } from './db';
 import { hasElectronicPayment } from '$lib/pos-invoicing';
-
-function endOfDay(dateStr: string): Date {
-  const d = new Date(dateStr);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
-}
+import { endOfDay } from './date';
 
 export interface SalesSummary {
   totalRevenue: string;

@@ -1,3 +1,4 @@
+import { round2 } from './utils';
 // Aplicación automática de ofertas sobre el carrito del POS.
 //
 // El carrito es la fuente de verdad y guarda SIEMPRE el precio de lista.
@@ -43,8 +44,6 @@ export type AppliedOffer = {
   times: number;
   discount: number;
 };
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Precio de oferta para UNA repetición, dados los precios base del carrito. */
 function offerUnitTargetPrice(offer: OfferLike, basePrice: (productId: string) => number): number {

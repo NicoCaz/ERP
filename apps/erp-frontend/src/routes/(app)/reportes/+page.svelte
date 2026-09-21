@@ -4,50 +4,7 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import DownloadIcon from "@lucide/svelte/icons/download";
-
-	interface PaymentMethodSummary {
-		method: string;
-		total: number;
-		count: number;
-	}
-
-	interface TopProduct {
-		name: string;
-		units: number;
-		revenue: number;
-		cost: number;
-		margin: number;
-	}
-
-	interface SalesSummary {
-		totalRevenue: number;
-		totalProfit: number;
-		marginPercent: number;
-		averageTicket: number;
-		totalSales: number;
-		byPaymentMethod: PaymentMethodSummary[];
-		topProducts: TopProduct[];
-	}
-
-	interface DailySegmentSummary {
-		segment: string;
-		total: number;
-		count: number;
-	}
-
-	interface DailyBreakdown {
-		date: string;
-		totalRevenue: number;
-		salesCount: number;
-		segments: DailySegmentSummary[];
-	}
-
-	interface PageData {
-		report: SalesSummary;
-		from: string;
-		to: string;
-		dailyBreakdown: DailyBreakdown;
-	}
+	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 

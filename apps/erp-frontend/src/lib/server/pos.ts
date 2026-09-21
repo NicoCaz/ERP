@@ -6,6 +6,7 @@ import { arcaService } from './arca';
 import { PaymentMismatchError, PriceNotFoundError } from './orders';
 import { barcodeQueryVariants } from '$lib/barcode-query';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
+import { round2 } from '$lib/utils';
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 
@@ -53,11 +54,7 @@ function parseCardSurchargePercent(raw: unknown): number {
   if (raw === undefined || raw === null || raw === '') return 0;
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0 || n > 100) throw InvalidCardSurchargeError();
-  return Math.round(n * 100) / 100;
-}
-
-function roundMoney(n: number): number {
-  return Math.round(n * 100) / 100;
+  return round2(n);
 }
 
 export const posService = {
@@ -200,11 +197,11 @@ export const posService = {
 
       for (const payment of input.payments) {
         const surcharge =
-          payment.method === 'CARD' ? roundMoney((payment.amount * surchargePercent) / 100) : 0;
+          payment.method === 'CARD' ? round2((payment.amount * surchargePercent) / 100) : 0;
         await tx.insert(schema.payments).values({
           orderId: order.id,
           method: payment.method,
-          amount: String(roundMoney(payment.amount + surcharge)),
+          amount: String(round2(payment.amount + surcharge)),
           surcharge: String(surcharge),
         });
       }

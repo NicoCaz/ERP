@@ -13,7 +13,6 @@
 
 	interface PageData {
 		settings: Settings;
-		token: string;
 	}
 
 	let { data }: { data: PageData } = $props();
@@ -36,7 +35,7 @@
 				phone,
 				ticketFooter,
 				cardSurchargePercent: Number(cardSurchargePercent) || 0
-			}, { token: data.token });
+			});
 			feedback = { type: 'success', message: 'Configuración guardada correctamente.' };
 		} catch (e) {
 			feedback = { type: 'error', message: (e as Error).message };

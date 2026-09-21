@@ -1,14 +1,10 @@
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
+import { endOfDay } from './date';
 
 type ExpenseCategory = (typeof schema.expenseCategoryEnum.enumValues)[number];
 
-
-function endOfDay(dateStr: string): Date {
-  const d = new Date(dateStr);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
-}
 
 export const expenseService = {
   async create(data: { category: ExpenseCategory; amount: number; description: string; date?: string }) {
