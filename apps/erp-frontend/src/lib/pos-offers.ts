@@ -46,7 +46,7 @@ export type AppliedOffer = {
 };
 
 /** Precio de oferta para UNA repetición, dados los precios base del carrito. */
-function offerUnitTargetPrice(offer: OfferLike, basePrice: (productId: string) => number): number {
+export function offerUnitTargetPrice(offer: OfferLike, basePrice: (productId: string) => number): number {
   const normalTotal = offer.items.reduce((sum, oi) => sum + basePrice(oi.productId) * oi.quantity, 0);
 
   if (offer.discountType === 'PAY_X_GET_Y' && offer.payQuantity) {

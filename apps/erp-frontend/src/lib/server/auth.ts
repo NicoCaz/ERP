@@ -1,8 +1,10 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { error } from "@sveltejs/kit";
 import { eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { env } from "./env";
+import { ADMIN_ROLES } from "$lib/labels";
 
 export type SessionUser = {
   id: string;
@@ -61,4 +63,9 @@ export async function login(
 
   const sessionUser: SessionUser = { id: user.id, username: user.username, role: user.role };
   return { accessToken: signToken(sessionUser), user: sessionUser };
+}
+
+/** Defensa en profundidad para /api/*: hooks.server.ts ya saca a los no-admin del backoffice. */
+export function requireAdmin(locals: App.Locals) {
+  if (!locals.user || !ADMIN_ROLES.includes(locals.user.role)) error(403, "No tenés permisos.");
 }

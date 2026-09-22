@@ -1,4 +1,5 @@
 import { and, eq, ilike, ne, or, count, sql } from 'drizzle-orm';
+import { error } from '@sveltejs/kit';
 import { db, schema } from './db';
 
 export class BusinessError extends Error {
@@ -8,6 +9,16 @@ export class BusinessError extends Error {
     super(message);
     this.code = code;
     this.status = status;
+  }
+}
+
+/** Corre fn y convierte un BusinessError en la respuesta HTTP que le corresponde. */
+export async function run<T>(fn: () => T | Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof BusinessError) error(err.status, err.message);
+    throw err;
   }
 }
 
