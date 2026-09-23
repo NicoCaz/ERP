@@ -1,134 +1,61 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { setError, superValidate } from 'sveltekit-superforms';
-import { zod } from 'sveltekit-superforms/adapters';
+import { z } from 'zod';
 import { BusinessError, catalogService } from '$lib/server/catalog';
 import { inventoryService } from '$lib/server/inventory';
 import type { PageServerLoad, Actions } from './$types';
 
-import { productSchema } from '../nuevo/schema';
-import { productStockAdjustSchema } from './schema';
+import { productSchema, productTiers, saveProductPrices } from '../product-form';
 
-function toIso(value: Date | string | null | undefined): string | null {
-	if (!value) return null;
-	if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
-	const parsed = new Date(value);
-	return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
-}
+const stockSchema = z.object({
+	quantity: z.coerce.number().int('Debe ser un número entero'),
+	reference: z.string().min(5, 'Indicá un motivo (min. 5 caracteres)').max(500, 'Demasiado largo')
+});
 
 export const load: PageServerLoad = async ({ params }) => {
 	const { id } = params;
+	const product = await catalogService.getProductById(id).catch(() => redirect(303, '/catalogo/productos'));
+	const [categories, tiers, currentStock] = await Promise.all([
+		catalogService.getCategories(),
+		productTiers(),
+		inventoryService.getStock(id)
+	]);
 
-	try {
-		const product = await catalogService.getProductById(id);
-		const categories = await catalogService.getCategories().catch(() => []);
-		const priceTiers = await catalogService.getPriceTiers().catch(() => []);
+	const retail = product.prices.find((p) => p.priceTierId === tiers.retail?.id);
+	const wholesale = product.prices.find((p) => p.priceTierId === tiers.wholesale?.id);
 
-		let defaultTier = priceTiers.find((t) => t.isDefault && t.isActive);
-		if (!defaultTier) {
-			defaultTier = priceTiers.find((t) => t.isActive);
-		}
-		const wholesaleTier = priceTiers.find((t) => !t.isDefault && t.isActive);
-
-		// Find current price for each tier
-		const defaultPriceItem = product.prices?.find((p) => p.priceTierId === defaultTier?.id);
-		const price = defaultPriceItem ? Number(defaultPriceItem.price) : 0;
-		const wholesalePriceItem = product.prices?.find((p) => p.priceTierId === wholesaleTier?.id);
-		const wholesalePrice = wholesalePriceItem ? Number(wholesalePriceItem.price) : undefined;
-		const retailPriceUpdatedAt = toIso(defaultPriceItem?.updatedAt);
-		const wholesalePriceUpdatedAt = toIso(wholesalePriceItem?.updatedAt);
-
-		const productData = {
+	return {
+		product,
+		categories,
+		currentStock,
+		values: {
 			sku: product.sku,
 			name: product.name,
 			categoryId: product.categoryId,
 			unitLabel: product.unitLabel,
-			price,
-			wholesalePrice,
+			price: retail ? Number(retail.price) : 0,
+			wholesalePrice: wholesale ? Number(wholesale.price) : undefined,
 			imageUrl: product.imageUrl ?? '',
 			minStock: product.minStock ?? 0
-		};
-
-		const currentStock = await inventoryService.getStock(id);
-
-		// @ts-expect-error Zod version mismatch
-		const form = await superValidate(productData, zod(productSchema), { id: 'product' });
-		// @ts-expect-error Zod version mismatch
-		const stockForm = await superValidate(
-			{ quantity: currentStock, reference: '' },
-			zod(productStockAdjustSchema),
-			{ id: 'stock' }
-		);
-
-		return {
-			product,
-			categories,
-			form,
-			stockForm,
-			currentStock,
-			retailPriceUpdatedAt,
-			wholesalePriceUpdatedAt
-		};
-	} catch (e) {
-		console.error("Error loading product details:", e);
-		redirect(303, '/catalogo/productos');
-	}
+		},
+		updatedAt: { retail: retail?.updatedAt ?? null, wholesale: wholesale?.updatedAt ?? null }
+	};
 };
 
 export const actions: Actions = {
 	save: async ({ params, request }) => {
-		const { id } = params;
+		const values = Object.fromEntries(await request.formData()) as Record<string, string>;
+		const parsed = productSchema.safeParse(values);
+		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 
-		// @ts-expect-error Zod version mismatch
-		const form = await superValidate(request, zod(productSchema), { id: 'product' });
-
-		if (!form.valid) {
-			return fail(400, { form, error: "" });
-		}
-
+		const { price, wholesalePrice, imageUrl, ...productData } = parsed.data;
 		try {
-			const data = form.data as any;
-			const { price, wholesalePrice, imageUrl, minStock, ...productData } = data;
-			await catalogService.updateProduct(id, {
-				...productData,
-				imageUrl: imageUrl || undefined,
-				minStock
-			});
-
-			if (price !== undefined && price !== null && price >= 0) {
-				let priceTiers = await catalogService.getPriceTiers().catch(() => []);
-				let defaultTier = priceTiers.find((t) => t.isDefault && t.isActive);
-				if (!defaultTier) {
-					defaultTier = priceTiers.find((t) => t.isActive);
-				}
-				if (!defaultTier) {
-					defaultTier = await catalogService.createPriceTier({ name: 'General', isDefault: true });
-				}
-
-				if (defaultTier) {
-					await catalogService.setProductPrice(id, {
-						priceTierId: defaultTier.id,
-						price: Number(price)
-					});
-				}
-			}
-
-			if (wholesalePrice !== undefined && wholesalePrice !== null && wholesalePrice >= 0) {
-				const priceTiers2 = await catalogService.getPriceTiers().catch(() => []);
-				const wholesaleTier = priceTiers2.find((t) => !t.isDefault && t.isActive);
-				if (wholesaleTier) {
-					await catalogService.setProductPrice(id, {
-						priceTierId: wholesaleTier.id,
-						price: Number(wholesalePrice)
-					});
-				}
-			}
-		} catch (err: unknown) {
+			await catalogService.updateProduct(params.id, { ...productData, imageUrl: imageUrl || undefined });
+			await saveProductPrices(params.id, price, wholesalePrice);
+		} catch (err) {
 			if (err instanceof BusinessError && err.code === 'DUPLICATE_SKU') {
-				setError(form, 'sku', err.message);
-				return fail(err.status, { form });
+				return fail(err.status, { errors: { sku: [err.message] }, values });
 			}
-			const message = err instanceof Error ? err.message : 'Error al actualizar el producto';
-			return fail(400, { form, error: message });
+			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al actualizar el producto' });
 		}
 
 		redirect(303, '/catalogo/productos');
@@ -147,43 +74,26 @@ export const actions: Actions = {
 		const { id } = params;
 		const product = await catalogService.getProductById(id);
 
-		// @ts-expect-error Zod version mismatch
-		const stockForm = await superValidate(request, zod(productStockAdjustSchema), { id: 'stock' });
-
-		if (!stockForm.valid) {
-			return fail(400, { stockForm, stockError: '' });
-		}
+		const stockValues = Object.fromEntries(await request.formData()) as Record<string, string>;
+		const parsed = stockSchema.safeParse(stockValues);
+		if (!parsed.success) return fail(400, { stockErrors: parsed.error.flatten().fieldErrors, stockValues });
 
 		if (!product.isStockManaged) {
-			return fail(400, {
-				stockForm,
-				stockError: 'Este producto no maneja stock.'
-			});
+			return fail(400, { stockValues, stockError: 'Este producto no maneja stock.' });
 		}
 
-		const currentStock = await inventoryService.getStock(id);
-		const nextStock = stockForm.data.quantity;
-		const delta = nextStock - currentStock;
-
+		const delta = parsed.data.quantity - (await inventoryService.getStock(id));
 		if (delta === 0) {
-			return fail(400, {
-				stockForm,
-				stockError: 'El stock no cambió. Modificá la cantidad y el motivo.'
-			});
+			return fail(400, { stockValues, stockError: 'El stock no cambió. Modificá la cantidad y el motivo.' });
 		}
 
 		try {
 			await inventoryService.adjustStock(
-				{
-					productId: id,
-					quantity: delta,
-					reference: stockForm.data.reference.trim()
-				},
+				{ productId: id, quantity: delta, reference: parsed.data.reference.trim() },
 				locals.user?.id
 			);
-		} catch (err: unknown) {
-			const message = err instanceof Error ? err.message : 'Error al ajustar el stock';
-			return fail(400, { stockForm, stockError: message });
+		} catch (err) {
+			return fail(400, { stockValues, stockError: err instanceof Error ? err.message : 'Error al ajustar el stock' });
 		}
 
 		redirect(303, `/catalogo/productos/${id}`);

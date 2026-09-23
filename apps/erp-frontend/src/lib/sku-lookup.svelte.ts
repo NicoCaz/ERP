@@ -32,8 +32,8 @@ export function createSkuChecker(getExcludeId?: () => string | undefined) {
 				if (!res.ok) return;
 				const data = (await res.json()) as { product: SkuConflict | null };
 				conflict = data.product;
-			} catch (e) {
-				if ((e as { name?: string }).name === 'AbortError') return;
+			} catch {
+				// Abort o red caída: sin aviso de conflicto.
 			} finally {
 				if (abort === ac) checking = false;
 			}

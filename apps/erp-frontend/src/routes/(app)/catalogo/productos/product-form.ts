@@ -1,0 +1,39 @@
+import { z } from 'zod';
+import { catalogService } from '$lib/server/catalog';
+
+export const productSchema = z.object({
+	// opcional: las lineas agrupadoras (ej. "SKYY SABORIZADOS") no tienen EAN propio
+	sku: z.string().min(3, 'El SKU debe tener al menos 3 caracteres').optional().or(z.literal('')),
+	name: z.string().min(3, 'El nombre debe tener al menos 3 caracteres'),
+	categoryId: z
+		.string({ required_error: 'Debe seleccionar una categoría válida' })
+		.uuid('Debe seleccionar una categoría válida'),
+	unitLabel: z.string().min(1, 'Definí la unidad (ej. unidad, caja, kg)').default('unidad'),
+	price: z.coerce.number().min(0, 'El precio no puede ser negativo').default(0),
+	// vacío = no tocar el precio mayorista (sin el preprocess, '' se coerciona a 0)
+	wholesalePrice: z.preprocess(
+		(v) => (v === '' ? undefined : v),
+		z.coerce.number().min(0, 'El precio no puede ser negativo').optional()
+	),
+	imageUrl: z.string().url('Debe ser una URL válida').optional().or(z.literal('')),
+	minStock: z.coerce.number().min(0, 'El stock mínimo no puede ser negativo').default(0)
+});
+
+/** Lista minorista (la default, o la primera activa) y mayorista (la primera activa no-default). */
+export async function productTiers() {
+	const tiers = await catalogService.getPriceTiers();
+	return {
+		retail: tiers.find((t) => t.isDefault && t.isActive) ?? tiers.find((t) => t.isActive),
+		wholesale: tiers.find((t) => !t.isDefault && t.isActive)
+	};
+}
+
+/** Precio minorista (crea la lista 'General' si no hay ninguna) y mayorista si hay lista mayorista. */
+export async function saveProductPrices(productId: string, price: number, wholesalePrice: number | undefined) {
+	const tiers = await productTiers();
+	const retail = tiers.retail ?? (await catalogService.createPriceTier({ name: 'General', isDefault: true }));
+	await catalogService.setProductPrice(productId, { priceTierId: retail.id, price });
+	if (wholesalePrice !== undefined && tiers.wholesale) {
+		await catalogService.setProductPrice(productId, { priceTierId: tiers.wholesale.id, price: wholesalePrice });
+	}
+}

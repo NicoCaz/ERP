@@ -1,9 +1,9 @@
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
-import { db, schema, type DB } from './db';
+import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
+import { endOfDay } from './date';
 import { isCashEmployee } from '$lib/cash-employees';
 
-type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 export type SalesChannel = (typeof schema.salesChannelEnum.enumValues)[number];
 type CashMovementType = (typeof schema.cashMovementTypeEnum.enumValues)[number];
 
@@ -12,7 +12,7 @@ export function parseSalesChannel(value: unknown): SalesChannel {
   throw new BusinessError('Indicá la caja: local o mayorista.', 400, 'INVALID_CHANNEL');
 }
 
-function openSessionWhere(userId: string, channel: SalesChannel) {
+export function openSessionWhere(userId: string, channel: SalesChannel) {
   return and(
     eq(schema.cashSessions.userId, userId),
     eq(schema.cashSessions.status, 'OPEN'),
@@ -27,41 +27,20 @@ export const InvalidCashMovementError = (msg: string) =>
 export const CashMovementNotCancellableError = () =>
   new BusinessError('El movimiento ya está anulado o la caja está cerrada.', 409, 'CASH_MOVEMENT_NOT_CANCELLABLE');
 
-function expenseCategoryFor(
-  type: Exclude<CashMovementType, 'WITHDRAWAL'>,
-): (typeof schema.expenseCategoryEnum.enumValues)[number] {
-  switch (type) {
-    case 'SUPPLIER':
-      return 'SUPPLIERS';
-    case 'SALARY':
-      return 'SALARIES';
-    default: {
-      const _exhaustive: never = type;
-      return _exhaustive;
-    }
-  }
-}
+const EXPENSE_CATEGORY = { SUPPLIER: 'SUPPLIERS', SALARY: 'SALARIES' } as const satisfies Record<
+  Exclude<CashMovementType, 'WITHDRAWAL'>,
+  (typeof schema.expenseCategoryEnum.enumValues)[number]
+>;
 
-function describeMovement(type: CashMovementType, motivo: string, payee?: string | null): string {
-  const reason = motivo.trim();
-  switch (type) {
-    case 'SALARY':
-      return `Pago diario — ${payee} — ${reason}`;
-    case 'SUPPLIER':
-    case 'WITHDRAWAL':
-      return reason;
-    default: {
-      const _exhaustive: never = type;
-      return _exhaustive;
-    }
-  }
+async function getActive(userId: string, channel: SalesChannel) {
+  return db.query.cashSessions.findFirst({ where: openSessionWhere(userId, channel) });
 }
 
 export const cashSessionService = {
+  getActive,
+
   async open(userId: string, data: { channel: SalesChannel; openingCash: number }) {
-    const existing = await db.query.cashSessions.findFirst({
-      where: openSessionWhere(userId, data.channel),
-    });
+    const existing = await getActive(userId, data.channel);
     if (existing) throw new BusinessError('Ya tenés una sesión de caja abierta. Cerrala antes de abrir otra.', 409, 'CASH_SESSION_ALREADY_OPEN');
 
     const [session] = await db
@@ -77,11 +56,8 @@ export const cashSessionService = {
   },
 
   async close(userId: string, data: { closingCash: number; channel: SalesChannel }) {
-    const session = await db.query.cashSessions.findFirst({
-      where: openSessionWhere(userId, data.channel),
-    });
+    const session = await getActive(userId, data.channel);
     if (!session) throw NoCashSessionOpenError();
-    if (session.status === 'CLOSED') throw new BusinessError('La sesión de caja ya está cerrada.', 409, 'CASH_SESSION_ALREADY_CLOSED');
 
     const [updated] = await db
       .update(schema.cashSessions)
@@ -89,31 +65,6 @@ export const cashSessionService = {
       .where(eq(schema.cashSessions.id, session.id))
       .returning();
     return updated;
-  },
-
-  async getActive(userId: string, channel: SalesChannel) {
-    return db.query.cashSessions.findFirst({
-      where: openSessionWhere(userId, channel),
-    });
-  },
-
-  async findById(id: string) {
-    return db.query.cashSessions.findFirst({
-      where: eq(schema.cashSessions.id, id),
-      with: { orders: true, user: { columns: { id: true, username: true, role: true } } },
-    });
-  },
-
-  async listMovements(userId: string, channel: SalesChannel) {
-    const session = await db.query.cashSessions.findFirst({
-      where: openSessionWhere(userId, channel),
-    });
-    if (!session) return [];
-
-    return db.query.cashMovements.findMany({
-      where: eq(schema.cashMovements.cashSessionId, session.id),
-      orderBy: desc(schema.cashMovements.createdAt),
-    });
   },
 
   async createMovement(
@@ -150,14 +101,14 @@ export const cashSessionService = {
       if (!session) throw NoCashSessionOpenError();
 
       const payee = data.type === 'SALARY' ? data.payee : data.payee?.trim() || null;
-      const description = describeMovement(data.type, motivo, payee);
+      const description = data.type === 'SALARY' ? `Pago diario — ${payee} — ${motivo}` : motivo;
 
       let expenseId: string | null = null;
       if (data.type !== 'WITHDRAWAL') {
         const [expense] = await tx
           .insert(schema.expenses)
           .values({
-            category: expenseCategoryFor(data.type),
+            category: EXPENSE_CATEGORY[data.type],
             amount: String(data.amount),
             description,
             date: new Date(),
@@ -223,11 +174,7 @@ export const cashSessionService = {
     ];
     if (filters.payee) conditions.push(eq(schema.cashMovements.payee, filters.payee));
     if (filters.from) conditions.push(gte(schema.cashMovements.createdAt, new Date(filters.from)));
-    if (filters.to) {
-      const to = new Date(filters.to);
-      to.setUTCHours(23, 59, 59, 999);
-      conditions.push(lte(schema.cashMovements.createdAt, to));
-    }
+    if (filters.to) conditions.push(lte(schema.cashMovements.createdAt, endOfDay(filters.to)));
 
     const rows = await db.query.cashMovements.findMany({
       where: and(...conditions),
@@ -248,9 +195,7 @@ export const cashSessionService = {
   },
 
   async getSessionSummary(userId: string, channel: SalesChannel) {
-    const session = await db.query.cashSessions.findFirst({
-      where: openSessionWhere(userId, channel),
-    });
+    const session = await getActive(userId, channel);
     if (!session) return null;
 
     const [salesAgg] = await db
@@ -258,35 +203,13 @@ export const cashSessionService = {
       .from(schema.orders)
       .where(eq(schema.orders.cashSessionId, session.id));
 
-    const [cashAgg] = await db
-      .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
+    const paid = await db
+      .select({ method: schema.payments.method, total: sql<string>`sum(${schema.payments.amount})` })
       .from(schema.payments)
       .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
-      .where(and(eq(schema.orders.cashSessionId, session.id), eq(schema.payments.method, 'CASH')));
-
-    const [cardAgg] = await db
-      .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
-      .from(schema.payments)
-      .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
-      .where(and(eq(schema.orders.cashSessionId, session.id), eq(schema.payments.method, 'CARD')));
-
-    const [qrAgg] = await db
-      .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
-      .from(schema.payments)
-      .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
-      .where(and(eq(schema.orders.cashSessionId, session.id), eq(schema.payments.method, 'QR')));
-
-    const [transferAgg] = await db
-      .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
-      .from(schema.payments)
-      .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
-      .where(and(eq(schema.orders.cashSessionId, session.id), eq(schema.payments.method, 'TRANSFER')));
-
-    const [accountAgg] = await db
-      .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
-      .from(schema.payments)
-      .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
-      .where(and(eq(schema.orders.cashSessionId, session.id), eq(schema.payments.method, 'ACCOUNT')));
+      .where(eq(schema.orders.cashSessionId, session.id))
+      .groupBy(schema.payments.method);
+    const byMethod = Object.fromEntries(paid.map((p) => [p.method, Number(p.total)]));
 
     const movements = await db.query.cashMovements.findMany({
       where: eq(schema.cashMovements.cashSessionId, session.id),
@@ -298,11 +221,11 @@ export const cashSessionService = {
       .reduce((sum, m) => sum + Number(m.amount), 0);
 
     const openingCash = Number(session.openingCash);
-    const totalCash = Number(cashAgg?.total ?? 0);
-    const totalCard = Number(cardAgg?.total ?? 0);
-    const totalQr = Number(qrAgg?.total ?? 0);
-    const totalTransfer = Number(transferAgg?.total ?? 0);
-    const totalAccount = Number(accountAgg?.total ?? 0);
+    const totalCash = byMethod.CASH ?? 0;
+    const totalCard = byMethod.CARD ?? 0;
+    const totalQr = byMethod.QR ?? 0;
+    const totalTransfer = byMethod.TRANSFER ?? 0;
+    const totalAccount = byMethod.ACCOUNT ?? 0;
 
     return {
       sessionId: session.id,

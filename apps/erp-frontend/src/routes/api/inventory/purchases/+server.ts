@@ -1,12 +1,9 @@
-import { error, json, type RequestHandler } from '@sveltejs/kit';
+import { json, type RequestHandler } from '@sveltejs/kit';
 import { inventoryService } from '$lib/server/inventory';
-
-const ADMIN_ROLES = ['PROPIETARIO', 'ADMIN'];
+import { requireAdmin } from '$lib/server/auth';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-  if (!locals.user || !ADMIN_ROLES.includes(locals.user.role)) {
-    throw error(403, 'No tenés permisos para registrar compras.');
-  }
+  requireAdmin(locals);
 
   const body = await request.json().catch(() => null);
   if (!body) {
@@ -33,7 +30,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
 
   try {
-    const recorded = await inventoryService.purchaseStock(
+    await inventoryService.purchaseStock(
       {
         reference: reference ? String(reference).trim() : undefined,
         receiptImageBase64: receiptImageBase64 ? String(receiptImageBase64) : undefined,
@@ -43,10 +40,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
           unitCost: Number(i.unitCost),
         })),
       },
-      locals.user.id
+      locals.user!.id
     );
 
-    return json({ success: true, count: recorded.length });
+    return json({ success: true });
   } catch (err: any) {
     console.error('Error registrando compra:', err);
     return json(

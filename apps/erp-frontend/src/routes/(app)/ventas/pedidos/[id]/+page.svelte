@@ -1,56 +1,71 @@
 <script lang="ts">
 	import { Button } from "$lib/components/ui/button/index.js";
 	import * as Table from "$lib/components/ui/table/index.js";
-	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import PrinterIcon from "@lucide/svelte/icons/printer";
+	import PageHeader from "$lib/components/page-header.svelte";
+	import { formatDate, formatDateTime, formatMoney } from "$lib/format-price";
+	import { PAYMENT_LABELS } from "$lib/labels";
+	import { docNumber } from "$lib/day-report.js";
+	import { shouldEmitInvoice } from "$lib/pos-invoicing";
+	import { enhance } from "$app/forms";
 
-	let { data } = $props();
+	let { data, form } = $props();
 	const order = $derived(data.order);
-	const paymentsToDisplay = $derived(order.payments?.filter((p: any) => p.method !== 'ACCOUNT') || []);
+	const paymentsToDisplay = $derived(order.payments.filter((p) => p.method !== 'ACCOUNT'));
 
-	function formatDate(iso: string) {
-		return new Date(iso).toLocaleDateString('es-AR', {
-			day: '2-digit', month: '2-digit', year: 'numeric',
-			hour: '2-digit', minute: '2-digit'
-		});
-	}
-
-	function handlePrint() {
-		window.print();
-	}
+	const STATUS: Record<string, { label: string; class: string }> = {
+		PENDING: { label: 'Borrador', class: 'bg-gray-100 text-gray-800 border-gray-200' },
+		CONFIRMED: { label: 'Confirmado', class: 'bg-blue-100 text-blue-800 border-blue-200' },
+		DELIVERED: { label: 'Entregado', class: 'bg-green-100 text-green-800 border-green-200' },
+		CANCELLED: { label: 'Cancelado', class: 'bg-red-100 text-red-800 border-red-200' }
+	};
+	const status = $derived(STATUS[order.status] ?? STATUS.PENDING);
+	const issued = $derived(order.invoices.find((i) => i.status === 'ISSUED'));
+	const lastError = $derived(order.invoices.find((i) => i.status === 'ERROR'));
+	const canInvoice = $derived(!issued && order.status !== 'CANCELLED' && shouldEmitInvoice(order.payments, true));
 </script>
 
-<div class="flex items-center justify-between space-y-2 mb-6 print:hidden">
-	<div class="flex items-center space-x-4">
-		<Button variant="outline" size="icon" href="/ventas/pedidos">
-			<ChevronLeftIcon class="h-4 w-4" />
-		</Button>
-		<div>
-			<h2 class="text-3xl font-bold tracking-tight">Detalle de Pedido</h2>
-			<p class="text-muted-foreground">Consulta los detalles e imprime la factura del pedido.</p>
-		</div>
-	</div>
+<PageHeader
+	title="Detalle de Pedido"
+	description="Consulta los detalles e imprime la factura del pedido."
+	back="/ventas/pedidos"
+	class="mb-6 print:hidden"
+>
 	<div class="flex items-center space-x-3">
 		<form method="POST" action="?/updateStatus" class="flex items-center space-x-2">
-			<select 
+			<select
 				name="status"
+				aria-label="Estado del pedido"
 				class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
 				value={order.status}
 				onchange={(e) => e.currentTarget.form?.submit()}
 			>
-				<option value="PENDING">Borrador</option>
-				<option value="CONFIRMED">Confirmado</option>
-				<option value="DELIVERED">Entregado</option>
-				<option value="CANCELLED">Cancelado</option>
+				{#each Object.entries(STATUS) as [value, s] (value)}
+					<option {value}>{s.label}</option>
+				{/each}
 			</select>
 		</form>
 
-		<Button onclick={handlePrint}>
+		{#if canInvoice}
+			<form method="POST" action="?/facturar" use:enhance>
+				<Button type="submit" variant="outline">Facturar</Button>
+			</form>
+		{/if}
+
+		<Button onclick={() => window.print()}>
 			<PrinterIcon class="mr-2 h-4 w-4" />
 			Imprimir / PDF
 		</Button>
 	</div>
-</div>
+</PageHeader>
+
+{#if form?.error}
+	<p class="max-w-3xl mx-auto mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 print:hidden" role="alert">{form.error}</p>
+{:else if !issued && lastError}
+	<p class="max-w-3xl mx-auto mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 print:hidden">
+		La factura falló: {lastError.arcaErrorMsg ?? 'error de ARCA'}. Podés reintentar con "Facturar".
+	</p>
+{/if}
 
 <div class="max-w-3xl mx-auto" id="printable-invoice">
 	<div class="border rounded-lg bg-card text-card-foreground shadow-sm p-8 space-y-6 bg-white text-black">
@@ -63,7 +78,14 @@
 			<div class="text-right">
 				<h2 class="text-xl font-mono font-bold">REMITO / FACTURA</h2>
 				<p class="text-sm text-muted-foreground font-mono mt-1">Nro: {order.id.split('-')[0].toUpperCase()}</p>
-				<p class="text-sm text-muted-foreground mt-1">Fecha: {formatDate(order.createdAt)}</p>
+				<p class="text-sm text-muted-foreground mt-1">Fecha: {formatDateTime(order.createdAt)}</p>
+				{#if issued}
+					<p class="text-sm font-mono mt-1">Factura C {docNumber(issued)}</p>
+					<p class="text-xs text-muted-foreground font-mono">CAE {issued.cae} · Vto {issued.caeVto ? formatDate(issued.caeVto) : '-'}</p>
+					{#if issued.isMock}
+						<p class="text-xs font-semibold text-amber-700">Comprobante de prueba — sin validez fiscal</p>
+					{/if}
+				{/if}
 			</div>
 		</div>
 
@@ -82,23 +104,9 @@
 			<div class="text-right">
 				<h3 class="font-semibold text-muted-foreground text-sm uppercase">Estado del Pedido</h3>
 				<div class="mt-2">
-					{#if order.status === 'CONFIRMED'}
-						<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200">
-							Confirmado
-						</span>
-					{:else if order.status === 'DELIVERED'}
-						<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800 border border-green-200">
-							Entregado
-						</span>
-					{:else if order.status === 'CANCELLED'}
-						<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800 border border-red-200">
-							Cancelado
-						</span>
-					{:else}
-						<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-800 border border-gray-200">
-							Borrador
-						</span>
-					{/if}
+					<span class="px-2.5 py-1 rounded-full text-xs font-semibold border {status.class}">
+						{status.label}
+					</span>
 				</div>
 			</div>
 		</div>
@@ -124,10 +132,10 @@
 								<Table.Cell>{item.product.name}</Table.Cell>
 								<Table.Cell class="text-right font-medium">{item.quantity}</Table.Cell>
 								<Table.Cell class="text-right">
-									${Number(item.unitPrice).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+									{formatMoney(item.unitPrice)}
 								</Table.Cell>
 								<Table.Cell class="text-right font-semibold">
-									${(Number(item.unitPrice) * item.quantity).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+									{formatMoney(Number(item.unitPrice) * item.quantity)}
 								</Table.Cell>
 							</Table.Row>
 						{/each}
@@ -145,16 +153,10 @@
 						{#each paymentsToDisplay as payment}
 							<div class="flex justify-between max-w-xs text-sm">
 								<span class="font-medium">
-									{#if payment.method === 'CASH'}
-										Efectivo
-									{:else if payment.method === 'CARD'}
-										Tarjeta
-									{:else if payment.method === 'TRANSFER'}
-										Transferencia Bancaria
-									{/if}
+									{payment.method === 'TRANSFER' ? 'Transferencia Bancaria' : PAYMENT_LABELS[payment.method]}
 								</span>
 								<span class="font-mono font-semibold">
-									${Number(payment.amount).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+									{formatMoney(payment.amount)}
 								</span>
 							</div>
 						{/each}
@@ -170,12 +172,12 @@
 			<div class="flex flex-col items-end justify-start space-y-2">
 				<div class="flex justify-between w-full max-w-xs text-muted-foreground">
 					<span>Subtotal:</span>
-					<span class="font-mono">${Number(order.subtotal).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
+					<span class="font-mono">{formatMoney(order.subtotal)}</span>
 				</div>
 				<div class="flex justify-between w-full max-w-xs text-lg font-bold border-t pt-2 mt-2">
 					<span>Total General:</span>
 					<span class="font-mono text-primary text-xl">
-						${Number(order.total).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+						{formatMoney(order.total)}
 					</span>
 				</div>
 			</div>
@@ -186,7 +188,7 @@
 <style>
 	@media print {
 		/* Ocultar barra lateral y componentes no imprimibles */
-		:global(aside), :global([data-sidebar]), :global(.print\:hidden) {
+		:global(aside), :global([data-sidebar]) {
 			display: none !important;
 		}
 		

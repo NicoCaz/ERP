@@ -1,5 +1,5 @@
 /**
- * Server-side env validation. Runs once at module load.
+ * Server-side env validation. Runs once at module load (skipped during `vite build`).
  */
 import { z } from "zod";
 import { building } from "$app/environment";
@@ -31,15 +31,4 @@ function parseEnv() {
   return result.data;
 }
 
-type EnvResult = ReturnType<typeof parseEnv>;
-let _cached: EnvResult | undefined;
-
-export const env = new Proxy({} as EnvResult, {
-  get(_target, prop: string) {
-    if (building) return "";
-    if (!_cached) _cached = parseEnv();
-    return _cached[prop as keyof EnvResult];
-  },
-});
-
-export type Env = EnvResult;
+export const env = building ? ({} as ReturnType<typeof parseEnv>) : parseEnv();

@@ -14,9 +14,9 @@
 	import TrashIcon from "@lucide/svelte/icons/trash";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import RefreshCwIcon from "@lucide/svelte/icons/refresh-cw";
-	import RotateCwIcon from "@lucide/svelte/icons/rotate-cw";
 	import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
 	import EntityCombobox, { toProductItems } from "$lib/components/entity-combobox.svelte";
+	import { formatMoney } from "$lib/format-price";
 
 	let {
 		open = $bindable(false),
@@ -49,7 +49,6 @@
 		productId: string;
 		quantity: number;
 		unitCost: number;
-		unmatched?: boolean;
 	}>>([]);
 
 	// Total acumulado
@@ -63,41 +62,35 @@
 		items.some((i) => !i.productId || Number(i.quantity) <= 0 || Number(i.unitCost) < 0)
 	);
 
-	// Compresión nativa en canvas (evita enviar imágenes pesadas al backend)
-	function compressImage(file: File, maxDim = 2400, quality = 0.90): Promise<{ base64: string; mimeType: string }> {
-		return new Promise((resolve, reject) => {
-			const reader = new FileReader();
-			reader.onload = (e) => {
-				const img = new Image();
-				img.onload = () => {
-					let width = img.width;
-					let height = img.height;
-					if (width > maxDim || height > maxDim) {
-						if (width > height) {
-							height = Math.round((height * maxDim) / width);
-							width = maxDim;
-						} else {
-							width = Math.round((width * maxDim) / height);
-							width = maxDim;
-						}
-					}
-					const canvas = document.createElement('canvas');
-					canvas.width = width;
-					canvas.height = height;
-					const ctx = canvas.getContext('2d');
-					if (!ctx) {
-						resolve({ base64: e.target?.result as string, mimeType: file.type || 'image/jpeg' });
-						return;
-					}
-					ctx.drawImage(img, 0, 0, width, height);
-					resolve({ base64: canvas.toDataURL('image/jpeg', quality), mimeType: 'image/jpeg' });
-				};
-				img.onerror = reject;
-				img.src = e.target?.result as string;
-			};
-			reader.onerror = reject;
-			reader.readAsDataURL(file);
+	// Compresión en canvas a JPEG (evita enviar imágenes pesadas al backend)
+	async function compressImage(file: File, maxDim = 2400, quality = 0.9): Promise<string> {
+		const url = URL.createObjectURL(file);
+		const img = new Image();
+		img.src = url;
+		try {
+			await img.decode();
+		} catch {
+			throw new Error('Ocurrió un error al procesar la foto.');
+		} finally {
+			URL.revokeObjectURL(url);
+		}
+		const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+		const canvas = document.createElement('canvas');
+		canvas.width = Math.round(img.width * scale);
+		canvas.height = Math.round(img.height * scale);
+		canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+		return canvas.toDataURL('image/jpeg', quality);
+	}
+
+	async function postJson(url: string, body: unknown, fallbackError: string) {
+		const res = await fetch(url, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body)
 		});
+		const json = await res.json();
+		if (!res.ok || json.error) throw new Error(json.error || fallbackError);
+		return json;
 	}
 
 	async function handleFileSelect(event: Event) {
@@ -110,19 +103,14 @@
 		items = [];
 
 		try {
-			const { base64, mimeType } = await compressImage(file);
+			const base64 = await compressImage(file);
 			imageBase64 = base64;
 
-			const res = await fetch('/api/inventory/scan-receipt', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ imageBase64: base64, mimeType })
-			});
-
-			const json = await res.json();
-			if (!res.ok || json.error) {
-				throw new Error(json.error || 'Error al analizar la imagen del comprobante.');
-			}
+			const json = await postJson(
+				'/api/inventory/scan-receipt',
+				{ imageBase64: base64, mimeType: 'image/jpeg' },
+				'Error al analizar la imagen del comprobante.'
+			);
 
 			if (json.reference) {
 				referenceValue = json.reference;
@@ -135,8 +123,7 @@
 					packNote: i.packNote || undefined,
 					productId: i.productId || '',
 					quantity: Number(i.quantity) || 1,
-					unitCost: Number(i.unitCost) || 0,
-					unmatched: !i.productId
+					unitCost: Number(i.unitCost) || 0
 				}));
 			} else {
 				errorMsg = 'No se detectaron líneas de productos en la foto ingresada.';
@@ -158,7 +145,7 @@
 	}
 
 	function addItem() {
-		items = [...items, { rawName: '', productId: '', quantity: 1, unitCost: 0, unmatched: true }];
+		items = [...items, { rawName: '', productId: '', quantity: 1, unitCost: 0 }];
 	}
 
 	function removeItem(index: number) {
@@ -217,27 +204,21 @@
 		quickCreateError = '';
 
 		try {
-			const res = await fetch('/api/catalog/products/quick-create', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
+			const json = await postJson(
+				'/api/catalog/products/quick-create',
+				{
 					name: quickCreateName.trim(),
 					categoryId: quickCreateCategoryId || undefined,
 					sku: quickCreateSku.trim() || undefined
-				})
-			});
-
-			const json = await res.json();
-			if (!res.ok || json.error) {
-				throw new Error(json.error || 'Error al crear producto.');
-			}
+				},
+				'Error al crear producto.'
+			);
 
 			const created = json.product;
 			customProducts = [...customProducts, created];
 
 			if (quickCreateRowIndex !== null && items[quickCreateRowIndex]) {
 				items[quickCreateRowIndex].productId = created.id;
-				items[quickCreateRowIndex].unmatched = false;
 			}
 
 			quickCreateOpen = false;
@@ -256,10 +237,9 @@
 		errorMsg = '';
 
 		try {
-			const res = await fetch('/api/inventory/purchases', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
+			await postJson(
+				'/api/inventory/purchases',
+				{
 					reference: referenceValue.trim() || undefined,
 					receiptImageBase64: imageBase64 || undefined,
 					items: items.map((i) => ({
@@ -267,13 +247,9 @@
 						quantity: Number(i.quantity),
 						unitCost: Number(i.unitCost)
 					}))
-				})
-			});
-
-			const json = await res.json();
-			if (!res.ok || json.error) {
-				throw new Error(json.error || 'Error al guardar la compra.');
-			}
+				},
+				'Error al guardar la compra.'
+			);
 
 			open = false;
 			resetScan();
@@ -287,10 +263,6 @@
 		} finally {
 			isSubmitting = false;
 		}
-	}
-
-	function formatMoney(n: number): string {
-		return '$' + n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 	}
 </script>
 
@@ -370,20 +342,7 @@
 				<div class="lg:col-span-4 flex flex-col border rounded-lg overflow-hidden bg-muted/20">
 					<div class="bg-muted px-3 py-2 text-xs font-semibold text-muted-foreground border-b flex items-center justify-between">
 						<span>Comprobante Escaneado</span>
-						<div class="flex items-center gap-1.5">
-							<Button
-								variant="outline"
-								size="sm"
-								class="h-7 px-2 text-[11px] gap-1 bg-background hover:bg-accent shadow-xs"
-								disabled={isAnalyzing}
-								onclick={() => rotateImageAndReanalyze(90)}
-								title="Girar imagen 90° si salió de costado"
-							>
-								<RotateCwIcon class="h-3 w-3" />
-								<span>Girar 90°</span>
-							</Button>
-							<Badge variant="outline" class="text-[10px] bg-background">Guardado en BD</Badge>
-						</div>
+						<Badge variant="outline" class="text-[10px] bg-background">Guardado en BD</Badge>
 					</div>
 					<div class="flex-1 overflow-auto p-2 flex items-center justify-center bg-black/5">
 						<img
@@ -446,7 +405,7 @@
 							<Table.Body>
 								{#each items as item, index}
 									{@const wac = getWacProjection(item.productId, item.quantity, item.unitCost)}
-									<Table.Row class={item.unmatched || !item.productId ? 'bg-amber-500/5' : ''}>
+									<Table.Row class={!item.productId ? 'bg-amber-500/5' : ''}>
 										<Table.Cell class="align-top py-2.5">
 											<div class="space-y-1">
 												<div class="flex items-center gap-1.5">
@@ -457,9 +416,6 @@
 															placeholder="Buscar en catálogo..."
 															emptyText="No encontrado."
 															required
-															onchange={() => {
-																if (item.productId) item.unmatched = false;
-															}}
 														/>
 													</div>
 													{#if !item.productId}
@@ -488,7 +444,7 @@
 															Leído: <em>"{item.rawName}"</em>
 														</span>
 													{/if}
-													{#if item.unmatched}
+													{#if !item.productId}
 														<span class="text-amber-600 font-medium">⚠️ Vincular producto</span>
 													{/if}
 												</div>

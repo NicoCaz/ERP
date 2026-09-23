@@ -1,81 +1,44 @@
+import { fail, redirect } from '@sveltejs/kit';
 import { clientService } from '$lib/server/clients';
 import { catalogService } from '$lib/server/catalog';
-import { superValidate } from 'sveltekit-superforms';
-import { zod } from 'sveltekit-superforms/adapters';
 import { clientSchema } from '../nuevo/schema';
 import type { PageServerLoad, Actions } from './$types';
-import { fail, redirect } from '@sveltejs/kit';
 
 export const load: PageServerLoad = async ({ params }) => {
-	const { id } = params;
-
-	try {
-		const client = await clientService.findById(id);
-		const priceTiers = await catalogService.getPriceTiers().catch(() => []);
-		const ledger = { balance: client.balance };
-
-		// @ts-expect-error Zod version mismatch
-		const form = await superValidate(client, zod(clientSchema));
-
-		return {
-			client,
-			priceTiers,
-			ledger,
-			form
-		};
-	} catch (e) {
-		console.error("Error loading client details:", e);
-		redirect(303, '/clientes');
-	}
+	const client = await clientService.findById(params.id).catch(() => redirect(303, '/clientes'));
+	const priceTiers = await catalogService.getPriceTiers();
+	return { client, priceTiers };
 };
 
 export const actions: Actions = {
 	updateClient: async ({ params, request }) => {
-		const { id } = params;
-
-		// @ts-expect-error Zod version mismatch
-		const form = await superValidate(request, zod(clientSchema));
-
-		if (!form.valid) {
-			return fail(400, { form, error: "" });
-		}
+		const values = Object.fromEntries(await request.formData()) as Record<string, string>;
+		const parsed = clientSchema.safeParse(values);
+		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 
 		try {
-			const data = form.data as any;
-			await clientService.update(id, {
-				...data,
-				businessName: data.businessName || undefined,
-				phone: data.phone || undefined,
-				address: data.address || undefined,
-				cuit: data.cuit || undefined,
-				email: data.email || undefined
-			});
-		} catch (err: any) {
-			return fail(400, {
-				form,
-				error: err.message || 'Error al actualizar el cliente'
-			});
+			await clientService.update(params.id, parsed.data);
+		} catch (err) {
+			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al actualizar el cliente' });
 		}
 
 		redirect(303, '/clientes');
 	},
 
 	registerPayment: async ({ params, request }) => {
-		const { id } = params;
-
 		const data = await request.formData();
-		const amountStr = data.get('amount')?.toString();
+		const amount = Number(data.get('amount'));
 		const description = data.get('description')?.toString() || undefined;
 
-		if (!amountStr || isNaN(Number(amountStr)) || Number(amountStr) <= 0) {
-			return fail(400, { error: 'Importe de pago inválido.' });
+		if (!data.get('amount') || isNaN(amount) || amount <= 0) {
+			return fail(400, { paymentError: 'Importe de pago inválido.' });
 		}
 
 		try {
-			await clientService.registerPayment(id, Number(amountStr), description);
-			return { success: true, message: 'Pago registrado exitosamente.' };
-		} catch (err: any) {
-			return fail(400, { error: err.message || 'Error al registrar el pago.' });
+			await clientService.registerPayment(params.id, amount, description);
+			return { success: true };
+		} catch (err) {
+			return fail(400, { paymentError: err instanceof Error ? err.message : 'Error al registrar el pago.' });
 		}
 	}
 };

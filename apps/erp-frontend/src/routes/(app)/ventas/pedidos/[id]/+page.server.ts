@@ -1,5 +1,8 @@
 import { redirect, fail } from '@sveltejs/kit';
 import { orderService } from '$lib/server/orders';
+import { arcaService } from '$lib/server/arca';
+import { BusinessError } from '$lib/server/catalog';
+import { shouldEmitInvoice } from '$lib/pos-invoicing';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -37,6 +40,22 @@ export const actions: Actions = {
 			return fail(400, { error: err.message || 'Error al actualizar el estado.' });
 		}
 
+		return { success: true };
+	},
+
+	// Factura un pedido ya cargado (o reintenta uno cuya factura quedó en ERROR).
+	// emitFacturaC rechaza pedidos cancelados y los que ya tienen una ISSUED.
+	facturar: async ({ params }) => {
+		const order = await orderService.findById(params.id);
+		if (!shouldEmitInvoice(order.payments, true)) {
+			return fail(400, { error: 'Transferencia y cuenta corriente no se facturan.' });
+		}
+		try {
+			await arcaService.emitFacturaC(order.id);
+		} catch (err) {
+			if (err instanceof BusinessError) return fail(err.status, { error: err.message });
+			throw err;
+		}
 		return { success: true };
 	}
 };

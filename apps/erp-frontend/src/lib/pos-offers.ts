@@ -1,4 +1,4 @@
-import { round2 } from './utils';
+import { round2 } from './utils.ts';
 // Aplicación automática de ofertas sobre el carrito del POS.
 //
 // El carrito es la fuente de verdad y guarda SIEMPRE el precio de lista.
@@ -9,7 +9,6 @@ import { round2 } from './utils';
 export type OfferItemLike = {
   productId: string;
   quantity: number;
-  product?: { prices?: Array<{ price: string | number; priceTier?: { isDefault?: boolean } }> } | null;
 };
 
 export type OfferLike = {
@@ -45,16 +44,19 @@ export type AppliedOffer = {
   discount: number;
 };
 
-/** Precio de oferta para UNA repetición, dados los precios base del carrito. */
-function offerUnitTargetPrice(offer: OfferLike, basePrice: (productId: string) => number): number {
-  const normalTotal = offer.items.reduce((sum, oi) => sum + basePrice(oi.productId) * oi.quantity, 0);
+/** Precio de lista de `times` repeticiones de la oferta. */
+function normalTotal(offer: OfferLike, basePrice: (productId: string) => number, times = 1): number {
+  return offer.items.reduce((sum, oi) => sum + basePrice(oi.productId) * oi.quantity * times, 0);
+}
 
+/** Precio de oferta para UNA repetición, dados los precios base del carrito. */
+export function offerUnitTargetPrice(offer: OfferLike, basePrice: (productId: string) => number): number {
   if (offer.discountType === 'PAY_X_GET_Y' && offer.payQuantity) {
     const first = offer.items[0];
     if (first) return round2(Number(offer.payQuantity) * basePrice(first.productId));
   }
   if (offer.discountType === 'PERCENTAGE' && offer.discountPercent) {
-    return round2(normalTotal * (1 - Number(offer.discountPercent) / 100));
+    return round2(normalTotal(offer, basePrice) * (1 - Number(offer.discountPercent) / 100));
   }
   return Number(offer.totalPrice);
 }
@@ -97,10 +99,7 @@ export function applyOffersToCart(
   });
   // Un pase por oferta, ordenadas por ahorro unitario descendente.
   const ranked = candidates
-    .map((offer) => {
-      const normal = offer.items.reduce((s, oi) => s + basePrice(oi.productId) * oi.quantity, 0);
-      return { offer, saving: normal - offerUnitTargetPrice(offer, basePrice) };
-    })
+    .map((offer) => ({ offer, saving: normalTotal(offer, basePrice) - offerUnitTargetPrice(offer, basePrice) }))
     .filter((c) => c.saving > 0)
     .sort((a, b) => b.saving - a.saving);
 
@@ -113,10 +112,7 @@ export function applyOffersToCart(
     if (!Number.isFinite(times) || times < 1) continue;
 
     const target = round2(offerUnitTargetPrice(offer, basePrice) * times);
-    const normalTotal = offer.items.reduce(
-      (sum, oi) => sum + basePrice(oi.productId) * oi.quantity * times,
-      0,
-    );
+    const normal = normalTotal(offer, basePrice, times);
 
     // Reparto proporcional del precio de oferta entre las líneas; la última absorbe el redondeo.
     let assigned = 0;
@@ -125,8 +121,8 @@ export function applyOffersToCart(
       const isLast = idx === offer.items.length - 1;
       const share = isLast
         ? round2(target - assigned)
-        : normalTotal > 0
-          ? round2((basePrice(oi.productId) * qty / normalTotal) * target)
+        : normal > 0
+          ? round2((basePrice(oi.productId) * qty / normal) * target)
           : 0;
       assigned = round2(assigned + share);
 
@@ -140,7 +136,7 @@ export function applyOffersToCart(
       available.set(oi.productId, (available.get(oi.productId) ?? 0) - qty);
     });
 
-    applied.push({ offerId: offer.id, name: offer.name, times, discount: round2(normalTotal - target) });
+    applied.push({ offerId: offer.id, name: offer.name, times, discount: round2(normal - target) });
   }
 
   // Lo que sobró, a precio de lista, respetando el orden original del carrito.

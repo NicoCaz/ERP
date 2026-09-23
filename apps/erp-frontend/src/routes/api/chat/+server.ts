@@ -1,16 +1,13 @@
-import { error, json, type RequestHandler } from '@sveltejs/kit';
+import { json, type RequestHandler } from '@sveltejs/kit';
 import { streamLlm, resolveLlmConfig, type ChatMessage } from '$lib/server/ai/llm';
-import { TOOL_DEFINITIONS, executeTool, describeToolCall } from '$lib/server/ai/tools';
+import { TOOL_DEFINITIONS, executeTool } from '$lib/server/ai/tools';
 import { buildSystemPrompt } from '$lib/server/ai/prompt';
+import { requireAdmin } from '$lib/server/auth';
 
-const ADMIN_ROLES = ['PROPIETARIO', 'ADMIN'];
 const MAX_TURNS = 5;
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-  // Solo accesible para usuarios de administración (PROPIETARIO y ADMIN)
-  if (!locals.user || !ADMIN_ROLES.includes(locals.user.role)) {
-    throw error(403, 'No tenés permisos para acceder al Asistente IA.');
-  }
+  requireAdmin(locals);
 
   const body = await request.json().catch(() => null);
   if (!body || !Array.isArray(body.messages)) {
@@ -30,28 +27,23 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
       };
 
-      if (!config) {
-        sendEvent({
-          type: 'delta',
-          text: '⚠️ **Asistente IA no configurado**\n\nPara habilitar el asistente inteligente con acceso a los datos de Sede de Bebidas OS, configurá tu clave de API en el archivo `.env` del servidor:\n\n```bash\n# Ejemplo con OpenAI:\nOPENAI_API_KEY="sk-..."\n\n# O con OpenRouter (Claude, DeepSeek, etc):\nOPENROUTER_API_KEY="sk-or-..."\n\n# O con servidor local (Ollama):\nLLM_BASE_URL="http://localhost:11434/v1"\n```\n\nUna vez agregada la clave, refrescá la página y podés comenzar a hacer preguntas en tiempo real.',
-        });
-        sendEvent({ type: 'done' });
-        controller.close();
-        return;
-      }
-
       try {
+        if (!config) {
+          sendEvent({
+            type: 'delta',
+            text: '⚠️ **Asistente IA no configurado**\n\nPara habilitar el asistente inteligente con acceso a los datos de Sede de Bebidas OS, configurá tu clave de API en el archivo `.env` del servidor:\n\n```bash\n# Ejemplo con OpenAI:\nOPENAI_API_KEY="sk-..."\n\n# O con OpenRouter (Claude, DeepSeek, etc):\nOPENROUTER_API_KEY="sk-or-..."\n\n# O con servidor local (Ollama):\nLLM_BASE_URL="http://localhost:11434/v1"\n```\n\nUna vez agregada la clave, refrescá la página y podés comenzar a hacer preguntas en tiempo real.',
+          });
+          sendEvent({ type: 'done' });
+          return;
+        }
+
         let history: ChatMessage[] = [
           { role: 'system', content: buildSystemPrompt() },
           ...incomingMessages,
         ];
 
-        let turns = 0;
-
-        while (turns < MAX_TURNS) {
-          turns++;
+        for (let turn = 0; turn < MAX_TURNS; turn++) {
           let finalAssistantMessage: ChatMessage | null = null;
-
           for await (const event of streamLlm({ messages: history, tools: TOOL_DEFINITIONS })) {
             if (event.type === 'text') {
               sendEvent({ type: 'delta', text: event.text });
@@ -78,7 +70,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
                 id: tc.id,
                 name: tc.function.name,
                 args: parsedArgs,
-                description: describeToolCall(tc.function.name, parsedArgs),
               });
 
               let toolResultContent = '';
@@ -107,13 +98,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
             break;
           }
         }
-
-        controller.close();
       } catch (err: any) {
         sendEvent({
           type: 'error',
           error: err?.message || 'Ocurrió un error inesperado al consultar el modelo de IA.',
         });
+      } finally {
         controller.close();
       }
     },

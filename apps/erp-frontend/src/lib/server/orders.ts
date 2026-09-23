@@ -1,13 +1,11 @@
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
-import { db, schema, type DB } from './db';
-import { BusinessError } from './catalog';
+import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { db, schema, type Tx } from './db';
+import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { ledgerService } from './ledger';
 import { arcaService } from './arca';
-import { barcodeQueryVariants } from '$lib/barcode-query';
-import { endOfDay } from './date';
+import { shouldEmitInvoice } from '$lib/pos-invoicing';
 
-type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
 
 export const PaymentMismatchError = (expected: number, received: number) =>
@@ -170,7 +168,9 @@ export const orderService = {
       });
     });
 
-    if (input.emitInvoice && order) {
+    // Misma regla que la caja local (pos-invoicing): tarjeta/QR facturan siempre,
+    // efectivo solo si el operador lo pidió, transferencia/cuenta corriente nunca.
+    if (order && shouldEmitInvoice(input.payments, input.emitInvoice)) {
       await arcaService.emitFacturaC(order.id);
     }
 
@@ -222,31 +222,21 @@ export const orderService = {
   },
 
   async updateStatus(id: string, status: OrderStatus) {
-    const order = await db.query.orders.findFirst({ where: eq(schema.orders.id, id) });
-    if (!order) throw OrderNotFoundError();
     const [updated] = await db
       .update(schema.orders)
       .set({ status, updatedAt: new Date() })
       .where(eq(schema.orders.id, id))
       .returning();
+    if (!updated) throw OrderNotFoundError();
     return updated;
   },
 
-  async findAll(filters: {
-    page?: number;
-    limit?: number;
-    search?: string;
-    status?: string;
-    clientId?: string;
-    from?: string;
-    to?: string;
-  } = {}) {
-    const { page = 1, limit = 50, search, status, clientId, from, to } = filters;
+  async findAll(filters: { page?: number; limit?: number; search?: string; status?: OrderStatus } = {}) {
+    const { page = 1, limit = 50, search, status } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
-    if (status) conditions.push(eq(schema.orders.status, status as OrderStatus));
-    if (clientId) conditions.push(eq(schema.orders.clientId, clientId));
+    if (status) conditions.push(eq(schema.orders.status, status));
     if (search) {
       // Se busca por nombre de cliente (tabla de al lado, via subselect) o por id de pedido.
       conditions.push(
@@ -267,8 +257,6 @@ export const orderService = {
         )!,
       );
     }
-    if (from) conditions.push(gte(schema.orders.createdAt, new Date(from)));
-    if (to) conditions.push(lte(schema.orders.createdAt, endOfDay(to)));
     const where = conditions.length ? and(...conditions) : undefined;
 
     const data = await db.query.orders.findMany({
@@ -278,7 +266,7 @@ export const orderService = {
       offset,
       with: { client: true, payments: true },
     });
-    const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(schema.orders).where(where);
+    const total = await db.$count(schema.orders, where);
 
     return { data, total, page, limit };
   },
@@ -290,6 +278,7 @@ export const orderService = {
         items: { with: { product: true } },
         payments: true,
         client: true,
+        invoices: { orderBy: (i, { desc }) => desc(i.createdAt) },
       },
     });
     if (!order) throw OrderNotFoundError();
@@ -298,58 +287,33 @@ export const orderService = {
 
   /** Búsqueda de productos con precio Mayorista, sin costo — para la caja B2B. */
   async searchProductsForB2B(query: string) {
-    const barcodeVariants = barcodeQueryVariants(query ?? '');
-
-    const conditions = [eq(schema.products.isActive, true)];
-    if (query) {
-      conditions.push(
-        barcodeVariants
-          ? or(
-              inArray(schema.products.barcode, barcodeVariants),
-              inArray(schema.products.sku, barcodeVariants),
-            )!
-          : (sql`(${schema.products.name} ILIKE ${'%' + query + '%'} OR ${schema.products.sku} ILIKE ${'%' + query + '%'})` as any),
-      );
-    }
-
-    const products = await db.query.products.findMany({
-      where: and(...conditions),
-      limit: 30,
-      orderBy: (p, { asc }) => asc(p.name),
-      with: {
-        inventory: { columns: { quantity: true } },
-      },
-    });
-
     const mayoristaTier = await db.query.priceTiers.findFirst({
       where: eq(schema.priceTiers.name, 'Mayorista'),
     });
 
-    const results = await Promise.all(
-      products.map(async (p) => {
-        let price: string | null = null;
-        if (mayoristaTier) {
-          const tierPrice = await db.query.productPrices.findFirst({
-            where: and(
-              eq(schema.productPrices.productId, p.id),
-              eq(schema.productPrices.priceTierId, mayoristaTier.id),
-            ),
-          });
-          price = tierPrice?.price ?? null;
-        }
-        return {
-          id: p.id,
-          name: p.name,
-          sku: p.sku,
-          barcode: p.barcode,
-          unitLabel: p.unitLabel,
-          imageUrl: p.imageUrl,
-          stock: p.inventory?.quantity ?? 0,
-          price,
-        };
-      }),
-    );
+    const products = await db.query.products.findMany({
+      where: and(eq(schema.products.isActive, true), query ? productSearchWhere(query) : undefined),
+      limit: 30,
+      orderBy: (p, { asc }) => asc(p.name),
+      with: {
+        inventory: { columns: { quantity: true } },
+        prices: {
+          where: mayoristaTier ? eq(schema.productPrices.priceTierId, mayoristaTier.id) : sql`false`,
+          limit: 1,
+        },
+      },
+    });
 
-    return results;
+    return products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      sku: p.sku,
+      barcode: p.barcode,
+      unitLabel: p.unitLabel,
+      imageUrl: p.imageUrl,
+      stock: p.inventory?.quantity ?? 0,
+      // numeric anidado viaja por json_agg y pierde los ceros ("2500.00" → "2500"): se re-formatea.
+      price: p.prices[0] ? Number(p.prices[0].price).toFixed(2) : null,
+    }));
   },
 };

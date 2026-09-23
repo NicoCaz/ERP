@@ -1,14 +1,7 @@
-import { json, error } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { cashSessionService } from '$lib/server/cash-session';
-import { BusinessError } from '$lib/server/catalog';
+import { run } from '$lib/server/catalog';
 import type { RequestHandler } from './$types';
 
-export const POST: RequestHandler = async ({ params, locals }) => {
-	try {
-		const movement = await cashSessionService.cancelMovement(locals.user!.id, params.id);
-		return json(movement);
-	} catch (err) {
-		if (err instanceof BusinessError) error(err.status, err.message);
-		throw err;
-	}
-};
+export const POST: RequestHandler = async ({ params, locals }) =>
+	json(await run(() => cashSessionService.cancelMovement(locals.user!.id, params.id)));

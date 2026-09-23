@@ -1,4 +1,5 @@
-import { resolveLlmConfig } from './llm';
+import { round2 } from '$lib/utils';
+import { chatCompletions } from './llm';
 
 export interface ExtractedReceiptItem {
   rawName: string;
@@ -70,54 +71,32 @@ export async function extractReceiptData(args: {
   imageBase64: string;
   mimeType?: string;
 }): Promise<ExtractedReceiptData> {
-  const config = resolveLlmConfig();
-  if (!config) {
-    throw new Error(
-      'No se ha configurado ninguna clave de IA (OPENAI_API_KEY u OPENROUTER_API_KEY en .env).'
-    );
-  }
-
   const mimeType = args.mimeType || 'image/jpeg';
   const cleanBase64 = args.imageBase64.replace(/^data:image\/[a-zA-Z]+;base64,/, '');
 
-  const res = await fetch(`${config.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.apiKey}`,
-      'HTTP-Referer': 'https://sededebebidas.com.ar',
-      'X-Title': 'Sede de Bebidas ERP',
-    },
-    body: JSON.stringify({
-      model: config.model,
-      max_tokens: 4000,
-      messages: [
-        { role: 'system', content: VISION_SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text: 'Extraé con precisión todos los renglones facturados. Usá la columna "Descripción" como rawName, multiplicá Cant por Unidad para totalUnits, y tomá la columna "Total" dividida por totalUnits para unitCost. Extraé también el receiptTotal al pie.',
+  const res = await chatCompletions({
+    max_tokens: 4000,
+    messages: [
+      { role: 'system', content: VISION_SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: 'Extraé con precisión todos los renglones facturados. Usá la columna "Descripción" como rawName, multiplicá Cant por Unidad para totalUnits, y tomá la columna "Total" dividida por totalUnits para unitCost. Extraé también el receiptTotal al pie.',
+          },
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:${mimeType};base64,${cleanBase64}`,
+              detail: 'high',
             },
-            {
-              type: 'image_url',
-              image_url: {
-                url: `data:${mimeType};base64,${cleanBase64}`,
-                detail: 'high',
-              },
-            },
-          ],
-        },
-      ],
-      response_format: { type: 'json_object' },
-    }),
+          },
+        ],
+      },
+    ],
+    response_format: { type: 'json_object' },
   });
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Error en el servicio de visión (${res.status}): ${errText}`);
-  }
 
   const rawJsonText: string = (await res.json()).choices?.[0]?.message?.content || '';
 
@@ -139,9 +118,9 @@ export async function extractReceiptData(args: {
 
           // Regla: Tomar siempre el precio final y dividir por unidades
           if (lineTotal > 0 && totalUnits > 0) {
-            unitCost = Math.round((lineTotal / totalUnits) * 100) / 100;
+            unitCost = round2(lineTotal / totalUnits);
           } else if (unitCost > 0 && lineTotal <= 0) {
-            lineTotal = Math.round(unitCost * totalUnits * 100) / 100;
+            lineTotal = round2(unitCost * totalUnits);
           }
 
           return {

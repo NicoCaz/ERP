@@ -1,8 +1,10 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { error } from "@sveltejs/kit";
 import { eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { env } from "./env";
+import { ADMIN_ROLES } from "$lib/labels";
 
 export type SessionUser = {
   id: string;
@@ -17,24 +19,28 @@ export function signToken(user: SessionUser): string {
   return jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN as any });
 }
 
-/** Verifies signature + expiry. Returns null on any failure (bad sig, expired, malformed). */
-export function verifyToken(token: string): SessionUser | null {
+/**
+ * Verifica firma + vencimiento y después relee el usuario: uno desactivado (o al
+ * que le cambiaron el rol) queda afuera en el próximo request, no cuando vence el
+ * token. Null ante cualquier falla. Si la base no responde, tira (falla cerrado).
+ * ponytail: una consulta por PK por request; cachear si algún día pesa.
+ */
+export async function verifyToken(token: string): Promise<SessionUser | null> {
+  let sub: unknown;
   try {
-    const decoded = jwt.verify(token, env.JWT_SECRET) as any;
-    if (!decoded || typeof decoded !== "object") return null;
-    const id = decoded.sub || decoded.id;
-    if (!id || typeof id !== "string") return null;
-    const role = decoded.role;
-    if (!role || typeof role !== "string") return null;
-    const username =
-      decoded.username ||
-      decoded.name ||
-      (typeof decoded.email === "string" ? decoded.email.split("@")[0] : "") ||
-      "Usuario";
-    return { id, username, role };
+    const decoded = jwt.verify(token, env.JWT_SECRET);
+    sub = typeof decoded === "object" ? decoded.sub : undefined;
   } catch {
     return null;
   }
+  if (typeof sub !== "string") return null;
+
+  const [user] = await db
+    .select({ id: schema.users.id, username: schema.users.username, role: schema.users.role, isActive: schema.users.isActive })
+    .from(schema.users)
+    .where(eq(schema.users.id, sub))
+    .limit(1);
+  return user?.isActive ? { id: user.id, username: user.username, role: user.role } : null;
 }
 
 export class InvalidCredentialsError extends Error {
@@ -61,4 +67,9 @@ export async function login(
 
   const sessionUser: SessionUser = { id: user.id, username: user.username, role: user.role };
   return { accessToken: signToken(sessionUser), user: sessionUser };
+}
+
+/** Defensa en profundidad para /api/*: hooks.server.ts ya saca a los no-admin del backoffice. */
+export function requireAdmin(locals: App.Locals) {
+  if (!locals.user || !ADMIN_ROLES.includes(locals.user.role)) error(403, "No tenés permisos.");
 }

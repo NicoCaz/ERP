@@ -14,7 +14,7 @@ qué superficie entra cada persona. Sin recovery, sin OAuth, sin registro públi
 | Guarda global (sesión + rol + host) | `src/hooks.server.ts` |
 | Login del backoffice | `src/routes/login/+page.server.ts` |
 | Login de las cajas | `src/routes/caja/login/+page.server.ts` |
-| ABM en pantalla | `src/routes/(app)/usuarios/` + `src/routes/api/users/` |
+| ABM en pantalla | `src/routes/(app)/usuarios/` (form actions `create`, `password`, `role`, `toggle`) |
 
 ---
 
@@ -116,9 +116,8 @@ Pantalla `/usuarios` (solo `PROPIETARIO` / `ADMIN`), sobre endpoints HTTP:
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/users` | Listar (sin `passwordHash`) |
-| `POST` | `/api/users` | Crear con `username`, `password`, `role` |
-| `PATCH` | `/api/users/[id]` | Cambiar rol, activar/desactivar, resetear password |
+| action | `?/create` | Crear con `username`, `password`, `role` |
+| action | `?/password` · `?/role` · `?/toggle` | Resetear password, cambiar rol, activar/desactivar |
 
 No hay borrado: se desactiva (`isActive = false`), y un usuario inactivo no puede
 loguear. Así el histórico de caja y de movimientos de stock sigue atribuido.

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   shouldEmitInvoice,
   hasElectronicPayment,
+  invoiceMode,
   argentineDayRangeUtc,
   todayInArgentina,
 } from '../src/lib/pos-invoicing.js';
@@ -40,6 +41,21 @@ assert.equal(
   'tramo tarjeta en 0 no obliga',
 );
 assert.equal(hasElectronicPayment(cash), false);
+
+// Transferencia y cuenta corriente no se facturan nunca, ni aunque el operador lo pida.
+const transfer = [{ method: 'TRANSFER', amount: 1000 }];
+const account = [{ method: 'ACCOUNT', amount: 1000 }];
+assert.equal(shouldEmitInvoice(transfer, true), false, 'transferencia no factura');
+assert.equal(shouldEmitInvoice(account, true), false, 'cuenta corriente no factura');
+assert.equal(
+  shouldEmitInvoice([{ method: 'CASH', amount: 500 }, { method: 'TRANSFER', amount: 500 }], true),
+  false,
+  'efectivo + transferencia no factura',
+);
+assert.equal(shouldEmitInvoice([{ method: 'QR', amount: 500 }, { method: 'ACCOUNT', amount: 500 }], false), true, 'con QR factura siempre');
+assert.equal(invoiceMode(card), 'always');
+assert.equal(invoiceMode(cash), 'optional');
+assert.equal(invoiceMode(transfer), 'never');
 
 // Ventana del dia argentino: arranca 03:00 UTC y dura 24h.
 const { from, to } = argentineDayRangeUtc('2026-08-30');

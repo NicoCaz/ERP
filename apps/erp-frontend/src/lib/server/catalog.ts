@@ -1,13 +1,21 @@
-import { and, eq, ilike, ne, or, count, sql } from 'drizzle-orm';
+import { and, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { error } from '@sveltejs/kit';
 import { db, schema } from './db';
+import { barcodeQueryVariants } from '$lib/barcode-query';
 
 export class BusinessError extends Error {
-  code: string;
-  status: number;
-  constructor(message: string, status: number, code: string) {
+  constructor(message: string, public status: number, public code: string) {
     super(message);
-    this.code = code;
-    this.status = status;
+  }
+}
+
+/** Corre fn y convierte un BusinessError en la respuesta HTTP que le corresponde. */
+export async function run<T>(fn: () => T | Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof BusinessError) error(err.status, err.message);
+    throw err;
   }
 }
 
@@ -15,13 +23,7 @@ export const CategoryNotFoundError = () =>
   new BusinessError('Categoría no encontrada.', 404, 'CATEGORY_NOT_FOUND');
 export const ProductNotFoundError = () =>
   new BusinessError('Producto no encontrado.', 404, 'PRODUCT_NOT_FOUND');
-export type SkuLookup = {
-  id: string;
-  name: string;
-  sku: string | null;
-  barcode: string | null;
-  isActive: boolean;
-};
+type SkuLookup = NonNullable<Awaited<ReturnType<typeof findProductBySku>>>;
 
 export const DuplicateSkuError = (existing: SkuLookup, attempted?: string) => {
   const code = attempted ?? existing.sku ?? existing.barcode;
@@ -47,7 +49,7 @@ function normalizeSku(sku: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed.toUpperCase() : null;
 }
 
-async function findProductBySku(sku: string, excludeId?: string): Promise<SkuLookup | undefined> {
+async function findProductBySku(sku: string, excludeId?: string) {
   const skuLower = sku.toLowerCase();
   const match = or(
     sql`lower(${schema.products.sku}) = ${skuLower}`,
@@ -59,24 +61,21 @@ async function findProductBySku(sku: string, excludeId?: string): Promise<SkuLoo
   });
 }
 
+/** Búsqueda de caja (POS y B2B): código de barras exacto si la query lo parece; si no, ILIKE nombre/SKU. */
+export function productSearchWhere(query: string) {
+  const variants = barcodeQueryVariants(query);
+  return variants
+    ? or(inArray(schema.products.barcode, variants), inArray(schema.products.sku, variants))!
+    : or(ilike(schema.products.name, `%${query}%`), ilike(schema.products.sku, `%${query}%`))!;
+}
+
 export const catalogService = {
   // ─── CATEGORIES ───
-  async getCategories(includeInactive = false) {
+  async getCategories() {
     return db.query.categories.findMany({
-      where: includeInactive ? undefined : eq(schema.categories.isActive, true),
+      where: eq(schema.categories.isActive, true),
       orderBy: (c, { asc }) => asc(c.name),
     });
-  },
-
-  async getCategoryById(id: string) {
-    const category = await db.query.categories.findFirst({
-      where: eq(schema.categories.id, id),
-    });
-    if (!category) throw CategoryNotFoundError();
-    const products = await db.query.products.findMany({
-      where: and(eq(schema.products.categoryId, id), eq(schema.products.isActive, true)),
-    });
-    return { ...category, products };
   },
 
   async createCategory(data: NewCategory) {
@@ -90,32 +89,14 @@ export const catalogService = {
     return category;
   },
 
-  async updateCategory(id: string, data: Partial<NewCategory>) {
-    const category = await db.query.categories.findFirst({ where: eq(schema.categories.id, id) });
-    if (!category) throw CategoryNotFoundError();
-
-    if (data.parentId) {
-      const parent = await db.query.categories.findFirst({
-        where: eq(schema.categories.id, data.parentId),
-      });
-      if (!parent) throw CategoryNotFoundError();
-    }
-    const [updated] = await db
-      .update(schema.categories)
-      .set({ ...data, updatedAt: new Date() })
-      .where(eq(schema.categories.id, id))
-      .returning();
-    return updated;
-  },
-
   async deleteCategory(id: string) {
     const category = await db.query.categories.findFirst({ where: eq(schema.categories.id, id) });
     if (!category) throw CategoryNotFoundError();
 
-    const [{ value: activeProducts }] = await db
-      .select({ value: count() })
-      .from(schema.products)
-      .where(and(eq(schema.products.categoryId, id), eq(schema.products.isActive, true)));
+    const activeProducts = await db.$count(
+      schema.products,
+      and(eq(schema.products.categoryId, id), eq(schema.products.isActive, true)),
+    );
     if (activeProducts > 0) throw new BusinessError(
       'No se puede eliminar una categoría que contiene productos activos.',
       409,
@@ -129,25 +110,16 @@ export const catalogService = {
   },
 
   // ─── PRODUCTS ───
-  async getProducts(filters: {
-    search?: string;
-    categoryId?: string;
-    active?: boolean;
-    page?: number;
-    limit?: number;
-  } = {}) {
-    const { search, categoryId, active = true, page = 1, limit = 50 } = filters;
+  async getProducts(filters: { search?: string; page?: number; limit?: number } = {}) {
+    const { search, page = 1, limit = 50 } = filters;
     const offset = (page - 1) * limit;
 
-    const conditions = [];
-    if (active) conditions.push(eq(schema.products.isActive, true));
-    if (categoryId) conditions.push(eq(schema.products.categoryId, categoryId));
-    if (search) {
-      conditions.push(
-        or(ilike(schema.products.name, `%${search}%`), ilike(schema.products.sku, `%${search}%`)),
-      );
-    }
-    const where = conditions.length ? and(...conditions) : undefined;
+    const where = and(
+      eq(schema.products.isActive, true),
+      search
+        ? or(ilike(schema.products.name, `%${search}%`), ilike(schema.products.sku, `%${search}%`))
+        : undefined,
+    );
 
     const data = await db.query.products.findMany({
       where,
@@ -160,7 +132,7 @@ export const catalogService = {
       limit,
       offset,
     });
-    const [{ value: total }] = await db.select({ value: count() }).from(schema.products).where(where);
+    const total = await db.$count(schema.products, where);
 
     return { data, total, page, limit };
   },
@@ -232,19 +204,10 @@ export const catalogService = {
     return updated;
   },
 
-  async deleteProduct(id: string) {
-    const product = await db.query.products.findFirst({ where: eq(schema.products.id, id) });
-    if (!product) throw ProductNotFoundError();
-    await db
-      .update(schema.products)
-      .set({ isActive: false, updatedAt: new Date() })
-      .where(eq(schema.products.id, id));
-  },
-
   // ─── PRICE TIERS ───
-  async getPriceTiers(includeInactive = false) {
+  async getPriceTiers() {
     return db.query.priceTiers.findMany({
-      where: includeInactive ? undefined : eq(schema.priceTiers.isActive, true),
+      where: eq(schema.priceTiers.isActive, true),
       orderBy: (t, { asc }) => asc(t.name),
     });
   },
@@ -260,7 +223,6 @@ export const catalogService = {
     return tier;
   },
 
-
   async setProductPrice(productId: string, data: { priceTierId: string; price: number }) {
     const product = await db.query.products.findFirst({ where: eq(schema.products.id, productId) });
     if (!product) throw ProductNotFoundError();
@@ -269,25 +231,16 @@ export const catalogService = {
     });
     if (!tier) throw PriceTierNotFoundError();
 
-    const existing = await db.query.productPrices.findFirst({
-      where: and(
-        eq(schema.productPrices.productId, productId),
-        eq(schema.productPrices.priceTierId, data.priceTierId),
-      ),
-    });
+    // Unique index "ProductPrice_productId_priceTierId_key" (migración init).
     const price = String(data.price);
-    if (existing) {
-      const [updated] = await db
-        .update(schema.productPrices)
-        .set({ price, updatedAt: new Date() })
-        .where(eq(schema.productPrices.id, existing.id))
-        .returning();
-      return updated;
-    }
-    const [created] = await db
+    const [row] = await db
       .insert(schema.productPrices)
       .values({ productId, priceTierId: data.priceTierId, price })
+      .onConflictDoUpdate({
+        target: [schema.productPrices.productId, schema.productPrices.priceTierId],
+        set: { price, updatedAt: new Date() },
+      })
       .returning();
-    return created;
+    return row;
   },
 };

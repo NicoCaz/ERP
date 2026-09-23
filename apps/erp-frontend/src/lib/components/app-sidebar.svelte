@@ -16,7 +16,8 @@
 		title: string;
 		url: string;
 		icon: any;
-		items: NavLeaf[];
+		/** Sin items (o con uno solo) el grupo es un link directo. */
+		items?: NavLeaf[];
 	};
 	type NavSection = {
 		label: string;
@@ -30,14 +31,12 @@
 				{
 					title: "Dashboard",
 					url: "/",
-					icon: LayoutDashboardIcon,
-					items: [{ title: "Resumen", url: "/" }]
+					icon: LayoutDashboardIcon
 				},
 				{
 					title: "Asistente IA",
 					url: "/asistente",
-					icon: SparklesIcon,
-					items: [{ title: "Chat & Consultas", url: "/asistente" }]
+					icon: SparklesIcon
 				}
 			]
 		},
@@ -65,8 +64,7 @@
 				{
 					title: "Logística",
 					url: "/logistica",
-					icon: TruckIcon,
-					items: [{ title: "Hojas de Ruta", url: "/logistica" }]
+					icon: TruckIcon
 				}
 			]
 		},
@@ -112,20 +110,17 @@
 				{
 					title: "Reportes",
 					url: "/reportes",
-					icon: ChartColumnIcon,
-					items: [{ title: "Resumen de Ventas", url: "/reportes" }]
+					icon: ChartColumnIcon
 				},
 				{
 					title: "Usuarios",
 					url: "/usuarios",
-					icon: UserCogIcon,
-					items: [{ title: "Listado", url: "/usuarios" }]
+					icon: UserCogIcon
 				},
 				{
 					title: "Configuración",
 					url: "/configuracion",
-					icon: SettingsIcon,
-					items: [{ title: "Ticket y Negocio", url: "/configuracion" }]
+					icon: SettingsIcon
 				}
 			]
 		}
@@ -136,17 +131,8 @@
 		return pathname === url || pathname.startsWith(`${url}/`);
 	}
 
-	function longestMatch(pathname: string, urls: string[]): string | null {
-		let best: string | null = null;
-		for (const url of urls) {
-			if (!pathMatches(pathname, url)) continue;
-			if (best === null || url.length > best.length) best = url;
-		}
-		return best;
-	}
-
 	function isLeaf(group: NavGroup): boolean {
-		return group.items.length <= 1;
+		return (group.items?.length ?? 0) <= 1;
 	}
 </script>
 
@@ -172,7 +158,7 @@
 				if (item.title !== "Ventas") return item;
 				return {
 					...item,
-					items: item.items.filter((sub) => sub.title !== "Nuevo Pedido" || role !== "ADMIN")
+					items: item.items?.filter((sub) => sub.title !== "Nuevo Pedido" || role !== "ADMIN")
 				};
 			})
 		}))
@@ -182,17 +168,17 @@
 
 	let pathname = $derived(page.url.pathname);
 	let activeUrl = $derived.by(() => {
-		const urls = allGroups.flatMap((group) => {
-			if (group.items.length <= 1) return [group.url];
-			return group.items.map((leaf) => leaf.url);
-		});
-		return longestMatch(pathname, urls);
+		const urls = allGroups.flatMap((group) =>
+			isLeaf(group) ? [group.url] : group.items!.map((leaf) => leaf.url)
+		);
+		// El match más largo gana (sort estable: ante empate, el primero).
+		return urls.filter((url) => pathMatches(pathname, url)).sort((a, b) => b.length - a.length)[0] ?? null;
 	});
 
 	function groupOwnsActive(group: NavGroup): boolean {
 		if (!activeUrl) return false;
 		if (isLeaf(group)) return group.url === activeUrl;
-		return group.items.some((leaf) => leaf.url === activeUrl);
+		return group.items!.some((leaf) => leaf.url === activeUrl);
 	}
 </script>
 
@@ -233,7 +219,6 @@
 							<Sidebar.MenuItem>
 								<Sidebar.MenuButton
 									isActive={open}
-									tooltipContent={item.title}
 									class="cursor-pointer font-medium"
 								>
 									{#snippet child({ props })}

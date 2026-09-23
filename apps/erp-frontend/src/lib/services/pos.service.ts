@@ -1,4 +1,6 @@
-import { cajaApi as api, type FetchOptions } from './api';
+import { cajaApi } from './api';
+
+type Channel = 'LOCAL' | 'DISTRIBUIDORA';
 
 export interface PosProduct {
 	id: string;
@@ -11,17 +13,6 @@ export interface PosProduct {
 	minStock: number;
 	isLowStock: boolean;
 	price: string | number | null;
-}
-
-export interface CashSession {
-	id: string;
-	userId: string;
-	channel: 'LOCAL' | 'DISTRIBUIDORA';
-	status: 'OPEN' | 'CLOSED';
-	openingCash: string | number;
-	closingCash: string | number | null;
-	openedAt: string;
-	closedAt: string | null;
 }
 
 export type CashMovementType = 'WITHDRAWAL' | 'SUPPLIER' | 'SALARY';
@@ -61,10 +52,8 @@ export interface PosSaleItem {
 	unitPrice?: number;
 }
 
-type PosPaymentMethod = 'CASH' | 'CARD' | 'QR';
-
 export interface PosPayment {
-	method: PosPaymentMethod;
+	method: 'CASH' | 'CARD' | 'QR';
 	amount: number;
 }
 
@@ -113,87 +102,24 @@ export interface SaleResponse {
 	invoice?: SaleResponseDocument;
 }
 
-export interface TicketSettings {
-	businessName: string;
-	address: string | null;
-	phone: string | null;
-	ticketFooter: string | null;
-	cardSurchargePercent: string | number;
-}
-
 export const posService = {
-	async searchProducts(query: string, options?: FetchOptions): Promise<PosProduct[]> {
-		return api.get<PosProduct[]>(`/pos/products?q=${encodeURIComponent(query)}`, options);
-	},
+	searchProducts: (query: string) => cajaApi<PosProduct[]>(`/pos/products?q=${encodeURIComponent(query)}`),
 
-	async openCashSession(
-		data: { openingCash: number; channel: 'LOCAL' | 'DISTRIBUIDORA' },
-		options?: FetchOptions
-	): Promise<CashSession> {
-		return api.post<CashSession>('/cash-sessions/open', data, options);
-	},
+	closeCashSession: (data: { closingCash: number; channel: Channel }) => cajaApi('/cash-sessions/close', data),
 
-	async closeCashSession(
-		data: { closingCash: number; channel: 'LOCAL' | 'DISTRIBUIDORA' },
-		options?: FetchOptions
-	): Promise<CashSession> {
-		return api.post<CashSession>('/cash-sessions/close', data, options);
-	},
+	getSessionSummary: (channel: Channel) =>
+		cajaApi<SessionSummary | null>(`/cash-sessions/summary?channel=${channel}`),
 
-	async getActiveSession(
-		channel: 'LOCAL' | 'DISTRIBUIDORA',
-		options?: FetchOptions
-	): Promise<CashSession | null> {
-		return api.get<CashSession | null>(`/cash-sessions/active?channel=${channel}`, options);
-	},
+	createCashMovement: (data: {
+		channel: Channel;
+		type: CashMovementType;
+		amount: number;
+		description?: string;
+		payee?: string;
+	}) => cajaApi<CashMovement>('/cash-sessions/movements', data),
 
-	async getSessionSummary(
-		channel: 'LOCAL' | 'DISTRIBUIDORA',
-		options?: FetchOptions
-	): Promise<SessionSummary | null> {
-		return api.get<SessionSummary | null>(`/cash-sessions/summary?channel=${channel}`, options);
-	},
+	cancelCashMovement: (id: string) => cajaApi<CashMovement>(`/cash-sessions/movements/${id}/cancel`, {}),
 
-	async listCashMovements(
-		channel: 'LOCAL' | 'DISTRIBUIDORA',
-		options?: FetchOptions
-	): Promise<{
-		movements: CashMovement[];
-		employees: string[];
-	}> {
-		return api.get(`/cash-sessions/movements?channel=${channel}`, options);
-	},
-
-	async createCashMovement(
-		data: {
-			channel: 'LOCAL' | 'DISTRIBUIDORA';
-			type: CashMovementType;
-			amount: number;
-			description?: string;
-			payee?: string;
-		},
-		options?: FetchOptions
-	): Promise<CashMovement> {
-		return api.post('/cash-sessions/movements', data, options);
-	},
-
-	async cancelCashMovement(id: string, options?: FetchOptions): Promise<CashMovement> {
-		return api.post(`/cash-sessions/movements/${id}/cancel`, {}, options);
-	},
-
-	async createSale(
-		data: {
-			items: PosSaleItem[];
-			payments: PosPayment[];
-			emitInvoice?: boolean;
-			cardSurchargePercent?: number;
-		},
-		options?: FetchOptions
-	): Promise<SaleResponse> {
-		return api.post<SaleResponse>('/pos/sales', data, options);
-	},
-
-	async getSettings(options?: FetchOptions): Promise<TicketSettings> {
-		return api.get<TicketSettings>('/settings', options);
-	}
+	createSale: (data: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean }) =>
+		cajaApi<SaleResponse>('/pos/sales', data)
 };

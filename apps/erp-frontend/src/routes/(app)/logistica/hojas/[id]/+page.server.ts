@@ -4,26 +4,12 @@ import { orderService } from '$lib/server/orders';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
-	const { id } = params;
+	const route = await deliveryRouteService.findById(params.id).catch(() => redirect(303, '/logistica'));
+	// Se filtra por estado en la base y sin cortar por pagina: con el limite por defecto,
+	// un pedido confirmado viejo no aparecia como asignable a esta hoja de ruta.
+	const { data: orders } = await orderService.findAll({ status: 'CONFIRMED', limit: 10_000 });
 
-	try {
-		const route = await deliveryRouteService.findById(id);
-		// Se filtra por estado en la base y sin cortar por pagina: con el limite por defecto,
-		// un pedido confirmado viejo no aparecia como asignable a esta hoja de ruta.
-		const { data: orders } = await orderService
-			.findAll({ status: 'CONFIRMED', limit: 10_000 })
-			.catch(() => ({ data: [] }));
-
-		const eligibleOrders = orders.filter((o: any) => !o.deliveryRouteId);
-
-		return {
-			route,
-			eligibleOrders
-		};
-	} catch (e) {
-		console.error("Error loading route details:", e);
-		redirect(303, '/logistica');
-	}
+	return { route, eligibleOrders: orders.filter((o) => !o.deliveryRouteId) };
 };
 
 export const actions: Actions = {
@@ -48,18 +34,14 @@ export const actions: Actions = {
 	assignOrders: async ({ params, request }) => {
 		const { id } = params;
 
-		const data = await request.formData();
-		const orderIdsJson = data.get('orderIds')?.toString();
+		const orderIds = (await request.formData()).getAll('orderIds').map(String);
 
-		if (!orderIdsJson) {
+		if (orderIds.length === 0) {
 			return fail(400, { error: 'No se seleccionaron pedidos.' });
 		}
 
 		try {
-			const orderIds = JSON.parse(orderIdsJson) as string[];
-			if (orderIds.length > 0) {
-				await deliveryRouteService.assignOrders(id, orderIds);
-			}
+			await deliveryRouteService.assignOrders(id, orderIds);
 			return { success: true };
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al asignar pedidos.' });

@@ -12,38 +12,23 @@ import { building } from "$app/environment";
 import { env } from "../env";
 import * as schema from "./schema";
 
-let _db: PostgresJsDatabase<typeof schema> | undefined;
-
-function initDb(): PostgresJsDatabase<typeof schema> {
-  if (!_db) {
-    const isDev = env.NODE_ENV !== "production";
-    const host = (() => {
-      try {
-        return new URL(env.DATABASE_URL).hostname;
-      } catch {
-        return "";
-      }
-    })();
-    const isRemote = host !== "" && host !== "localhost" && host !== "127.0.0.1";
-
-    const client = postgres(env.DATABASE_URL, {
-      max: 10,
-      idle_timeout: 30,
-      connect_timeout: 15,
-      prepare: false,
-      ssl: isRemote ? "prefer" : false,
-    });
-    _db = drizzle(client, { schema, logger: isDev });
-  }
-  return _db;
-}
-
-export const db = new Proxy({} as PostgresJsDatabase<typeof schema>, {
-  get(_, prop) {
-    if (building) return undefined;
-    return Reflect.get(initDb(), prop);
-  },
-});
-
 export type DB = PostgresJsDatabase<typeof schema>;
+export type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
+
+// postgres-js conecta recién en la primera query; en `vite build` no se crea el cliente.
+// DATABASE_URL ya pasó por z.string().url(), así que new URL() no puede tirar.
+const host = building ? "" : new URL(env.DATABASE_URL).hostname;
+export const db: DB = building
+  ? (undefined as unknown as DB)
+  : drizzle(
+      postgres(env.DATABASE_URL, {
+        max: 10,
+        idle_timeout: 30,
+        connect_timeout: 15,
+        prepare: false,
+        ssl: host !== "" && host !== "localhost" && host !== "127.0.0.1" ? "prefer" : false,
+      }),
+      { schema, logger: env.NODE_ENV !== "production" },
+    );
+
 export { schema };

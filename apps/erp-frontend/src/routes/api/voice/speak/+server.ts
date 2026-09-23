@@ -1,15 +1,13 @@
-import { error, json, type RequestHandler } from '@sveltejs/kit';
+import { json, type RequestHandler } from '@sveltejs/kit';
 import { env } from '$lib/server/env';
-
-const ADMIN_ROLES = ['PROPIETARIO', 'ADMIN'];
+import { requireAdmin } from '$lib/server/auth';
+import { toSpeechText } from '$lib/speech-text';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-  if (!locals.user || !ADMIN_ROLES.includes(locals.user.role)) {
-    throw error(403, 'No tenés permisos para usar el módulo de voz.');
-  }
+  requireAdmin(locals);
 
   try {
-    const { text, voice = 'nova', speed = 1.0 } = await request.json().catch(() => ({}));
+    const { text, voice = 'nova' } = await request.json().catch(() => ({}));
 
     if (!text || typeof text !== 'string') {
       return json({ error: 'Se requiere el texto para sintetizar voz.' }, { status: 400 });
@@ -23,24 +21,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       );
     }
 
-    // Limpiamos formato markdown y preparamos monedas/números para pronunciación natural en español argentino
-    const cleanText = text
-      .replace(/```[\s\S]*?```/g, '') // bloques de código
-      .replace(/`([^`]+)`/g, '$1') // código en línea
-      .replace(/\*\*([^*]+)\*\*/g, '$1') // negrita
-      .replace(/\*([^*]+)\*/g, '$1') // cursiva
-      .replace(/#+\s/g, '') // encabezados
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // links markdown
-      .replace(/^[\s*-]+/gm, '') // viñetas de listas
-      // Prevenir que TTS confunda montos en pesos con dólares o decimales
-      .replace(/\$\s*(\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?/g, '$1 pesos')
-      .replace(/\$\s*(\d+)(?:,\d{1,2})?/g, (_match, n) => {
-        const num = parseInt(n, 10);
-        return (num >= 1000 ? num.toLocaleString('es-AR') : num) + ' pesos';
-      })
-      .replace(/[\n\r]+/g, ' ') // saltos de línea
-      .replace(/\s+/g, ' ')
-      .trim();
+    const cleanText = toSpeechText(text);
 
     if (!cleanText) {
       return json({ error: 'No hay texto legible para pronunciar.' }, { status: 400 });
@@ -59,7 +40,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         model: 'tts-1',
         input: cleanText,
         voice: chosenVoice,
-        speed: Math.max(0.25, Math.min(4.0, speed)),
+        speed: 1.0,
         response_format: 'mp3',
       }),
     });

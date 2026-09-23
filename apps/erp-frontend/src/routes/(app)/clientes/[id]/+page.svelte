@@ -1,35 +1,21 @@
 <script lang="ts">
-	import * as Form from "$lib/components/ui/form/index.js";
+	import { enhance } from "$app/forms";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
-	import { Badge } from "$lib/components/ui/badge/index.js";
 	import * as Card from "$lib/components/ui/card/index.js";
-	import { clientSchema } from "../nuevo/schema";
-	import { superForm } from "sveltekit-superforms";
-	import { zodClient } from "sveltekit-superforms/adapters";
-	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
-	import type { z } from "zod";
+	import PageHeader from "$lib/components/page-header.svelte";
+	import ClientFields from "$lib/components/client-fields.svelte";
+	import ActiveBadge from "$lib/components/active-badge.svelte";
+	import { formatMoney } from "$lib/format-price";
 
-	let { data, form: pageForm } = $props();
-
-	// svelte-ignore state_referenced_locally
-	const form = superForm<z.infer<typeof clientSchema>>(data.form as any, {
-		// @ts-expect-error Zod version mismatch
-		validators: zodClient(clientSchema)
-	});
-
-	const { form: formData, enhance } = form;
+	let { data, form } = $props();
 </script>
 
-<div class="flex items-center space-x-4 mb-6">
-	<Button variant="outline" size="icon" href="/clientes">
-		<ChevronLeftIcon class="h-4 w-4" />
-	</Button>
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Detalle de Cliente</h2>
-		<p class="text-muted-foreground">Gestioná los datos y la cuenta corriente de {data.client.name}.</p>
-	</div>
-</div>
+<PageHeader
+	title="Detalle de Cliente"
+	description="Gestioná los datos y la cuenta corriente de {data.client.name}."
+	back="/clientes"
+/>
 
 <!-- Financial Summary Card -->
 <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
@@ -38,7 +24,7 @@
 			<Card.Title class="text-sm font-medium text-muted-foreground">Saldo en Cuenta Corriente</Card.Title>
 		</Card.Header>
 		<Card.Content>
-			<div class="text-2xl font-bold">${Number(data.client.balance || 0).toLocaleString('es-AR')}</div>
+			<div class="text-2xl font-bold">{formatMoney(data.client.balance)}</div>
 			<p class="text-xs text-muted-foreground mt-1">Deuda acumulada por compras a plazo</p>
 		</Card.Content>
 	</Card.Root>
@@ -48,104 +34,19 @@
 	<!-- Edit Client Form -->
 	<div class="lg:col-span-2 rounded-md border p-6 bg-card">
 		<h3 class="font-bold text-lg mb-4">Editar Datos del Cliente</h3>
-		
+
 		<form method="POST" action="?/updateClient" use:enhance class="space-y-6">
-			{#if (pageForm as any)?.error}
+			{#if form?.error}
 				<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
-					{(pageForm as any).error}
+					{form.error}
 				</div>
 			{/if}
-			
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-				<Form.Field {form} name="name">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>Nombre / Razón Social *</Form.Label>
-							<Input {...props} bind:value={$formData.name} placeholder="Ej. Distribuidora Sur" />
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
 
-				<Form.Field {form} name="businessName">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>Nombre de Fantasía</Form.Label>
-							<Input {...props} bind:value={$formData.businessName} />
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
-
-				<Form.Field {form} name="cuit">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>CUIT</Form.Label>
-							<Input {...props} bind:value={$formData.cuit} placeholder="Sin guiones" />
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
-
-				<Form.Field {form} name="phone">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>Teléfono</Form.Label>
-							<Input {...props} bind:value={$formData.phone} />
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
-
-				<Form.Field {form} name="email">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>Email</Form.Label>
-							<Input type="email" {...props} bind:value={$formData.email} />
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
-
-				<Form.Field {form} name="address">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>Dirección de Envío</Form.Label>
-							<Input {...props} bind:value={$formData.address} />
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
-			</div>
-
-			<div class="border rounded-md p-4 space-y-4 bg-muted/20">
-				<h4 class="font-semibold text-base">Finanzas y Ventas</h4>
-				
-				<Form.Field {form} name="priceTierId">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>Lista de Precios *</Form.Label>
-							<select
-								class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-								{...props}
-								bind:value={$formData.priceTierId}
-							>
-								{#if !data.priceTiers.some(t => t.isDefault)}
-									<option value="">General (Por Defecto)</option>
-								{/if}
-								{#each data.priceTiers as tier}
-									<option value={tier.id}>{tier.name} {tier.isDefault ? '(Por Defecto)' : ''}</option>
-								{/each}
-							</select>
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
-			</div>
+			<ClientFields values={form?.values ?? data.client} errors={form?.errors} priceTiers={data.priceTiers} />
 
 			<div class="flex justify-end gap-4">
 				<Button variant="outline" href="/clientes">Cancelar</Button>
-				<Form.Button>Guardar Cambios</Form.Button>
+				<Button type="submit">Guardar Cambios</Button>
 			</div>
 		</form>
 	</div>
@@ -161,9 +62,7 @@
 				</div>
 				<div>
 					<span class="text-muted-foreground block">Estado del Cliente</span>
-					<Badge variant={data.client.isActive ? "default" : "secondary"} class={data.client.isActive ? "bg-green-600" : ""}>
-						{data.client.isActive ? 'Activo' : 'Inactivo'}
-					</Badge>
+					<ActiveBadge active={data.client.isActive} />
 				</div>
 			</div>
 		</div>
@@ -171,13 +70,13 @@
 		<div class="rounded-md border p-6 bg-card">
 			<h3 class="font-bold text-lg mb-4">Registrar Pago</h3>
 			<form method="POST" action="?/registerPayment" class="space-y-4">
-				{#if pageForm?.success}
+				{#if form?.success}
 					<div class="p-3 rounded-md bg-green-50 text-green-700 text-xs font-semibold border border-green-200">
 						Pago registrado exitosamente.
 					</div>
-				{:else if (pageForm as any)?.error}
+				{:else if form?.paymentError}
 					<div class="p-3 rounded-md bg-destructive/10 text-destructive text-xs font-semibold border border-destructive/20">
-						{(pageForm as any).error}
+						{form.paymentError}
 					</div>
 				{/if}
 				<div class="space-y-1">

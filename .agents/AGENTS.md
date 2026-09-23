@@ -148,8 +148,8 @@ node scripts/check-day-report.mjs
 pnpm --filter erp-frontend check    # svelte-check
 ```
 
-`svelte-check` arrastra **12 errores y 36 warnings preexistentes** en archivos del
-backoffice. El criterio no es "cero": es **no subir ese número**. Si sube, es tuyo.
+`svelte-check` da **0 errores** (1 warning: el `autofocus` del buscador del POS, a
+propósito). Si sube, es tuyo.
 
 ---
 

@@ -2,68 +2,47 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
-	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import PrinterIcon from "@lucide/svelte/icons/printer";
+	import PageHeader from "$lib/components/page-header.svelte";
+	import { formatDate, formatMoney } from "$lib/format-price";
+	import { ROUTE_STATUS } from "../../route-status";
 
 	let { data } = $props();
 	const route = $derived(data.route);
+	const status = $derived(ROUTE_STATUS[route.status] ?? ROUTE_STATUS.CANCELLED);
 
+	// Solo para el contador del botón: el form postea los checkbox `orderIds` nativos.
 	let selectedOrderIds = $state<string[]>([]);
-
-	function formatDate(iso: string) {
-		// timeZone: 'UTC' — the date is a date-only value (no time-of-day meaning);
-		// formatting in the viewer's local zone can shift it a day either way.
-		return new Date(iso).toLocaleDateString('es-AR', {
-			day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC'
-		});
-	}
-
-	function handlePrint() {
-		window.print();
-	}
-
-	function toggleOrderSelection(orderId: string) {
-		if (selectedOrderIds.includes(orderId)) {
-			selectedOrderIds = selectedOrderIds.filter(id => id !== orderId);
-		} else {
-			selectedOrderIds = [...selectedOrderIds, orderId];
-		}
-	}
 </script>
 
-<div class="flex items-center justify-between space-y-2 mb-6 print:hidden">
-	<div class="flex items-center space-x-4">
-		<Button variant="outline" size="icon" href="/logistica">
-			<ChevronLeftIcon class="h-4 w-4" />
-		</Button>
-		<div>
-			<h2 class="text-3xl font-bold tracking-tight">Detalle Hoja de Ruta</h2>
-			<p class="text-muted-foreground">Gestioná los pedidos y el estado del reparto.</p>
-		</div>
-	</div>
-	
+<PageHeader
+	title="Detalle Hoja de Ruta"
+	description="Gestioná los pedidos y el estado del reparto."
+	back="/logistica"
+	class="mb-6 print:hidden"
+>
 	<div class="flex items-center space-x-3">
 		<!-- Route Status Transition -->
 		<form method="POST" action="?/updateStatus" class="flex items-center space-x-2">
-			<select 
+			<select
 				name="status"
+				aria-label="Estado de la ruta"
 				class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
 				value={route.status}
 				onchange={(e) => e.currentTarget.form?.submit()}
 			>
-				<option value="PENDING">Pendiente</option>
-				<option value="IN_PROGRESS">En Reparto</option>
-				<option value="COMPLETED">Completado</option>
-				<option value="CANCELLED">Cancelado</option>
+				{#each Object.entries(ROUTE_STATUS) as [value, s] (value)}
+					<option {value}>{s.label}</option>
+				{/each}
 			</select>
 		</form>
 
-		<Button onclick={handlePrint}>
+		<Button onclick={() => window.print()}>
 			<PrinterIcon class="mr-2 h-4 w-4" />
 			Imprimir Hoja
 		</Button>
 	</div>
-</div>
+</PageHeader>
 
 <div class="grid grid-cols-1 md:grid-cols-3 gap-6" id="printable-area">
 	<!-- Route Info Card -->
@@ -76,7 +55,7 @@
 			</div>
 			<div>
 				<span class="text-muted-foreground block text-xs uppercase font-semibold">Fecha de Despacho</span>
-				<span class="font-semibold">{formatDate(route.date)}</span>
+				<span class="font-semibold">{formatDate(route.date, 'UTC')}</span>
 			</div>
 			<div>
 				<span class="text-muted-foreground block text-xs uppercase font-semibold">Patente de Vehículo</span>
@@ -85,15 +64,7 @@
 			<div>
 				<span class="text-muted-foreground block text-xs uppercase font-semibold">Estado de la Ruta</span>
 				<div class="mt-1">
-					{#if route.status === 'PENDING'}
-						<Badge variant="secondary">Pendiente</Badge>
-					{:else if route.status === 'IN_PROGRESS'}
-						<Badge variant="default" class="bg-blue-600 hover:bg-blue-700">En Reparto</Badge>
-					{:else if route.status === 'COMPLETED'}
-						<Badge variant="default" class="bg-green-600 hover:bg-green-700">Completado</Badge>
-					{:else}
-						<Badge variant="destructive">Cancelado</Badge>
-					{/if}
+					<Badge variant={status.variant} class={status.class}>{status.label}</Badge>
 				</div>
 			</div>
 			{#if route.notes}
@@ -132,7 +103,7 @@
 										{order.id.split('-')[0].toUpperCase()}
 									</Table.Cell>
 									<Table.Cell class="text-right font-semibold">
-										${Number(order.total).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+										{formatMoney(order.total)}
 									</Table.Cell>
 									<Table.Cell class="text-right print:hidden">
 										{#if route.status !== 'COMPLETED' && route.status !== 'CANCELLED'}
@@ -157,20 +128,19 @@
 			<div class="border rounded-lg bg-card text-card-foreground shadow-sm p-6 space-y-4 print:hidden">
 				<h3 class="font-bold text-lg border-b pb-2">Asignar Nuevos Pedidos</h3>
 				<form method="POST" action="?/assignOrders" class="space-y-4">
-					<input type="hidden" name="orderIds" value={JSON.stringify(selectedOrderIds)} />
-
 					<div class="border rounded-md divide-y max-h-60 overflow-y-auto">
 						{#each data.eligibleOrders as order}
 							<label class="flex items-center space-x-3 p-3 hover:bg-muted/50 cursor-pointer text-sm">
 								<input
 									type="checkbox"
-									checked={selectedOrderIds.includes(order.id)}
-									onchange={() => toggleOrderSelection(order.id)}
+									name="orderIds"
+									value={order.id}
+									bind:group={selectedOrderIds}
 									class="rounded border-gray-300 text-primary focus:ring-primary h-4 w-4"
 								/>
 								<div class="flex-1">
 									<p class="font-bold">{order.client.businessName || order.client.name}</p>
-									<p class="text-xs text-muted-foreground font-mono">Orden: {order.id.split('-')[0].toUpperCase()} — Total: ${Number(order.total).toLocaleString('es-AR')}</p>
+									<p class="text-xs text-muted-foreground font-mono">Orden: {order.id.split('-')[0].toUpperCase()} — Total: {formatMoney(order.total)}</p>
 								</div>
 							</label>
 						{/each}
@@ -188,7 +158,7 @@
 <style>
 	@media print {
 		/* Ocultar barra lateral y componentes no imprimibles */
-		:global(aside), :global([data-sidebar]), :global(.print\:hidden) {
+		:global(aside), :global([data-sidebar]) {
 			display: none !important;
 		}
 		

@@ -1,81 +1,53 @@
 <script lang="ts">
+	import { enhance } from "$app/forms";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
-	import { api } from '$lib/services/api';
+	import PageHeader from "$lib/components/page-header.svelte";
 
-	interface Settings {
-		businessName: string;
-		address: string;
-		phone: string;
-		ticketFooter: string;
-		cardSurchargePercent: number;
-	}
+	let { data, form } = $props();
 
-	interface PageData {
-		settings: Settings;
-	}
-
-	let { data }: { data: PageData } = $props();
-
-	let businessName = $state(data.settings.businessName);
-	let address = $state(data.settings.address);
-	let phone = $state(data.settings.phone);
-	let ticketFooter = $state(data.settings.ticketFooter);
-	let cardSurchargePercent = $state(data.settings.cardSurchargePercent ?? 0);
 	let saving = $state(false);
-	let feedback = $state<{ type: 'success' | 'error'; message: string } | null>(null);
-
-	async function saveSettings() {
-		saving = true;
-		feedback = null;
-		try {
-			await api.patch('/settings', {
-				businessName,
-				address,
-				phone,
-				ticketFooter,
-				cardSurchargePercent: Number(cardSurchargePercent) || 0
-			});
-			feedback = { type: 'success', message: 'Configuración guardada correctamente.' };
-		} catch (e) {
-			feedback = { type: 'error', message: (e as Error).message };
-		} finally {
-			saving = false;
-		}
-	}
 </script>
 
-<div class="mb-6">
-	<h2 class="text-3xl font-bold tracking-tight">Configuración</h2>
-	<p class="text-muted-foreground">Datos del negocio y configuración del ticket.</p>
-</div>
+<PageHeader title="Configuración" description="Datos del negocio y configuración del ticket." />
 
-<div class="max-w-2xl">
-	{#if feedback}
-		<div
-			class="p-4 rounded-md mb-4 font-medium {feedback.type === 'success'
-				? 'bg-green-50 text-green-800 border border-green-200'
-				: 'bg-destructive/10 text-destructive border border-destructive/20'}"
-		>
-			{feedback.message}
+<form
+	method="POST"
+	action="?/save"
+	class="max-w-2xl"
+	use:enhance={() => {
+		saving = true;
+		return async ({ update }) => {
+			await update({ reset: false });
+			saving = false;
+		};
+	}}
+>
+	{#if form?.success}
+		<div class="p-4 rounded-md mb-4 font-medium bg-green-50 text-green-800 border border-green-200">
+			Configuración guardada correctamente.
+		</div>
+	{:else if form?.error}
+		<div class="p-4 rounded-md mb-4 font-medium bg-destructive/10 text-destructive border border-destructive/20">
+			{form.error}
 		</div>
 	{/if}
 
 	<div class="border rounded-md p-6 space-y-4 bg-card">
 		<div class="space-y-2">
 			<label for="businessName" class="text-sm font-medium">Nombre del Negocio</label>
-			<Input id="businessName" bind:value={businessName} placeholder="Ej. Distribuidora Norte" />
+			<Input id="businessName" name="businessName" value={data.settings.businessName} placeholder="Ej. Distribuidora Norte" />
 		</div>
 
 		<div class="space-y-2">
 			<label for="address" class="text-sm font-medium">Dirección</label>
-			<Input id="address" bind:value={address} placeholder="Ej. Av. Corrientes 1234, CABA" />
+			<Input id="address" name="address" value={data.settings.address} placeholder="Ej. Av. Corrientes 1234, CABA" />
 		</div>
 
 		<div class="grid grid-cols-2 gap-4">
 			<div class="space-y-2">
 				<label for="phone" class="text-sm font-medium">Teléfono</label>
-				<Input id="phone" bind:value={phone} placeholder="Ej. 011-4567-8900" />
+				<Input id="phone" name="phone" value={data.settings.phone} placeholder="Ej. 011-4567-8900" />
 			</div>
 		</div>
 
@@ -83,8 +55,9 @@
 			<label for="ticketFooter" class="text-sm font-medium">Pie de Ticket</label>
 			<textarea
 				id="ticketFooter"
+				name="ticketFooter"
 				class="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-				bind:value={ticketFooter}
+				value={data.settings.ticketFooter}
 				placeholder="Texto que aparecerá al pie del ticket impreso"
 			></textarea>
 		</div>
@@ -93,11 +66,12 @@
 			<label for="cardSurchargePercent" class="text-sm font-medium">Recargo Tarjeta (%)</label>
 			<Input
 				id="cardSurchargePercent"
+				name="cardSurchargePercent"
 				type="number"
 				step="0.01"
 				min="0"
 				max="100"
-				bind:value={cardSurchargePercent}
+				value={data.settings.cardSurchargePercent}
 				placeholder="Ej. 10"
 			/>
 			<p class="text-xs text-muted-foreground">
@@ -107,8 +81,8 @@
 	</div>
 
 	<div class="flex justify-end mt-4">
-		<Button onclick={saveSettings} disabled={saving}>
+		<Button type="submit" disabled={saving}>
 			{saving ? 'Guardando...' : 'Guardar Configuración'}
 		</Button>
 	</div>
-</div>
+</form>

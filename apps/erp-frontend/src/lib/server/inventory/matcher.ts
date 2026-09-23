@@ -47,39 +47,27 @@ export function matchProduct(rawName: string, candidates: MatchCandidate[]): Mat
       return { productId: cand.id, confidence: 1.0 };
     }
 
-    // 2. Inclusión total de una cadena en otra
+    let score: number;
     if (normName.includes(normRaw) || normRaw.includes(normName)) {
-      const score = 0.88;
-      if (score > bestScore) {
-        bestScore = score;
-        bestId = cand.id;
-      }
-      continue;
+      // 2. Inclusión total de una cadena en otra
+      score = 0.88;
+    } else {
+      // 3. Similitud por tokens (overlap de palabras como marca, sabor, calibre)
+      const candTokens = normName.split(' ').filter((t) => t.length >= 2);
+      if (candTokens.length === 0 || rawTokens.length === 0) continue;
+      const matched = rawTokens.filter((rt) =>
+        candTokens.some((ct) => ct === rt || (ct.length > 3 && (ct.includes(rt) || rt.includes(ct)))),
+      ).length;
+      // Coeficiente de solapamiento
+      score = (matched * 2) / (rawTokens.length + candTokens.length);
     }
 
-    // 3. Similitud por tokens (overlap de palabras como marca, sabor, calibre)
-    const candTokens = normName.split(' ').filter((t) => t.length >= 2);
-    if (candTokens.length === 0 || rawTokens.length === 0) continue;
-
-    let matchedTokenCount = 0;
-    for (const rt of rawTokens) {
-      if (candTokens.some((ct) => ct === rt || (ct.length > 3 && (ct.includes(rt) || rt.includes(ct))))) {
-        matchedTokenCount++;
-      }
-    }
-
-    // Coeficiente de solapamiento
-    const score = (matchedTokenCount * 2) / (rawTokens.length + candTokens.length);
     if (score > bestScore) {
       bestScore = score;
       bestId = cand.id;
     }
   }
 
-  // Umbral de confianza mínimo para auto-asignar (0.50)
-  if (bestScore >= 0.5 && bestId) {
-    return { productId: bestId, confidence: Math.round(bestScore * 100) / 100 };
-  }
-
-  return { productId: null, confidence: Math.round(bestScore * 100) / 100 };
+  // Umbral de confianza mínimo para auto-asignar (0.50). Sin $lib/utils: scripts/test-product-matcher.ts lo importa sin alias.
+  return { productId: bestScore >= 0.5 ? bestId : null, confidence: Math.round(bestScore * 100) / 100 };
 }

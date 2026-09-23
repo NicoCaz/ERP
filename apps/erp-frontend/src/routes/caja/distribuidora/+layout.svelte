@@ -1,14 +1,8 @@
 <script lang="ts">
 	import type { LayoutData } from './$types';
+	import { ROLE_LABELS } from '$lib/labels';
 
 	let { children, data }: { children: import('svelte').Snippet; data: LayoutData } = $props();
-
-	const ROLE_LABELS: Record<string, string> = {
-		PROPIETARIO: 'Propietario',
-		ADMIN: 'Administrador',
-		CAJERO_LOCAL: 'Cajero Local',
-		CAJERO_DISTRIBUIDORA: 'Cajero Distribuidora'
-	};
 </script>
 
 <div class="flex h-svh flex-col">

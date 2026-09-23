@@ -1,0 +1,79 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import { formatDateTime, formatMoney } from '$lib/format-price';
+	import { PAYMENT_LABELS } from '$lib/labels';
+
+	type Props = {
+		settings: { businessName: string; address?: string | null; phone?: string | null };
+		/** "Ticket" o "Pedido". */
+		label: string;
+		doc: {
+			orderNumber: number;
+			createdAt: string | Date;
+			total: string | number;
+			items: {
+				id: string;
+				quantity: number;
+				unitPrice: string | number;
+				subtotal: string | number;
+				description?: string | null;
+				product?: { name: string };
+			}[];
+			payments: { id: string; method: string; amount: string | number; surcharge?: string | number }[];
+		};
+		/** Pie propio de cada caja (vuelto, comprobante fiscal…). */
+		children?: Snippet;
+	};
+
+	let { settings, label, doc, children }: Props = $props();
+</script>
+
+<div
+	id="ticket-print"
+	class="rounded-xl border bg-white p-6 shadow-lg print:shadow-none print:border-none print:p-2 print:rounded-none"
+>
+	<div class="mb-4 text-center">
+		<h3 class="text-lg font-bold">{settings.businessName}</h3>
+		{#if settings.address}<p class="text-xs text-gray-500">{settings.address}</p>{/if}
+		{#if settings.phone}<p class="text-xs text-gray-500">Tel: {settings.phone}</p>{/if}
+		<p class="mt-1 text-xs text-gray-400">{formatDateTime(doc.createdAt)}</p>
+	</div>
+	<div class="border-t border-dashed pt-3">
+		<p class="mb-2 text-xs font-bold text-gray-600">{label} #{doc.orderNumber}</p>
+		<table class="w-full text-xs">
+			<thead>
+				<tr class="border-b text-left text-gray-500">
+					<th class="pb-1 font-medium">Producto</th>
+					<th class="pb-1 text-center font-medium">Cant.</th>
+					<th class="pb-1 text-right font-medium">Precio</th>
+					<th class="pb-1 text-right font-medium">Subt.</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each doc.items as item (item.id)}
+					<tr class="border-b border-dotted">
+						<td class="py-1">{item.description || item.product?.name}</td>
+						<td class="py-1 text-center">{item.quantity}</td>
+						<td class="py-1 text-right">{formatMoney(item.unitPrice)}</td>
+						<td class="py-1 text-right">{formatMoney(item.subtotal)}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+	<div class="mt-3 border-t border-dashed pt-3">
+		<div class="flex justify-between text-base font-bold">
+			<span>TOTAL</span><span>{formatMoney(doc.total)}</span>
+		</div>
+		{#each doc.payments as pay (pay.id)}
+			<div class="flex justify-between text-xs text-gray-600 mt-1">
+				<span
+					>{PAYMENT_LABELS[pay.method] ?? pay.method}{Number(pay.surcharge) > 0
+						? ` (+recargo ${formatMoney(pay.surcharge)})`
+						: ''}</span
+				><span>{formatMoney(pay.amount)}</span>
+			</div>
+		{/each}
+	</div>
+	{@render children?.()}
+</div>

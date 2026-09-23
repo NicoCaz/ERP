@@ -1,7 +1,7 @@
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
-import { db, schema } from './db';
+import { and, desc, eq } from 'drizzle-orm';
+import { db, schema, type DB, type Tx } from './db';
 import { BusinessError } from './catalog';
-import { endOfDay, parseLocalDate } from './date';
+import { parseLocalDate } from './date';
 
 type RouteStatus = (typeof schema.deliveryRouteStatusEnum.enumValues)[number];
 
@@ -14,12 +14,15 @@ export const RouteNotModifiableError = () =>
     'ROUTE_NOT_MODIFIABLE',
   );
 
+async function assertModifiable(q: DB | Tx, routeId: string) {
+  const route = await q.query.deliveryRoutes.findFirst({ where: eq(schema.deliveryRoutes.id, routeId) });
+  if (!route) throw RouteNotFoundError();
+  if (route.status === 'COMPLETED' || route.status === 'CANCELLED') throw RouteNotModifiableError();
+}
+
 export const driverService = {
-  async findAll(activeOnly = true) {
-    return db.query.drivers.findMany({
-      where: activeOnly ? eq(schema.drivers.isActive, true) : undefined,
-      orderBy: (d, { asc }) => asc(d.name),
-    });
+  async findAll() {
+    return db.query.drivers.findMany({ orderBy: (d, { asc }) => asc(d.name) });
   },
 
   async create(data: { name: string; phone?: string }) {
@@ -52,35 +55,17 @@ export const deliveryRouteService = {
     return route;
   },
 
-  async findAll(filters: {
-    page?: number;
-    limit?: number;
-    status?: string;
-    from?: string;
-    to?: string;
-    driverId?: string;
-  } = {}) {
-    const { page = 1, limit = 50, status, from, to, driverId } = filters;
+  async findAll(filters: { page?: number; limit?: number } = {}) {
+    const { page = 1, limit = 50 } = filters;
     const offset = (page - 1) * limit;
 
-    const conditions = [];
-    if (status) conditions.push(eq(schema.deliveryRoutes.status, status as RouteStatus));
-    if (driverId) conditions.push(eq(schema.deliveryRoutes.driverId, driverId));
-    if (from) conditions.push(gte(schema.deliveryRoutes.date, new Date(from)));
-    if (to) conditions.push(lte(schema.deliveryRoutes.date, endOfDay(to)));
-    const where = conditions.length ? and(...conditions) : undefined;
-
     const data = await db.query.deliveryRoutes.findMany({
-      where,
       orderBy: desc(schema.deliveryRoutes.date),
       limit,
       offset,
       with: { driver: true, orders: { columns: { id: true } } },
     });
-    const [{ value: total }] = await db
-      .select({ value: sql<number>`count(*)::int` })
-      .from(schema.deliveryRoutes)
-      .where(where);
+    const total = await db.$count(schema.deliveryRoutes);
 
     return { data, total, page, limit };
   },
@@ -96,9 +81,7 @@ export const deliveryRouteService = {
 
   async updateStatus(id: string, status: RouteStatus) {
     return db.transaction(async (tx) => {
-      const route = await tx.query.deliveryRoutes.findFirst({ where: eq(schema.deliveryRoutes.id, id) });
-      if (!route) throw RouteNotFoundError();
-      if (route.status === 'COMPLETED' || route.status === 'CANCELLED') throw RouteNotModifiableError();
+      await assertModifiable(tx, id);
 
       const [updated] = await tx
         .update(schema.deliveryRoutes)
@@ -119,9 +102,7 @@ export const deliveryRouteService = {
 
   async assignOrders(routeId: string, orderIds: string[]) {
     return db.transaction(async (tx) => {
-      const route = await tx.query.deliveryRoutes.findFirst({ where: eq(schema.deliveryRoutes.id, routeId) });
-      if (!route) throw RouteNotFoundError();
-      if (route.status === 'COMPLETED' || route.status === 'CANCELLED') throw RouteNotModifiableError();
+      await assertModifiable(tx, routeId);
 
       for (const orderId of orderIds) {
         const order = await tx.query.orders.findFirst({ where: eq(schema.orders.id, orderId) });
@@ -148,9 +129,7 @@ export const deliveryRouteService = {
   },
 
   async removeOrder(routeId: string, orderId: string) {
-    const route = await db.query.deliveryRoutes.findFirst({ where: eq(schema.deliveryRoutes.id, routeId) });
-    if (!route) throw RouteNotFoundError();
-    if (route.status === 'COMPLETED' || route.status === 'CANCELLED') throw RouteNotModifiableError();
+    await assertModifiable(db, routeId);
 
     await db
       .update(schema.orders)

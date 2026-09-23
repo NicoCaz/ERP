@@ -1,39 +1,26 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { superValidate } from 'sveltekit-superforms';
-import { zod } from 'sveltekit-superforms/adapters';
 import { z } from 'zod';
 import { catalogService } from '$lib/server/catalog';
 import type { PageServerLoad, Actions } from './$types';
 
-import { categorySchema } from './schema';
+const categorySchema = z.object({
+	name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres')
+});
 
 export const load: PageServerLoad = async () => {
-	const categories = await catalogService.getCategories().catch(() => []);
-	// @ts-expect-error Zod version mismatch
-	const form = await superValidate<z.infer<typeof categorySchema>, any>(zod(categorySchema));
-
-	return {
-		form,
-		categories
-	};
+	return { categories: await catalogService.getCategories() };
 };
 
 export const actions: Actions = {
 	create: async ({ request }) => {
-		// @ts-expect-error Zod version mismatch
-		const form = await superValidate<z.infer<typeof categorySchema>, any>(request, zod(categorySchema));
-
-		if (!form.valid) {
-			return fail(400, { form, error: "" });
-		}
+		const values = Object.fromEntries(await request.formData()) as Record<string, string>;
+		const parsed = categorySchema.safeParse(values);
+		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 
 		try {
-			await catalogService.createCategory(form.data);
-		} catch (err: any) {
-			return fail(400, {
-				form,
-				error: err.message || 'Error al crear la categoría'
-			});
+			await catalogService.createCategory(parsed.data);
+		} catch (err) {
+			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al crear la categoría' });
 		}
 
 		redirect(303, '/catalogo/categorias');
@@ -48,10 +35,8 @@ export const actions: Actions = {
 
 		try {
 			await catalogService.deleteCategory(id);
-		} catch (err: any) {
-			return fail(400, {
-				error: err.message || 'Error al eliminar la categoría'
-			});
+		} catch (err) {
+			return fail(400, { error: err instanceof Error ? err.message : 'Error al eliminar la categoría' });
 		}
 
 		redirect(303, '/catalogo/categorias');

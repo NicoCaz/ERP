@@ -9,60 +9,31 @@ export const load: PageServerLoad = async ({ url }) => {
 	const to = url.searchParams.get('to') || now.toISOString().split('T')[0];
 	const day = url.searchParams.get('day') || now.toISOString().split('T')[0];
 
-	const dailyBreakdown = await reportsService
-		.getDailySalesBreakdown(day)
-		.then((d) => ({
-			date: d.date,
-			totalRevenue: Number(d.totalRevenue),
-			salesCount: d.salesCount,
-			segments: d.segments.map((s) => ({
-				segment: s.segment,
-				total: Number(s.total),
-				count: s.count
-			}))
-		}))
-		.catch((e) => {
-			console.error('Error cargando resumen diario:', e);
-			return { date: day, totalRevenue: 0, salesCount: 0, segments: [] };
-		});
+	const [d, r] = await Promise.all([
+		reportsService.getDailySalesBreakdown(day),
+		reportsService.getSalesSummary(from, to)
+	]);
 
-	try {
-		const r = await reportsService.getSalesSummary(from, to);
-		const report = {
-			totalRevenue: Number(r.totalRevenue),
-			totalProfit: Number(r.grossProfit),
-			marginPercent: Number(r.marginPercent),
-			averageTicket: Number(r.averageTicket),
-			totalSales: r.salesCount,
-			byPaymentMethod: r.byPaymentMethod.map((pm) => ({
-				method: pm.method,
-				total: Number(pm.total),
-				count: pm.count
-			})),
-			topProducts: r.topProducts.map((p) => ({
-				name: p.name,
-				units: p.unitsSold,
-				revenue: Number(p.revenue),
-				cost: Number(p.cost),
-				margin: Number(p.margin)
-			}))
-		};
-		return { report, from, to, dailyBreakdown };
-	} catch (e) {
-		console.error('Error cargando reporte:', e);
-		return {
-			report: {
-				totalRevenue: 0,
-				totalProfit: 0,
-				marginPercent: 0,
-				averageTicket: 0,
-				totalSales: 0,
-				byPaymentMethod: [],
-				topProducts: []
-			},
-			from,
-			to,
-			dailyBreakdown
-		};
-	}
+	const dailyBreakdown = {
+		date: d.date,
+		totalRevenue: Number(d.totalRevenue),
+		salesCount: d.salesCount,
+		segments: d.segments.map((s) => ({ segment: s.segment, total: Number(s.total), count: s.count }))
+	};
+	const report = {
+		totalRevenue: Number(r.totalRevenue),
+		totalProfit: Number(r.grossProfit),
+		marginPercent: Number(r.marginPercent),
+		averageTicket: Number(r.averageTicket),
+		totalSales: r.salesCount,
+		byPaymentMethod: r.byPaymentMethod.map((pm) => ({ method: pm.method, total: Number(pm.total), count: pm.count })),
+		topProducts: r.topProducts.map((p) => ({
+			name: p.name,
+			units: p.unitsSold,
+			revenue: Number(p.revenue),
+			cost: Number(p.cost),
+			margin: Number(p.margin)
+		}))
+	};
+	return { report, from, to, dailyBreakdown };
 };

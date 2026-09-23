@@ -48,10 +48,8 @@ export function resolveLlmConfig(): ResolvedLlmConfig | null {
   return { apiKey: apiKey || 'dummy-key', baseUrl, model: env.LLM_MODEL };
 }
 
-export async function* streamLlm(args: {
-  messages: ChatMessage[];
-  tools: ToolDefinition[];
-}): AsyncGenerator<StreamEvent> {
+/** POST a `/chat/completions` del endpoint configurado. Tira si no hay config o si el proveedor responde error. */
+export async function chatCompletions(body: Record<string, unknown>): Promise<Response> {
   const config = resolveLlmConfig();
   if (!config) {
     throw new Error(
@@ -59,26 +57,32 @@ export async function* streamLlm(args: {
     );
   }
 
-  yield* streamOpenAiCompatible(config, args.messages, args.tools);
-}
-
-async function* streamOpenAiCompatible(
-  config: ResolvedLlmConfig,
-  messages: ChatMessage[],
-  tools: ToolDefinition[]
-): AsyncGenerator<StreamEvent> {
   // HTTP-Referer/X-Title los usa OpenRouter para atribuir la app; el resto de
   // los endpoints OpenAI-compatible ignoran headers que no conocen.
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${config.apiKey}`,
-    'HTTP-Referer': 'https://sededebebidas.com.ar',
-    'X-Title': 'Sede de Bebidas ERP',
-  };
+  const res = await fetch(`${config.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.apiKey}`,
+      'HTTP-Referer': 'https://sededebebidas.com.ar',
+      'X-Title': 'Sede de Bebidas ERP',
+    },
+    body: JSON.stringify({ model: config.model, ...body }),
+  });
 
-  const payload: Record<string, unknown> = {
-    model: config.model,
-    messages: messages.map((m) => {
+  if (!res.ok || !res.body) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Error en el proveedor de IA (${res.status}): ${errText}`);
+  }
+  return res;
+}
+
+export async function* streamLlm(args: {
+  messages: ChatMessage[];
+  tools: ToolDefinition[];
+}): AsyncGenerator<StreamEvent> {
+  const res = await chatCompletions({
+    messages: args.messages.map((m) => {
       if (m.role === 'tool') {
         return {
           role: 'tool',
@@ -99,29 +103,14 @@ async function* streamOpenAiCompatible(
       };
     }),
     stream: true,
-  };
-
-  if (tools.length > 0) {
-    payload.tools = tools;
-    payload.tool_choice = 'auto';
-  }
-
-  const res = await fetch(`${config.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
+    ...(args.tools.length > 0 ? { tools: args.tools, tool_choice: 'auto' } : {}),
   });
 
-  if (!res.ok || !res.body) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Error en el proveedor de IA (${res.status}): ${errText}`);
-  }
-
-  const reader = res.body.getReader();
+  const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   let content = '';
-  const toolCallsMap: Record<number, { id?: string; name?: string; arguments: string }> = {};
+  const partialCalls: Array<{ id?: string; name?: string; arguments: string }> = [];
 
   while (true) {
     const { done, value } = await reader.read();
@@ -165,27 +154,24 @@ async function* streamOpenAiCompatible(
 
       if (delta.tool_calls) {
         for (const tc of delta.tool_calls) {
-          const idx = tc.index ?? 0;
-          if (!toolCallsMap[idx]) toolCallsMap[idx] = { arguments: '' };
-          if (tc.id) toolCallsMap[idx].id = tc.id;
-          if (tc.function?.name) toolCallsMap[idx].name = tc.function.name;
-          if (tc.function?.arguments) toolCallsMap[idx].arguments += tc.function.arguments;
+          const call = (partialCalls[tc.index ?? 0] ??= { arguments: '' });
+          if (tc.id) call.id = tc.id;
+          if (tc.function?.name) call.name = tc.function.name;
+          if (tc.function?.arguments) call.arguments += tc.function.arguments;
         }
       }
     }
   }
 
-  const toolCalls: ToolCall[] = Object.keys(toolCallsMap).map((k) => {
-    const tc = toolCallsMap[Number(k)];
-    return {
-      id: tc.id || `call_${Math.random().toString(36).slice(2, 9)}`,
-      type: 'function',
-      function: {
-        name: tc.name || '',
-        arguments: tc.arguments || '{}',
-      },
-    };
-  });
+  // filter(Boolean): un index salteado deja un hueco en el array.
+  const toolCalls: ToolCall[] = partialCalls.filter(Boolean).map((tc) => ({
+    id: tc.id || `call_${crypto.randomUUID()}`,
+    type: 'function',
+    function: {
+      name: tc.name || '',
+      arguments: tc.arguments || '{}',
+    },
+  }));
 
   yield {
     type: 'done',

@@ -1,35 +1,19 @@
 <script lang="ts">
+	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
-	import * as Form from "$lib/components/ui/form/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
-	import { Badge } from "$lib/components/ui/badge/index.js";
+	import { Label } from "$lib/components/ui/label/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
-	import { categorySchema } from "./schema";
-	import { superForm } from "sveltekit-superforms";
-	import { zodClient } from "sveltekit-superforms/adapters";
+	import PageHeader from "$lib/components/page-header.svelte";
+	import ActiveBadge from "$lib/components/active-badge.svelte";
+	import FieldError, { invalid } from "$lib/components/field-error.svelte";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import Trash2Icon from "@lucide/svelte/icons/trash-2";
-	import { enhance as kEnhance } from "$app/forms";
 
-	import type { z } from "zod";
-
-	let { data, form: pageForm } = $props();
-
-	// svelte-ignore state_referenced_locally
-	const form = superForm<z.infer<typeof categorySchema>>(data.form as any, {
-		// @ts-expect-error Zod version mismatch
-		validators: zodClient(categorySchema)
-	});
-
-	const { form: formData, enhance } = form;
+	let { data, form } = $props();
 </script>
 
-<div class="flex items-center justify-between space-y-2 mb-6">
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Categorías</h2>
-		<p class="text-muted-foreground">Administrá las agrupaciones de tus productos.</p>
-	</div>
-</div>
+<PageHeader title="Categorías" description="Administrá las agrupaciones de tus productos." />
 
 <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
 	<div class="md:col-span-2 rounded-md border bg-card">
@@ -45,18 +29,12 @@
 				{#each data.categories as category}
 					<Table.Row>
 						<Table.Cell class="font-medium">{category.name}</Table.Cell>
-						<Table.Cell class="text-center">
-							{#if category.isActive}
-								<Badge variant="default" class="bg-green-600">Activo</Badge>
-							{:else}
-								<Badge variant="secondary">Inactivo</Badge>
-							{/if}
-						</Table.Cell>
+						<Table.Cell class="text-center"><ActiveBadge active={category.isActive} /></Table.Cell>
 						<Table.Cell class="text-right">
 							{#if category.isActive}
-								<form method="POST" action="?/delete" use:kEnhance class="inline">
+								<form method="POST" action="?/delete" use:enhance class="inline">
 									<input type="hidden" name="id" value={category.id} />
-									<Button type="submit" variant="ghost" size="icon" class="text-destructive hover:text-destructive hover:bg-destructive/10">
+									<Button type="submit" variant="ghost" size="icon" aria-label="Eliminar {category.name}" class="text-destructive hover:text-destructive hover:bg-destructive/10">
 										<Trash2Icon class="h-4 w-4" />
 									</Button>
 								</form>
@@ -77,25 +55,21 @@
 	<div class="rounded-md border p-4 bg-card h-fit">
 		<h3 class="font-bold text-lg mb-4">Nueva Categoría</h3>
 		<form method="POST" action="?/create" use:enhance class="space-y-4">
-			{#if (pageForm as any)?.error}
+			{#if form?.error}
 				<div class="p-3 rounded bg-destructive/10 text-destructive text-sm font-medium">
-					{(pageForm as any).error}
+					{form.error}
 				</div>
 			{/if}
-			<Form.Field {form} name="name">
-				<Form.Control>
-					{#snippet children({ props })}
-						<Form.Label>Nombre de la Categoría</Form.Label>
-						<Input {...props} bind:value={$formData.name} placeholder="Ej. Bebidas sin Alcohol" />
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
-			
-			<Form.Button class="w-full">
+			<div class="space-y-2">
+				<Label for="name">Nombre de la Categoría</Label>
+				<Input id="name" name="name" value={form?.values?.name ?? ""} placeholder="Ej. Bebidas sin Alcohol" required {...invalid(form?.errors, "name")} />
+				<FieldError errors={form?.errors} name="name" />
+			</div>
+
+			<Button type="submit" class="w-full">
 				<PlusIcon class="mr-2 h-4 w-4" />
 				Crear Categoría
-			</Form.Button>
+			</Button>
 		</form>
 	</div>
 </div>

@@ -2,13 +2,7 @@ import { offersService } from '$lib/server/offers';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async () => {
-	try {
-		const offers = await offersService.getOffers(true);
-		return { offers };
-	} catch (e) {
-		console.error('Error cargando ofertas:', e);
-		return { offers: [] };
-	}
+	return { offers: await offersService.getOffers(true) };
 };
 
 export const actions: Actions = {

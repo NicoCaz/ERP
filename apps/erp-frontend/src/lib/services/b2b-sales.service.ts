@@ -1,4 +1,4 @@
-import { cajaApi as api, type FetchOptions } from './api';
+import { cajaApi } from './api';
 
 export interface B2BProduct {
 	id: string;
@@ -11,14 +11,6 @@ export interface B2BProduct {
 	price: string | number | null;
 }
 
-export interface B2BClient {
-	id: string;
-	name: string;
-	businessName: string | null;
-	cuit: string | null;
-	balance: string | number;
-}
-
 export interface CreateOrderItem {
 	productId: string;
 	quantity: number;
@@ -26,7 +18,7 @@ export interface CreateOrderItem {
 }
 
 export interface CreateOrderPayment {
-	method: 'CASH' | 'CARD' | 'TRANSFER' | 'ACCOUNT';
+	method: 'CASH' | 'CARD' | 'QR' | 'TRANSFER' | 'ACCOUNT';
 	amount: number;
 }
 
@@ -56,28 +48,14 @@ export interface OrderResponse {
 }
 
 export const salesService = {
-	async searchB2BProducts(query: string, options?: FetchOptions): Promise<B2BProduct[]> {
-		return api.get<B2BProduct[]>(`/orders/products/search?q=${encodeURIComponent(query)}`, options);
-	},
+	searchB2BProducts: (query: string) =>
+		cajaApi<B2BProduct[]>(`/orders/products/search?q=${encodeURIComponent(query)}`),
 
-	async listClients(options?: FetchOptions): Promise<B2BClient[]> {
-		const res = await api.get<{ data: (B2BClient & { cuit: string | null })[] }>(
-			'/clients?active=true&limit=200',
-			options
-		);
-		return res.data.filter((c) => c.cuit !== '00000000000');
-	},
-
-	async createOrder(
-		data: {
-			clientId: string;
-			items: CreateOrderItem[];
-			payments: CreateOrderPayment[];
-			status: 'CONFIRMED';
-			emitInvoice?: boolean;
-		},
-		options?: FetchOptions
-	): Promise<OrderResponse> {
-		return api.post<OrderResponse>('/orders', data, options);
-	}
+	createOrder: (data: {
+		clientId: string;
+		items: CreateOrderItem[];
+		payments: CreateOrderPayment[];
+		status: 'CONFIRMED';
+		emitInvoice?: boolean;
+	}) => cajaApi<OrderResponse>('/orders', data)
 };

@@ -105,9 +105,11 @@ CAJERO_DISTRIBUIDORA → Solo caja distribuidora
 ```
 
 Auth: usuario + password (bcrypt) → JWT firmado guardado en una cookie httpOnly
-`jwt`. `hooks.server.ts` la verifica en cada request y llena `locals.user`.
-No hay Bearer tokens: `FetchOptions.token` en `src/lib/services/` es un no-op que
-quedó de la época en que el POS era una app aparte.
+`jwt`. `hooks.server.ts` la verifica en cada request, **relee el usuario en la base**
+(desactivado = afuera en el próximo request; el rol vale el de la base, no el del
+token) y llena `locals.user`.
+No hay Bearer tokens: el `fetch` de la caja es same-origin y la cookie viaja sola.
+El JWT **nunca** va en `data` de un `load` (dejaría de ser httpOnly en la práctica).
 
 Spec detallado: [`docs/specs/feature-surfaces.md`](docs/specs/feature-surfaces.md)
 
@@ -120,25 +122,25 @@ Hay **dos** mecanismos, y no son intercambiables:
 | Superficie | Mecanismo | Por qué |
 |-----------|-----------|---------|
 | Backoffice (`(app)/`) | `+page.server.ts` — `load` para leer, form actions para escribir. Llama a los servicios **directo**, sin HTTP | Es el default de SvelteKit: menos capas, tipado de punta a punta |
-| Cajas (`caja/`) | `fetch` del browser contra `/caja/api/*`, vía `src/lib/services/*.service.ts` | El POS es una SPA: agrega al carrito, busca y cobra sin recargar la página |
+| Cajas (`caja/`) | `fetch` del browser contra `/caja/api/*`, vía `src/lib/services/*.service.ts` (abrir caja es una form action) | El POS es una SPA: agrega al carrito, busca y cobra sin recargar la página |
 
 Endpoints HTTP que **sí** existen:
 
 ```
-/api/settings                                GET, PATCH
-/api/users                                   GET, POST
-/api/users/[id]                              PATCH
 /catalogo/productos/sku-lookup               GET   (chequeo de SKU duplicado en vivo)
-/caja/api/settings                           GET
-/caja/api/clients                            GET
+/api/chat                                    POST  (asistente IA, stream)
+/api/voice/speak                             POST  (TTS del asistente)
+/api/inventory/scan-receipt                  POST  (lectura de factura con IA)
+/api/inventory/purchases                     POST  (confirma la compra escaneada)
+/api/catalog/products/quick-create           POST  (alta rápida desde compras)
 /caja/api/pos/products                       GET
 /caja/api/pos/sales                          POST
 /caja/api/pos/day-report                     GET   (CSV del día)
 /caja/api/orders                             POST  (venta de caja distribuidora)
 /caja/api/orders/products/search             GET
-/caja/api/cash-sessions/open|close|active    POST/POST/GET
-/caja/api/cash-sessions/summary              GET
-/caja/api/cash-sessions/movements            GET, POST
+/caja/api/cash-sessions/close                POST
+/caja/api/cash-sessions/summary              GET   (incluye los movimientos)
+/caja/api/cash-sessions/movements            POST
 /caja/api/cash-sessions/movements/[id]/cancel POST
 ```
 
@@ -242,7 +244,7 @@ Crear un pedido B2B o una venta POS toca varias tablas de forma atómica.
 │  ROLLBACK automático si cualquier paso falla             │
 │  })                                                      │
 └─────────────────────────────────────────────────────────┘
-   6. (fuera de la tx) Si emitInvoice → arcaService.emitFacturaC
+   6. (fuera de la tx) Si shouldEmitInvoice(payments, emitInvoice) → arcaService.emitFacturaC
 ```
 
 ### Venta POS (`posService.createSale`)
@@ -290,12 +292,18 @@ tira un error a propósito. Falta WSAA + WSFEv1 con firma CMS.
 inserta un comprobante sin declarar origen, se asume simulado y no real. El
 ticket impreso y el resumen detallado avisan cuando el comprobante es simulado.
 
-Cuándo se factura, hoy:
+Cuándo se factura — **una sola regla** para caja local, caja distribuidora y
+pedidos del backoffice (`invoiceMode` / `shouldEmitInvoice` en `src/lib/pos-invoicing.js`,
+la aplica el **servidor**, no el navegador):
 
-| Origen | Regla |
+| Cobro | Comprobante |
 |---|---|
-| Caja Local | Automático si algún cobro **no es efectivo** (tarjeta/QR). Con efectivo puro lo decide el cajero. La decisión la toma el **servidor**, no el navegador |
-| Caja Distribuidora / pedidos B2B | Opt-in explícito (`emitInvoice`) |
+| Tarjeta o QR (aunque sea un tramo de un mixto) | **siempre**, sin opción |
+| Efectivo puro | lo decide el operador (`emitInvoice`) |
+| Transferencia o cuenta corriente (sin tarjeta/QR) | **nunca**, aunque se pida |
+
+Un pedido ya cargado se puede facturar después con **Facturar** en
+`/ventas/pedidos/[id]` (misma regla; reintenta si la factura quedó en `ERROR`).
 
 Detalle y pasos para pasar a real: [`docs/features/facturacion-caja-local.md`](docs/features/facturacion-caja-local.md).
 

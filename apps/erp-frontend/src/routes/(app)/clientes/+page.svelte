@@ -1,47 +1,25 @@
 <script lang="ts">
 	import * as Table from "$lib/components/ui/table/index.js";
-	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
-	import { Input } from "$lib/components/ui/input/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import Pagination from "$lib/components/pagination.svelte";
-
-	let { data } = $props();
+	import PageHeader from "$lib/components/page-header.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
+	import ActiveBadge from "$lib/components/active-badge.svelte";
+	import { formatMoney } from "$lib/format-price";
 
 	// La busqueda y el paginado son server-side: la lista entera no entra en una pagina.
-	let lastPage = $derived(Math.max(1, Math.ceil(data.total / data.limit)));
-	const pageUrl = (page: number) =>
-		`/clientes?q=${encodeURIComponent(data.q)}&page=${page}&limit=${data.limit}`;
+	let { data } = $props();
 </script>
 
-<div class="flex items-center justify-between space-y-2 mb-4">
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Clientes</h2>
-		<p class="text-muted-foreground">Gestioná los clientes y sus cuentas corrientes B2B.</p>
-	</div>
-	<div class="flex items-center space-x-2">
-		<Button href="/clientes/nuevo">
-			<PlusIcon class="mr-2 h-4 w-4" />
-			Nuevo Cliente
-		</Button>
-	</div>
-</div>
+<PageHeader title="Clientes" description="Gestioná los clientes y sus cuentas corrientes B2B." class="mb-4">
+	<Button href="/clientes/nuevo">
+		<PlusIcon class="mr-2 h-4 w-4" />
+		Nuevo Cliente
+	</Button>
+</PageHeader>
 
-<form method="GET" class="flex items-center gap-2 py-4">
-	<Input
-		name="q"
-		placeholder="Buscar por nombre o CUIT..."
-		class="max-w-sm"
-		value={data.q}
-	/>
-	<Button type="submit" variant="secondary">Buscar</Button>
-	{#if data.q}
-		<Button variant="ghost" href="/clientes">Limpiar</Button>
-	{/if}
-	<span class="ml-auto text-sm text-muted-foreground">
-		{data.total} cliente{data.total === 1 ? '' : 's'}
-	</span>
-</form>
+<SearchForm placeholder="Buscar por nombre o CUIT..." total={data.total} noun="cliente" />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
@@ -64,16 +42,8 @@
 						{/if}
 					</Table.Cell>
 					<Table.Cell>{client.cuit || '-'}</Table.Cell>
-					<Table.Cell>
-						${Number(client.balance || 0).toLocaleString('es-AR')}
-					</Table.Cell>
-					<Table.Cell>
-						{#if client.isActive}
-							<Badge variant="default" class="bg-green-600 hover:bg-green-700">Activo</Badge>
-						{:else}
-							<Badge variant="secondary">Inactivo</Badge>
-						{/if}
-					</Table.Cell>
+					<Table.Cell>{formatMoney(client.balance)}</Table.Cell>
+					<Table.Cell><ActiveBadge active={client.isActive} /></Table.Cell>
 					<Table.Cell class="text-right">
 						<Button variant="ghost" size="sm" href="/clientes/{client.id}" target="_blank">
 							Ver / Editar
@@ -91,4 +61,4 @@
 	</Table.Root>
 </div>
 
-<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} />
+<Pagination total={data.total} limit={data.limit} />

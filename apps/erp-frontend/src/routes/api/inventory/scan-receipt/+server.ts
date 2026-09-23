@@ -1,15 +1,12 @@
-import { error, json, type RequestHandler } from '@sveltejs/kit';
+import { json, type RequestHandler } from '@sveltejs/kit';
 import { extractReceiptData } from '$lib/server/ai/vision';
 import { matchProduct } from '$lib/server/inventory/matcher';
 import { db, schema } from '$lib/server/db';
 import { eq } from 'drizzle-orm';
-
-const ADMIN_ROLES = ['PROPIETARIO', 'ADMIN'];
+import { requireAdmin } from '$lib/server/auth';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-  if (!locals.user || !ADMIN_ROLES.includes(locals.user.role)) {
-    throw error(403, 'No tenés permisos para realizar escaneo de comprobantes.');
-  }
+  requireAdmin(locals);
 
   const body = await request.json().catch(() => null);
   if (!body || !body.imageBase64) {
@@ -23,42 +20,20 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       mimeType: body.mimeType || 'image/jpeg',
     });
 
-    // 2. Traer productos activos para contrastar con inventario (stock y WAC actual)
+    // 2. Traer productos activos para contrastar con el catálogo
     const products = await db.query.products.findMany({
       where: eq(schema.products.isActive, true),
-      columns: {
-        id: true,
-        name: true,
-        sku: true,
-        barcode: true,
-      },
-      with: {
-        inventory: {
-          columns: {
-            quantity: true,
-            avgCost: true,
-          },
-        },
-      },
+      columns: { id: true, name: true, sku: true, barcode: true },
     });
 
     // 3. Machear cada ítem del recibo con el catálogo
-    const processedItems = extracted.items.map((item) => {
-      const match = matchProduct(item.rawName, products);
-      const matchedProd = match.productId ? products.find((p) => p.id === match.productId) : null;
-      return {
-        rawName: item.rawName,
-        packNote: item.packNote,
-        productId: match.productId,
-        currentStock: matchedProd?.inventory?.quantity ?? 0,
-        currentAvgCost: Number(matchedProd?.inventory?.avgCost ?? 0),
-        quantity: item.quantity,
-        unitCost: item.unitCost,
-        lineTotal: item.lineTotal,
-        matched: match.productId !== null,
-        confidence: match.confidence,
-      };
-    });
+    const processedItems = extracted.items.map((item) => ({
+      rawName: item.rawName,
+      packNote: item.packNote,
+      productId: matchProduct(item.rawName, products).productId,
+      quantity: item.quantity,
+      unitCost: item.unitCost,
+    }));
 
     return json({
       reference: extracted.reference || '',

@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
 import { reportsService } from '$lib/server/reports';
+import { endOfDay } from '$lib/server/date';
+import { round2 } from '$lib/utils';
 import type { ToolDefinition } from './llm';
 
 export const TOOL_DEFINITIONS: ToolDefinition[] = [
@@ -197,13 +199,12 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
       const targetDate = args.date ? new Date(args.date) : new Date();
       const dateStr = targetDate.toISOString().slice(0, 10);
       const startOfDay = new Date(`${dateStr}T00:00:00.000Z`);
-      const endOfDay = new Date(`${dateStr}T23:59:59.999Z`);
 
       const orders = await db.query.orders.findMany({
         where: and(
           inArray(schema.orders.status, ['CONFIRMED', 'DELIVERED']),
           gte(schema.orders.createdAt, startOfDay),
-          lte(schema.orders.createdAt, endOfDay)
+          lte(schema.orders.createdAt, endOfDay(dateStr))
         ),
         with: {
           payments: true,
@@ -228,12 +229,12 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
 
       return {
         date: dateStr,
-        totalSales: Math.round(totalSales * 100) / 100,
+        totalSales: round2(totalSales),
         ordersCount,
-        totalCollected: Math.round(totalCollected * 100) / 100,
+        totalCollected: round2(totalCollected),
         byPaymentMethod: Object.entries(paymentsMap).map(([method, total]) => ({
           method,
-          total: Math.round(total * 100) / 100,
+          total: round2(total),
         })),
         recentOrders: orders.slice(0, 5).map((o) => ({
           id: o.id.slice(0, 8),
@@ -331,23 +332,19 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
       }
 
       let products: any[] = [];
-      const fetchLimit = Math.min(Math.max(1, args.limit || 25), 50);
+      const fetchLimit = 25;
+      const match = (t: string) =>
+        or(
+          ilike(schema.products.name, `%${t}%`),
+          ilike(schema.products.sku, `%${t}%`),
+          ilike(schema.products.barcode, `%${t}%`)
+        );
 
       // 1. Probar con cada conjunto de tokens (coincidencia estricta AND)
       for (const tks of alternativeTokensList) {
         if (tks.length === 0) continue;
-        const allTokensCondition = and(
-          ...tks.map((t) =>
-            or(
-              ilike(schema.products.name, `%${t}%`),
-              ilike(schema.products.sku, `%${t}%`),
-              ilike(schema.products.barcode, `%${t}%`)
-            )
-          )
-        );
-
         const found = await db.query.products.findMany({
-          where: allTokensCondition,
+          where: and(...tks.map(match)),
           with: {
             category: { columns: { name: true } },
             prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
@@ -364,24 +361,8 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
 
       // 2. Si no hubo coincidencia o no había tokens, fallback a búsqueda más amplia
       if (products.length === 0) {
-        const fallbackCondition = tokens.length > 1
-          ? or(
-              ...tokens.map((t) =>
-                or(
-                  ilike(schema.products.name, `%${t}%`),
-                  ilike(schema.products.sku, `%${t}%`),
-                  ilike(schema.products.barcode, `%${t}%`)
-                )
-              )
-            )
-          : or(
-              ilike(schema.products.name, `%${query}%`),
-              ilike(schema.products.sku, `%${query}%`),
-              ilike(schema.products.barcode, `%${query}%`)
-            );
-
         products = await db.query.products.findMany({
-          where: fallbackCondition,
+          where: tokens.length > 1 ? or(...tokens.map(match)) : match(query),
           with: {
             category: { columns: { name: true } },
             prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
@@ -430,17 +411,12 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
 
       // Ordenar: primero los que TIENEN precios configurados (> 0),
       // luego los que tienen stock (> 0), luego alfabéticamente
-      mapped.sort((a, b) => {
-        const aPrice = a.hasValidPrice ? 1 : 0;
-        const bPrice = b.hasValidPrice ? 1 : 0;
-        if (bPrice !== aPrice) return bPrice - aPrice;
-
-        const aStock = a.stock > 0 ? 1 : 0;
-        const bStock = b.stock > 0 ? 1 : 0;
-        if (bStock !== aStock) return bStock - aStock;
-
-        return a.name.localeCompare(b.name);
-      });
+      mapped.sort(
+        (a, b) =>
+          Number(b.hasValidPrice) - Number(a.hasValidPrice) ||
+          Number(b.stock > 0) - Number(a.stock > 0) ||
+          a.name.localeCompare(b.name)
+      );
 
       return {
         query,
@@ -482,7 +458,7 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
 
       return {
         totalDebtorsCount: debtors.length,
-        totalDebtSum: Math.round(debtors.reduce((acc, c) => acc + c.currentBalance, 0) * 100) / 100,
+        totalDebtSum: round2(debtors.reduce((acc, c) => acc + c.currentBalance, 0)),
         clients: (clientName ? withBalances : debtors).slice(0, limit),
       };
     }
@@ -518,7 +494,7 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
       const now = new Date();
       const firstDayOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
       const fromDate = args.from ? new Date(args.from) : firstDayOfMonth;
-      const toDate = args.to ? new Date(`${args.to}T23:59:59.999Z`) : now;
+      const toDate = args.to ? endOfDay(args.to) : now;
 
       const expenses = await db.query.expenses.findMany({
         where: and(
@@ -543,10 +519,10 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
           from: fromDate.toISOString().slice(0, 10),
           to: toDate.toISOString().slice(0, 10),
         },
-        totalExpenses: Math.round(totalAmount * 100) / 100,
+        totalExpenses: round2(totalAmount),
         byCategory: Object.entries(byCategory).map(([category, amount]) => ({
           category,
-          amount: Math.round(amount * 100) / 100,
+          amount: round2(amount),
         })),
         recentExpenses: expenses.slice(0, 5).map((e) => ({
           description: e.description,
@@ -561,9 +537,9 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
       const todayStr = new Date().toISOString().slice(0, 10);
       const startOfDay = new Date(`${todayStr}T00:00:00.000Z`);
 
-      const [totalClientsResult, totalProductsResult, todayOrders, inventoryItems] = await Promise.all([
-        db.select({ count: sql<number>`count(*)` }).from(schema.clients),
-        db.select({ count: sql<number>`count(*)` }).from(schema.products),
+      const [totalClients, totalProducts, todayOrders, [stock]] = await Promise.all([
+        db.$count(schema.clients),
+        db.$count(schema.products),
         db.query.orders.findMany({
           where: and(
             inArray(schema.orders.status, ['CONFIRMED', 'DELIVERED']),
@@ -571,55 +547,28 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
           ),
           columns: { total: true },
         }),
-        db.query.inventory.findMany({
-          columns: { quantity: true, avgCost: true },
-          with: { product: { columns: { minStock: true } } },
-        }),
+        db
+          .select({
+            valuation: sql<string>`coalesce(sum(${schema.inventory.quantity} * ${schema.inventory.avgCost}), 0)`,
+            lowStock: sql<number>`count(*) filter (where ${schema.inventory.quantity} <= coalesce(${schema.products.minStock}, 0))`.mapWith(Number),
+          })
+          .from(schema.inventory)
+          .leftJoin(schema.products, eq(schema.inventory.productId, schema.products.id)),
       ]);
 
       const todaySales = todayOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
-      let totalInventoryValuation = 0;
-      let lowStockCount = 0;
-
-      for (const item of inventoryItems) {
-        totalInventoryValuation += item.quantity * Number(item.avgCost || 0);
-        if (item.quantity <= (item.product?.minStock ?? 0)) lowStockCount++;
-      }
 
       return {
-        totalClients: Number(totalClientsResult[0]?.count ?? 0),
-        totalProducts: Number(totalProductsResult[0]?.count ?? 0),
-        todaySales: Math.round(todaySales * 100) / 100,
+        totalClients,
+        totalProducts,
+        todaySales: round2(todaySales),
         todayOrdersCount: todayOrders.length,
-        totalInventoryValuation: Math.round(totalInventoryValuation * 100) / 100,
-        lowStockProductsCount: lowStockCount,
+        totalInventoryValuation: round2(Number(stock.valuation)),
+        lowStockProductsCount: stock.lowStock,
       };
     }
 
     default:
       throw new Error(`Herramienta no implementada: ${name}`);
-  }
-}
-
-export function describeToolCall(name: string, args: Record<string, any>): string {
-  switch (name) {
-    case 'get_daily_sales':
-      return args.date ? `Consultando ventas del día ${args.date}...` : 'Consultando ventas y cobranzas de hoy...';
-    case 'get_sales_period_report':
-      return `Generando reporte de ventas (${args.from} a ${args.to})...`;
-    case 'get_stock_status':
-      return args.search ? `Consultando stock de "${args.search}"...` : 'Verificando estado del stock e inventario...';
-    case 'get_product_price_and_details':
-      return `Buscando precios y ficha de "${args.query}"...`;
-    case 'get_client_debtors':
-      return args.clientName ? `Verificando saldo del cliente ${args.clientName}...` : 'Consultando deudas en cuentas corrientes...';
-    case 'get_recent_orders':
-      return 'Buscando últimos pedidos y órdenes...';
-    case 'get_expenses_summary':
-      return 'Analizando gastos operativos y sueldos...';
-    case 'get_business_overview':
-      return 'Calculando métricas y KPIs globales del ERP...';
-    default:
-      return `Ejecutando ${name}...`;
   }
 }
