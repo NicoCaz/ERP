@@ -8,15 +8,9 @@
 	import { Separator } from "$lib/components/ui/separator/index.js";
 	import StoreIcon from "@lucide/svelte/icons/store";
 	import SparklesIcon from "@lucide/svelte/icons/sparkles";
+	import { ROLE_LABELS } from "$lib/labels";
 
 	let { children, data } = $props();
-
-	const ROLE_LABELS: Record<string, string> = {
-		PROPIETARIO: 'Propietario',
-		ADMIN: 'Administrador',
-		CAJERO_LOCAL: 'Cajero Local',
-		CAJERO_DISTRIBUIDORA: 'Cajero Distribuidora'
-	};
 
 	const ROUTE_TITLES: Record<string, string> = {
 		"clientes": "Clientes B2B",
@@ -47,7 +41,7 @@
 
 	const breadcrumbs = $derived.by((): Crumb[] => {
 		const pathname = page.url.pathname;
-		if (pathname === "/" || pathname === "") {
+		if (pathname === "/") {
 			return [{ label: "Dashboard", isCurrent: true }];
 		}
 
@@ -62,12 +56,8 @@
 
 			let label = ROUTE_TITLES[part.toLowerCase()];
 			if (!label) {
-				if (/^\d+$/.test(part)) {
-					label = `#${part}`;
-				} else {
-					label = decodeURIComponent(part).replace(/-/g, " ");
-					label = label.charAt(0).toUpperCase() + label.slice(1);
-				}
+				label = decodeURIComponent(part).replace(/-/g, " ");
+				label = label.charAt(0).toUpperCase() + label.slice(1);
 			}
 
 			let linkHref = accumulated;

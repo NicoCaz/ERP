@@ -1,25 +1,15 @@
 import type { Handle } from '@sveltejs/kit';
 import { redirect, error } from '@sveltejs/kit';
 import { verifyToken } from '$lib/server/auth';
-
-const ADMIN_ROLES = ['PROPIETARIO', 'ADMIN'];
-const CAJA_ROLES = ['PROPIETARIO', 'ADMIN', 'CAJERO_LOCAL', 'CAJERO_DISTRIBUIDORA'];
+import { ADMIN_ROLES, CAJA_ROLES } from '$lib/labels';
 
 const ADMIN_HOST = 'admin.sededebebidas.com.ar';
 const CAJA_HOST = 'caja.sededebebidas.com.ar';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const token = event.cookies.get('jwt');
-	event.locals.user = null;
-
-	if (token) {
-		const user = verifyToken(token);
-		if (user) {
-			event.locals.user = user;
-		} else {
-			event.cookies.delete('jwt', { path: '/' });
-		}
-	}
+	event.locals.user = token ? verifyToken(token) : null;
+	if (token && !event.locals.user) event.cookies.delete('jwt', { path: '/' });
 
 	const host = event.request.headers.get('x-forwarded-host') ?? event.url.hostname;
 	const pathname = event.url.pathname;

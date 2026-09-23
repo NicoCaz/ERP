@@ -20,38 +20,29 @@
  * }} ReportSale
  */
 
-/** Los timestamps se guardan naive en UTC; el resumen se lee en hora argentina. */
-const AR_UTC_OFFSET_MS = 3 * 60 * 60 * 1000;
+/** Los timestamps se guardan naive en UTC; el resumen se lee en hora argentina (UTC−3, sin DST desde 2009). */
+const AR_TZ = 'America/Argentina/Buenos_Aires';
+/** @type {Intl.DateTimeFormatOptions} */
+const DATE_OPTS = { day: '2-digit', month: '2-digit', year: 'numeric' };
 
-/** @param {Date | string} value */
-function toArgentina(value) {
-  return new Date(new Date(value).getTime() - AR_UTC_OFFSET_MS);
-}
-
-/** @param {Date | string} value */
+/** @param {Date | string} value HH:MM */
 function arTime(value) {
-  return toArgentina(value).toISOString().slice(11, 16);
+  return new Date(value).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: AR_TZ });
 }
 
-/** @param {Date | string} value */
+/** @param {Date | string} value DD/MM/YYYY */
 function arDate(value) {
-  return formatIsoDate(toArgentina(value).toISOString().slice(0, 10));
-}
-
-/** @param {string} isoDate YYYY-MM-DD -> DD/MM/YYYY */
-function formatIsoDate(isoDate) {
-  const [y, m, d] = isoDate.split('-');
-  return `${d}/${m}/${y}`;
+  return new Date(value).toLocaleDateString('es-AR', { ...DATE_OPTS, timeZone: AR_TZ });
 }
 
 /**
- * Fecha calendaria sin hora (ej. vencimiento de CAE): se guarda a medianoche y
- * NO representa un instante, asi que corregirla por huso la correria un dia
- * hacia atras. Se lee tal cual quedo escrita.
+ * Fecha calendaria sin hora (ej. vencimiento de CAE, o el YYYY-MM-DD del dia):
+ * se guarda a medianoche UTC y NO representa un instante, asi que corregirla por
+ * huso la correria un dia hacia atras. Se lee tal cual quedo escrita.
  * @param {Date | string} value
  */
 function plainDate(value) {
-  return formatIsoDate(new Date(value).toISOString().slice(0, 10));
+  return new Date(value).toLocaleDateString('es-AR', { ...DATE_OPTS, timeZone: 'UTC' });
 }
 
 /** @param {unknown} value */
@@ -112,7 +103,7 @@ function itemDetail(sale) {
 export function buildAllSalesCsv(sales, isoDate, businessName) {
   const lines = [
     row([businessName]),
-    row(['Resumen del dia', formatIsoDate(isoDate)]),
+    row(['Resumen del dia', plainDate(isoDate)]),
     row(['Caja', 'Local']),
     '',
     row(['Ticket', 'Hora', 'Items', 'Detalle', 'Efectivo', 'Tarjeta', 'QR', 'Recargo', 'Total', 'Cobrado', 'Comprobante']),
@@ -185,7 +176,7 @@ export function buildDetailedCsv(sales, isoDate, businessName) {
 
   const lines = [
     row([businessName]),
-    row(['Resumen detallado del dia', formatIsoDate(isoDate)]),
+    row(['Resumen detallado del dia', plainDate(isoDate)]),
     row(['Caja', 'Local']),
   ];
 

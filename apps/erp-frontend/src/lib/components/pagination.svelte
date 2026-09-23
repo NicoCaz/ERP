@@ -1,21 +1,18 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import { Button } from "$lib/components/ui/button/index.js";
 
-	let {
-		page,
-		total,
-		limit,
-		pageUrl,
-		class: className = ""
-	}: {
-		page: number;
-		total: number;
-		limit: number;
-		pageUrl: (page: number) => string;
-		class?: string;
-	} = $props();
+	// Arma sus links desde la URL actual: conserva q/from/to/limit y solo cambia `page`.
+	let { total, limit, class: className = "" }: { total: number; limit: number; class?: string } = $props();
 
-	let lastPage = $derived(Math.max(1, Math.ceil(total / limit)));
+	const current = $derived(Number(page.url.searchParams.get("page")) || 1);
+	const lastPage = $derived(Math.max(1, Math.ceil(total / limit)));
+
+	function href(p: number): string {
+		const params = new URLSearchParams(page.url.searchParams);
+		params.set("page", String(p));
+		return `?${params}`;
+	}
 
 	function getPages(current: number, totalPages: number): (number | "...")[] {
 		const c = Math.max(1, Math.min(current, totalPages));
@@ -28,26 +25,26 @@
 
 {#if total > limit}
 	<div class="flex flex-wrap items-center justify-center gap-1 mt-4 {className}">
-		{#if page > 1}
-			<Button variant="outline" size="sm" href={pageUrl(page - 1)}>Anterior</Button>
+		{#if current > 1}
+			<Button variant="outline" size="sm" href={href(current - 1)}>Anterior</Button>
 		{/if}
-		{#each getPages(page, lastPage) as p}
+		{#each getPages(current, lastPage) as p}
 			{#if p === "..."}
 				<span class="px-2 text-sm text-muted-foreground select-none">...</span>
 			{:else}
 				<Button
-					variant={p === page ? "default" : "outline"}
+					variant={p === current ? "default" : "outline"}
 					size="sm"
 					class="min-w-9"
-					href={pageUrl(p)}
-					aria-current={p === page ? "page" : undefined}
+					href={href(p)}
+					aria-current={p === current ? "page" : undefined}
 				>
 					{p}
 				</Button>
 			{/if}
 		{/each}
-		{#if page < lastPage}
-			<Button variant="outline" size="sm" href={pageUrl(page + 1)}>Siguiente</Button>
+		{#if current < lastPage}
+			<Button variant="outline" size="sm" href={href(current + 1)}>Siguiente</Button>
 		{/if}
 	</div>
 {/if}

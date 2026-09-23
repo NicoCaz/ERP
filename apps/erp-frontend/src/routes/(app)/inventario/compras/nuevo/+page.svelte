@@ -1,9 +1,9 @@
 <script lang="ts">
+	import { goto } from "$app/navigation";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import * as Dialog from "$lib/components/ui/dialog/index.js";
-	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import TrashIcon from "@lucide/svelte/icons/trash";
 	import CameraIcon from "@lucide/svelte/icons/camera";
@@ -12,16 +12,17 @@
 	import PackagePlusIcon from "@lucide/svelte/icons/package-plus";
 	import EntityCombobox, { toProductItems } from "$lib/components/entity-combobox.svelte";
 	import ReceiptScanModal from "$lib/components/inventory/receipt-scan-modal.svelte";
+	import PageHeader from "$lib/components/page-header.svelte";
+	import { formatMoney } from "$lib/format-price";
 
 	let { data, form } = $props();
 
 	// Catálogo local reactivo con Svelte 5 (combina data.products y creados al vuelo)
 	let customProducts = $state<any[]>([]);
-	const productsList = $derived([...(data.products || []), ...customProducts]);
+	const productsList = $derived([...data.products, ...customProducts]);
 	const productItems = $derived(toProductItems(productsList));
 
 	// Estado de la compra manual
-	let referenceValue = $state('');
 	let items = $state<Array<{
 		productId: string;
 		quantity: number;
@@ -61,7 +62,7 @@
 	function openQuickCreate(index: number) {
 		quickCreateRowIndex = index;
 		quickCreateName = '';
-		quickCreateCategoryId = data.categories?.[0]?.id || '';
+		quickCreateCategoryId = data.categories[0]?.id || '';
 		quickCreateSku = '';
 		quickCreateError = '';
 		quickCreateOpen = true;
@@ -108,19 +109,11 @@
 	}
 </script>
 
-<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-	<div class="flex items-center space-x-4">
-		<Button variant="outline" size="icon" href="/inventario/compras">
-			<ChevronLeftIcon class="h-4 w-4" />
-		</Button>
-		<div>
-			<h2 class="text-3xl font-bold tracking-tight">Ingreso de Compra</h2>
-			<p class="text-muted-foreground">
-				Registrá la mercadería para incrementar stock y actualizar el costo promedio ponderado.
-			</p>
-		</div>
-	</div>
-
+<PageHeader
+	title="Ingreso de Compra"
+	description="Registrá la mercadería para incrementar stock y actualizar el costo promedio ponderado."
+	back="/inventario/compras"
+>
 	<!-- Botón de Escaneo con Foto y WAC -->
 	<Button
 		type="button"
@@ -131,7 +124,7 @@
 		<CameraIcon class="h-4 w-4" />
 		<span>Escanear Recibo / Foto</span>
 	</Button>
-</div>
+</PageHeader>
 
 <div class="max-w-5xl space-y-6">
 	<form method="POST" class="space-y-6">
@@ -152,7 +145,6 @@
 				<Input 
 					id="reference" 
 					name="reference" 
-					bind:value={referenceValue}
 					placeholder="Ej. Factura A 0001-4929 - Cervecería Quilmes" 
 				/>
 				<p class="text-xs text-muted-foreground">
@@ -235,7 +227,7 @@
 									</Table.Cell>
 
 									<Table.Cell class="text-right font-medium text-sm align-top pt-3 font-mono">
-										${((Number(item.quantity) || 0) * (Number(item.unitCost) || 0)).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+										{formatMoney((Number(item.quantity) || 0) * (Number(item.unitCost) || 0))}
 									</Table.Cell>
 
 									<Table.Cell class="text-center align-top pt-2">
@@ -263,7 +255,7 @@
 					<div class="text-base font-semibold">
 						Total estimado de compra: 
 						<span class="text-xl font-bold text-primary ml-1 font-mono">
-							${totalEstimado.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+							{formatMoney(totalEstimado)}
 						</span>
 					</div>
 				</div>
@@ -282,7 +274,7 @@
 	bind:open={scanModalOpen}
 	products={data.products}
 	categories={data.categories}
-	onSuccess={() => { window.location.href = '/inventario/compras'; }}
+	onSuccess={() => goto('/inventario/compras')}
 />
 
 <!-- Modal de creación rápida de producto manual -->
@@ -321,7 +313,7 @@
 					bind:value={quickCreateCategoryId}
 					class="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 				>
-					{#each (data.categories || []) as cat}
+					{#each data.categories as cat}
 						<option value={cat.id}>{cat.name}</option>
 					{/each}
 				</select>

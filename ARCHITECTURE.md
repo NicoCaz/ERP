@@ -106,8 +106,8 @@ CAJERO_DISTRIBUIDORA → Solo caja distribuidora
 
 Auth: usuario + password (bcrypt) → JWT firmado guardado en una cookie httpOnly
 `jwt`. `hooks.server.ts` la verifica en cada request y llena `locals.user`.
-No hay Bearer tokens: `FetchOptions.token` en `src/lib/services/` es un no-op que
-quedó de la época en que el POS era una app aparte.
+No hay Bearer tokens: el `fetch` de la caja es same-origin y la cookie viaja sola.
+El JWT **nunca** va en `data` de un `load` (dejaría de ser httpOnly en la práctica).
 
 Spec detallado: [`docs/specs/feature-surfaces.md`](docs/specs/feature-surfaces.md)
 
@@ -120,25 +120,25 @@ Hay **dos** mecanismos, y no son intercambiables:
 | Superficie | Mecanismo | Por qué |
 |-----------|-----------|---------|
 | Backoffice (`(app)/`) | `+page.server.ts` — `load` para leer, form actions para escribir. Llama a los servicios **directo**, sin HTTP | Es el default de SvelteKit: menos capas, tipado de punta a punta |
-| Cajas (`caja/`) | `fetch` del browser contra `/caja/api/*`, vía `src/lib/services/*.service.ts` | El POS es una SPA: agrega al carrito, busca y cobra sin recargar la página |
+| Cajas (`caja/`) | `fetch` del browser contra `/caja/api/*`, vía `src/lib/services/*.service.ts` (abrir caja es una form action) | El POS es una SPA: agrega al carrito, busca y cobra sin recargar la página |
 
 Endpoints HTTP que **sí** existen:
 
 ```
-/api/settings                                GET, PATCH
-/api/users                                   GET, POST
-/api/users/[id]                              PATCH
 /catalogo/productos/sku-lookup               GET   (chequeo de SKU duplicado en vivo)
-/caja/api/settings                           GET
-/caja/api/clients                            GET
+/api/chat                                    POST  (asistente IA, stream)
+/api/voice/speak                             POST  (TTS del asistente)
+/api/inventory/scan-receipt                  POST  (lectura de factura con IA)
+/api/inventory/purchases                     POST  (confirma la compra escaneada)
+/api/catalog/products/quick-create           POST  (alta rápida desde compras)
 /caja/api/pos/products                       GET
 /caja/api/pos/sales                          POST
 /caja/api/pos/day-report                     GET   (CSV del día)
 /caja/api/orders                             POST  (venta de caja distribuidora)
 /caja/api/orders/products/search             GET
-/caja/api/cash-sessions/open|close|active    POST/POST/GET
-/caja/api/cash-sessions/summary              GET
-/caja/api/cash-sessions/movements            GET, POST
+/caja/api/cash-sessions/close                POST
+/caja/api/cash-sessions/summary              GET   (incluye los movimientos)
+/caja/api/cash-sessions/movements            POST
 /caja/api/cash-sessions/movements/[id]/cancel POST
 ```
 

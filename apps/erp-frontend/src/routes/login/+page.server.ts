@@ -1,8 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { login, InvalidCredentialsError } from '$lib/server/auth';
+import { ADMIN_ROLES } from '$lib/labels';
 import type { Actions, PageServerLoad } from './$types';
-
-const ADMIN_ROLES = ['PROPIETARIO', 'ADMIN'];
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	if (locals.user) {

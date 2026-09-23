@@ -59,9 +59,8 @@ rutas exigen sesión válida (cookie `jwt`) y rol de caja — lo aplica
 
 | Método | Ruta | Descripción |
 |--------|------|-------------|
-| `POST` | `/caja/api/cash-sessions/open` | Abrir sesión |
+| action | `?/open` (en `/caja` y `/caja/distribuidora`) | Abrir sesión |
 | `POST` | `/caja/api/cash-sessions/close` | Cerrar sesión |
-| `GET` | `/caja/api/cash-sessions/active?channel=` | Sesión activa del usuario |
 | `GET` | `/caja/api/cash-sessions/summary?channel=` | Resumen del turno (incluye retiros) |
 | `GET` | `/caja/api/cash-sessions/movements?channel=` | Retiros/pagos del turno |
 | `POST` | `/caja/api/cash-sessions/movements` | Registrar retiro, pago a proveedor o sueldo |
@@ -74,7 +73,6 @@ rutas exigen sesión válida (cookie `jwt`) y rol de caja — lo aplica
 | `POST` | `/caja/api/pos/sales` | Crear venta POS |
 | `GET` | `/caja/api/pos/products?q=` | Buscar por barcode/SKU/nombre, con precio y stock |
 | `GET` | `/caja/api/pos/day-report?date=&scope=` | CSV del día (`scope=todas` \| `detallado`) |
-| `GET` | `/caja/api/settings` | Datos del ticket |
 
 > `posService.findSalesBySession` existe pero **no tiene endpoint ni pantalla**.
 > Listar las ventas del turno sigue pendiente.

@@ -1,17 +1,12 @@
-import { and, asc, desc, eq, inArray, lt, gte, ne, or, sql } from 'drizzle-orm';
-import { db, schema, type DB } from './db';
-import { BusinessError } from './catalog';
+import { and, asc, eq, lt, gte, ne, sql } from 'drizzle-orm';
+import { db, schema, type Tx } from './db';
+import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { arcaService } from './arca';
+import { NoCashSessionOpenError, openSessionWhere } from './cash-session';
 import { PaymentMismatchError, PriceNotFoundError } from './orders';
-import { barcodeQueryVariants } from '$lib/barcode-query';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
-
-type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
-
-export const NoCashSessionOpenError = () =>
-  new BusinessError('No hay una sesión de caja abierta. Abrí una sesión antes de vender.', 400, 'NO_CASH_SESSION_OPEN');
 
 interface PosSaleItem {
   productId?: string;
@@ -51,7 +46,7 @@ const InvalidCardSurchargeError = () =>
   );
 
 function parseCardSurchargePercent(raw: unknown): number {
-  if (raw === undefined || raw === null || raw === '') return 0;
+  if (raw == null || raw === '') return 0;
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0 || n > 100) throw InvalidCardSurchargeError();
   return round2(n);
@@ -64,15 +59,12 @@ export const posService = {
       items: PosSaleItem[];
       payments: PosPayment[];
       emitInvoice?: boolean;
-      cardSurchargePercent?: number;
     },
   ) {
     assertPosPayments(input.payments);
 
     const order = await db.transaction(async (tx: Tx) => {
-      const session = await tx.query.cashSessions.findFirst({
-        where: and(eq(schema.cashSessions.userId, userId), eq(schema.cashSessions.status, 'OPEN'), eq(schema.cashSessions.channel, 'LOCAL')),
-      });
+      const session = await tx.query.cashSessions.findFirst({ where: openSessionWhere(userId, 'LOCAL') });
       if (!session) throw NoCashSessionOpenError();
 
       const consumidorFinal = await tx.query.clients.findFirst({
@@ -97,7 +89,7 @@ export const posService = {
       }> = [];
 
       for (const item of input.items) {
-        let resolvedProductId = item.productId;
+        const resolvedProductId = item.productId;
 
         // Monto suelto: buscar producto "Monto Ajuste"
         if (!resolvedProductId) {
@@ -255,18 +247,6 @@ export const posService = {
   },
 
   async searchProducts(query: string) {
-    const barcodeVariants = barcodeQueryVariants(query);
-
-    const conditions = [eq(schema.products.isActive, true)];
-    conditions.push(
-      barcodeVariants
-        ? or(
-            inArray(schema.products.barcode, barcodeVariants),
-            inArray(schema.products.sku, barcodeVariants),
-          )!
-        : (sql`(${schema.products.name} ILIKE ${'%' + query + '%'} OR ${schema.products.sku} ILIKE ${'%' + query + '%'})` as any),
-    );
-
     // Orden por relevancia ANTES del limit: con `limit` sin `orderBy`, un SKU corto
     // y exacto (papas sueltas) se perdía entre 20 coincidencias parciales.
     const needle = query.trim().toLowerCase();
@@ -278,60 +258,38 @@ export const posService = {
       else 3
     end`;
 
-    const products = await db.query.products.findMany({
-      where: and(...conditions),
-      limit: 20,
-      orderBy: [relevance, sql`length(${schema.products.sku})`, asc(schema.products.name)],
-      with: { inventory: { columns: { quantity: true } } },
-    });
-
     const defaultTier = await db.query.priceTiers.findFirst({
       where: eq(schema.priceTiers.isDefault, true),
     });
 
-    return Promise.all(
-      products.map(async (p) => {
-        const stock = p.inventory?.quantity ?? 0;
-        let price: string | null = null;
-        if (defaultTier) {
-          const tierPrice = await db.query.productPrices.findFirst({
-            where: and(
-              eq(schema.productPrices.productId, p.id),
-              eq(schema.productPrices.priceTierId, defaultTier.id),
-            ),
-          });
-          price = tierPrice?.price ?? null;
-        }
-        return {
-          id: p.id,
-          name: p.name,
-          sku: p.sku,
-          barcode: p.barcode,
-          unitLabel: p.unitLabel,
-          imageUrl: p.imageUrl,
-          stock,
-          minStock: p.minStock,
-          isLowStock: p.minStock > 0 && stock < p.minStock,
-          price,
-        };
-      }),
-    );
-  },
-
-  async findSalesBySession(sessionId: string, filters: { page?: number; limit?: number } = {}) {
-    const { page = 1, limit = 50 } = filters;
-    const offset = (page - 1) * limit;
-
-    const where = eq(schema.orders.cashSessionId, sessionId);
-    const data = await db.query.orders.findMany({
-      where,
-      orderBy: desc(schema.orders.createdAt),
-      limit,
-      offset,
-      with: { items: { with: { product: true } }, payments: true },
+    const products = await db.query.products.findMany({
+      where: and(eq(schema.products.isActive, true), productSearchWhere(query)),
+      limit: 20,
+      orderBy: [relevance, sql`length(${schema.products.sku})`, asc(schema.products.name)],
+      with: {
+        inventory: { columns: { quantity: true } },
+        prices: {
+          where: defaultTier ? eq(schema.productPrices.priceTierId, defaultTier.id) : sql`false`,
+          limit: 1,
+        },
+      },
     });
-    const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(schema.orders).where(where);
 
-    return { data, total, page, limit };
+    return products.map((p) => {
+      const stock = p.inventory?.quantity ?? 0;
+      return {
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        barcode: p.barcode,
+        unitLabel: p.unitLabel,
+        imageUrl: p.imageUrl,
+        stock,
+        minStock: p.minStock,
+        isLowStock: p.minStock > 0 && stock < p.minStock,
+        // numeric anidado viaja por json_agg y pierde los ceros ("2500.00" → "2500"): se re-formatea.
+        price: p.prices[0] ? Number(p.prices[0].price).toFixed(2) : null,
+      };
+    });
   },
 };

@@ -1,5 +1,9 @@
-import "dotenv/config";
 import { defineConfig } from "drizzle-kit";
+
+// Carga ./.env si existe (Node >= 20.12); no pisa variables ya definidas.
+try {
+  process.loadEnvFile();
+} catch {}
 
 if (!process.env.DATABASE_URL) {
   throw new Error(

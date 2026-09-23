@@ -7,64 +7,34 @@
 	import TruckIcon from "@lucide/svelte/icons/truck";
 	import UserIcon from "@lucide/svelte/icons/user";
 	import Pagination from "$lib/components/pagination.svelte";
-
-	let { data } = $props();
+	import PageHeader from "$lib/components/page-header.svelte";
+	import ActiveBadge from "$lib/components/active-badge.svelte";
+	import { formatDate, formatMoney } from "$lib/format-price";
+	import { ROUTE_STATUS } from "./route-status";
 
 	// El paginado de hojas de ruta es server-side.
-	let lastPage = $derived(Math.max(1, Math.ceil(data.total / data.limit)));
-	const pageUrl = (page: number) => `/logistica?page=${page}&limit=${data.limit}`;
+	let { data } = $props();
 
 	let activeTab = $state<'routes' | 'drivers'>('routes');
 	let showCreateRoute = $state(false);
 	let showCreateDriver = $state(false);
 
-	// Create Route Form State
-	let routeDate = $state(new Date().toISOString().split('T')[0]);
-	let routeDriverId = $state("");
-	let routePlate = $state("");
-	let routeNotes = $state("");
-	let selectedOrderIds = $state<string[]>([]);
-
-	// Create Driver Form State
-	let driverName = $state("");
-	let driverPhone = $state("");
-
-	function formatDate(iso: string) {
-		// timeZone: 'UTC' — the date is a date-only value (no time-of-day meaning);
-		// formatting in the viewer's local zone can shift it a day either way.
-		return new Date(iso).toLocaleDateString('es-AR', {
-			day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC'
-		});
-	}
-
-	function toggleOrderSelection(orderId: string) {
-		if (selectedOrderIds.includes(orderId)) {
-			selectedOrderIds = selectedOrderIds.filter(id => id !== orderId);
-		} else {
-			selectedOrderIds = [...selectedOrderIds, orderId];
-		}
-	}
+	const today = new Date().toISOString().split('T')[0];
 </script>
 
-<div class="flex items-center justify-between space-y-2 mb-6">
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Logística y Despacho</h2>
-		<p class="text-muted-foreground">Gestioná las hojas de ruta y el personal de reparto.</p>
-	</div>
-	<div class="flex items-center space-x-2">
-		{#if activeTab === 'routes'}
-			<Button onclick={() => { showCreateRoute = !showCreateRoute; showCreateDriver = false; }}>
-				<PlusIcon class="mr-2 h-4 w-4" />
-				Nueva Hoja de Ruta
-			</Button>
-		{:else}
-			<Button onclick={() => { showCreateDriver = !showCreateDriver; showCreateRoute = false; }}>
-				<PlusIcon class="mr-2 h-4 w-4" />
-				Nuevo Repartidor
-			</Button>
-		{/if}
-	</div>
-</div>
+<PageHeader title="Logística y Despacho" description="Gestioná las hojas de ruta y el personal de reparto.">
+	{#if activeTab === 'routes'}
+		<Button onclick={() => { showCreateRoute = !showCreateRoute; showCreateDriver = false; }}>
+			<PlusIcon class="mr-2 h-4 w-4" />
+			Nueva Hoja de Ruta
+		</Button>
+	{:else}
+		<Button onclick={() => { showCreateDriver = !showCreateDriver; showCreateRoute = false; }}>
+			<PlusIcon class="mr-2 h-4 w-4" />
+			Nuevo Repartidor
+		</Button>
+	{/if}
+</PageHeader>
 
 <!-- Tabs -->
 <div class="flex space-x-2 border-b mb-6">
@@ -89,12 +59,10 @@
 		<div class="border rounded-lg p-6 bg-card mb-6 max-w-2xl">
 			<h3 class="text-lg font-bold mb-4">Nueva Hoja de Ruta</h3>
 			<form method="POST" action="?/createRoute" class="space-y-4">
-				<input type="hidden" name="orderIds" value={JSON.stringify(selectedOrderIds)} />
-				
 				<div class="grid grid-cols-2 gap-4">
 					<div class="space-y-1">
 						<label for="routeDate" class="text-sm font-medium">Fecha de Reparto</label>
-						<Input type="date" id="routeDate" name="date" bind:value={routeDate} required />
+						<Input type="date" id="routeDate" name="date" value={today} required />
 					</div>
 					<div class="space-y-1">
 						<label for="routeDriver" class="text-sm font-medium">Repartidor / Chofer</label>
@@ -102,7 +70,6 @@
 							id="routeDriver"
 							name="driverId"
 							class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-							bind:value={routeDriverId}
 							required
 						>
 							<option value="">Seleccione...</option>
@@ -115,7 +82,7 @@
 
 				<div class="space-y-1">
 					<label for="vehiclePlate" class="text-sm font-medium">Patente del Vehículo</label>
-					<Input type="text" id="vehiclePlate" name="vehiclePlate" placeholder="Ej: AB123CD" bind:value={routePlate} />
+					<Input type="text" id="vehiclePlate" name="vehiclePlate" placeholder="Ej: AB123CD" />
 				</div>
 
 				<div class="space-y-1">
@@ -125,7 +92,6 @@
 						name="notes"
 						placeholder="Indicaciones adicionales para el reparto..."
 						class="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-						bind:value={routeNotes}
 					></textarea>
 				</div>
 
@@ -140,13 +106,13 @@
 								<label class="flex items-center space-x-3 p-3 hover:bg-muted/50 cursor-pointer text-sm">
 									<input
 										type="checkbox"
-										checked={selectedOrderIds.includes(order.id)}
-										onchange={() => toggleOrderSelection(order.id)}
+										name="orderIds"
+										value={order.id}
 										class="rounded border-gray-300 text-primary focus:ring-primary h-4 w-4"
 									/>
 									<div class="flex-1">
 										<p class="font-bold">{order.client.businessName || order.client.name}</p>
-										<p class="text-xs text-muted-foreground font-mono">Orden: {order.id.split('-')[0].toUpperCase()} — Total: ${Number(order.total).toLocaleString('es-AR')}</p>
+										<p class="text-xs text-muted-foreground font-mono">Orden: {order.id.split('-')[0].toUpperCase()} — Total: {formatMoney(order.total)}</p>
 									</div>
 								</label>
 							{/each}
@@ -177,24 +143,17 @@
 			<Table.Body>
 				{#each data.routes as route}
 					<Table.Row>
-						<Table.Cell class="font-bold">{formatDate(route.date)}</Table.Cell>
+						<Table.Cell class="font-bold">{formatDate(route.date, 'UTC')}</Table.Cell>
 						<Table.Cell>{route.driver.name}</Table.Cell>
 						<Table.Cell class="font-mono text-muted-foreground">{route.vehiclePlate || 'N/A'}</Table.Cell>
 						<Table.Cell>
 							<Badge variant="secondary">
-								{route._count?.orders ?? route.orders?.length ?? 0}
+								{route.orders.length}
 							</Badge>
 						</Table.Cell>
 						<Table.Cell class="text-right">
-							{#if route.status === 'PENDING'}
-								<Badge variant="secondary">Pendiente</Badge>
-							{:else if route.status === 'IN_PROGRESS'}
-								<Badge variant="default" class="bg-blue-600 hover:bg-blue-700">En Reparto</Badge>
-							{:else if route.status === 'COMPLETED'}
-								<Badge variant="default" class="bg-green-600 hover:bg-green-700">Completado</Badge>
-							{:else}
-								<Badge variant="destructive">Cancelado</Badge>
-							{/if}
+							{@const status = ROUTE_STATUS[route.status] ?? ROUTE_STATUS.CANCELLED}
+							<Badge variant={status.variant} class={status.class}>{status.label}</Badge>
 						</Table.Cell>
 						<Table.Cell class="text-right">
 							<Button variant="ghost" size="sm" href="/logistica/hojas/{route.id}" target="_blank">
@@ -211,7 +170,7 @@
 				{/each}
 			</Table.Body>
 		</Table.Root>
-		<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} class="border-t p-3 mt-0" />
+		<Pagination total={data.total} limit={data.limit} class="border-t p-3 mt-0" />
 	</div>
 {:else}
 	{#if showCreateDriver}
@@ -220,11 +179,11 @@
 			<form method="POST" action="?/createDriver" class="space-y-4">
 				<div class="space-y-1">
 					<label for="driverName" class="text-sm font-medium">Nombre Completo</label>
-					<Input type="text" id="driverName" name="name" placeholder="Ej: Juan Pérez" bind:value={driverName} required />
+					<Input type="text" id="driverName" name="name" placeholder="Ej: Juan Pérez" required />
 				</div>
 				<div class="space-y-1">
 					<label for="driverPhone" class="text-sm font-medium">Teléfono / Contacto</label>
-					<Input type="text" id="driverPhone" name="phone" placeholder="Ej: 1122334455" bind:value={driverPhone} />
+					<Input type="text" id="driverPhone" name="phone" placeholder="Ej: 1122334455" />
 				</div>
 				<div class="flex space-x-2 pt-2">
 					<Button type="submit">Guardar Chofer</Button>
@@ -250,11 +209,7 @@
 						<Table.Cell class="font-bold">{driver.name}</Table.Cell>
 						<Table.Cell class="text-muted-foreground">{driver.phone || 'N/A'}</Table.Cell>
 						<Table.Cell class="text-right">
-							{#if driver.isActive}
-								<Badge variant="default" class="bg-green-600 hover:bg-green-700">Activo</Badge>
-							{:else}
-								<Badge variant="secondary">Inactivo</Badge>
-							{/if}
+							<ActiveBadge active={driver.isActive} />
 						</Table.Cell>
 						<Table.Cell class="text-right">
 							<form method="POST" action="?/updateDriverStatus" class="inline">

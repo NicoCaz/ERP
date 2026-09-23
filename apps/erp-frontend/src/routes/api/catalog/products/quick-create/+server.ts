@@ -1,23 +1,16 @@
-import { error, json, type RequestHandler } from '@sveltejs/kit';
+import { json, type RequestHandler } from '@sveltejs/kit';
 import { catalogService } from '$lib/server/catalog';
 import { db, schema } from '$lib/server/db';
 import { eq } from 'drizzle-orm';
-
-const ADMIN_ROLES = ['PROPIETARIO', 'ADMIN'];
+import { requireAdmin } from '$lib/server/auth';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-  if (!locals.user || !ADMIN_ROLES.includes(locals.user.role)) {
-    throw error(403, 'No tenés permisos para crear productos.');
-  }
+  requireAdmin(locals);
 
   const body = await request.json().catch(() => null);
-  if (!body || !body.name || typeof body.name !== 'string') {
-    return json({ error: 'El nombre del producto es obligatorio.' }, { status: 400 });
-  }
-
-  const name = body.name.trim();
+  const name = typeof body?.name === 'string' ? body.name.trim() : '';
   if (!name) {
-    return json({ error: 'El nombre no puede estar vacío.' }, { status: 400 });
+    return json({ error: 'El nombre del producto es obligatorio.' }, { status: 400 });
   }
 
   let categoryId = body.categoryId;
@@ -37,7 +30,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       name,
       categoryId,
       sku: body.sku ? String(body.sku).trim() : undefined,
-      unitLabel: body.unitLabel || 'unidad',
+      unitLabel: 'unidad',
       minStock: 0,
     });
 

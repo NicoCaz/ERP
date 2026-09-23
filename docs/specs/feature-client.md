@@ -13,7 +13,7 @@ No hay límite de crédito ni precio especial por cliente: la cuenta corriente s
 | ABM de clientes | `src/lib/server/clients.ts` (`clientService`) |
 | Ledger de cuenta corriente | `src/lib/server/ledger.ts` (`ledgerService`) |
 | Pantallas | `src/routes/(app)/clientes/` |
-| Buscador de la caja distribuidora | `src/routes/caja/api/clients/+server.ts` |
+| Buscador de la caja distribuidora | `load` de `src/routes/caja/distribuidora/+page.server.ts` |
 
 ## Modelos que Posee
 
@@ -41,7 +41,6 @@ actions. **No hay endpoints REST de clientes en el backoffice.**
 
 | Método | Ruta | Para qué |
 |---|---|---|
-| `GET` | `/caja/api/clients?q=` | Buscador de cliente de la caja distribuidora |
 
 > Los cargos a cuenta corriente **no** tienen pantalla propia: los genera
 > `orderService.createOrder` cuando el pago es `ACCOUNT`.

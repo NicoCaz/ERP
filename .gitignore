@@ -26,8 +26,6 @@ Thumbs.db
 # Turbo
 .turbo/
 
-# Prisma — las migraciones se versionan (no ignorar)
-
 # Logs
 *.log
 npm-debug.log*

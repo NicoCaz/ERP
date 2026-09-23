@@ -1,121 +1,84 @@
 <script lang="ts">
-	import * as Form from "$lib/components/ui/form/index.js";
+	import { enhance } from "$app/forms";
 	import { Input } from "$lib/components/ui/input/index.js";
+	import { Label } from "$lib/components/ui/label/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
-	import { adjustStockSchema } from "./schema";
-	import { superForm } from "sveltekit-superforms";
-	import { zodClient } from "sveltekit-superforms/adapters";
-	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import EntityCombobox, { toProductItems } from "$lib/components/entity-combobox.svelte";
+	import PageHeader from "$lib/components/page-header.svelte";
+	import FieldError, { invalid } from "$lib/components/field-error.svelte";
 
-	import type { z } from "zod";
-
-	let { data, form: pageForm } = $props();
+	let { data, form } = $props();
 
 	const productItems = $derived(toProductItems(data.products));
 
-	// svelte-ignore state_referenced_locally
-	const form = superForm<z.infer<typeof adjustStockSchema>>(data.form as any, {
-		// @ts-expect-error Zod version mismatch
-		validators: zodClient(adjustStockSchema)
-	});
-
-	const { form: formData, enhance } = form;
-
-	let lastProductId = $state("");
-
-	$effect(() => {
-		if ($formData.productId && $formData.productId !== lastProductId) {
-			lastProductId = $formData.productId;
-			const selectedProd = data.products.find((p: any) => p.id === $formData.productId);
-			if (selectedProd) {
-				$formData.avgCost = selectedProd.inventory ? Number(selectedProd.inventory.avgCost) : 0;
-			} else {
-				$formData.avgCost = 0;
-			}
-		}
+	let productId = $state("");
+	// Al elegir producto se precarga su costo promedio actual; se puede pisar a mano.
+	let avgCost = $derived.by(() => {
+		const product = data.products.find((p) => p.id === productId);
+		return product ? Number(product.inventory?.avgCost ?? 0) : undefined;
 	});
 </script>
 
-<div class="flex items-center space-x-4 mb-6">
-	<Button variant="outline" size="icon" href="/inventario">
-		<ChevronLeftIcon class="h-4 w-4" />
-	</Button>
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Ajuste de Stock Manual</h2>
-		<p class="text-muted-foreground">Registrá entradas o salidas excepcionales (roturas, mermas, conteo físico).</p>
-	</div>
-</div>
+<PageHeader
+	title="Ajuste de Stock Manual"
+	description="Registrá entradas o salidas excepcionales (roturas, mermas, conteo físico)."
+	back="/inventario"
+/>
 
 <div class="max-w-xl">
 	<form method="POST" use:enhance class="space-y-6">
-		{#if (pageForm as any)?.error}
+		{#if form?.error}
 			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
-				{(pageForm as any).error}
+				{form.error}
 			</div>
 		{/if}
 
 		<div class="border rounded-md p-6 space-y-4 bg-card">
-			<Form.Field {form} name="productId">
-				<Form.Control>
-					{#snippet children({ props })}
-						<Form.Label>Producto *</Form.Label>
-						<EntityCombobox
-							{...props}
-							bind:value={$formData.productId}
-							items={productItems}
-							placeholder="Escribí SKU o nombre..."
-							emptyText="No se encontró el producto."
-						/>
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
+			<div class="space-y-2">
+				<Label for="productId">Producto *</Label>
+				<EntityCombobox
+					id="productId"
+					name="productId"
+					bind:value={productId}
+					items={productItems}
+					placeholder="Escribí SKU o nombre..."
+					emptyText="No se encontró el producto."
+					required
+					{...invalid(form?.errors, "productId")}
+				/>
+				<FieldError errors={form?.errors} name="productId" />
+			</div>
 
-			<Form.Field {form} name="quantity">
-				<Form.Control>
-					{#snippet children({ props })}
-						<div class="space-y-1">
-							<Form.Label>Cantidad *</Form.Label>
-							<Form.Description class="text-xs">
-								Usá valores positivos para ingresos y negativos para egresos.
-							</Form.Description>
-						</div>
-						<Input type="number" {...props} bind:value={$formData.quantity} placeholder="Ej: -5" />
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
+			<div class="space-y-2">
+				<div class="space-y-1">
+					<Label for="quantity">Cantidad *</Label>
+					<p class="text-muted-foreground text-xs">Usá valores positivos para ingresos y negativos para egresos.</p>
+				</div>
+				<Input id="quantity" name="quantity" type="number" value={form?.values?.quantity ?? ""} placeholder="Ej: -5" required {...invalid(form?.errors, "quantity")} />
+				<FieldError errors={form?.errors} name="quantity" />
+			</div>
 
-			<Form.Field {form} name="avgCost">
-				<Form.Control>
-					{#snippet children({ props })}
-						<div class="space-y-1">
-							<Form.Label>Costo Promedio (WAC) ($)</Form.Label>
-							<Form.Description class="text-xs">
-								Modificá este valor si deseás corregir el costo promedio ponderado actual del producto.
-							</Form.Description>
-						</div>
-						<Input type="number" step="0.01" {...props} bind:value={$formData.avgCost} placeholder="Ej: 1200.00" />
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
+			<div class="space-y-2">
+				<div class="space-y-1">
+					<Label for="avgCost">Costo Promedio (WAC) ($)</Label>
+					<p class="text-muted-foreground text-xs">
+						Modificá este valor si deseás corregir el costo promedio ponderado actual del producto.
+					</p>
+				</div>
+				<Input id="avgCost" name="avgCost" type="number" step="0.01" bind:value={avgCost} placeholder="Ej: 1200.00" {...invalid(form?.errors, "avgCost")} />
+				<FieldError errors={form?.errors} name="avgCost" />
+			</div>
 
-			<Form.Field {form} name="reference">
-				<Form.Control>
-					{#snippet children({ props })}
-						<Form.Label>Motivo / Referencia *</Form.Label>
-						<Input {...props} bind:value={$formData.reference} placeholder="Ej: Mercadería vencida lote 123" />
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
+			<div class="space-y-2">
+				<Label for="reference">Motivo / Referencia *</Label>
+				<Input id="reference" name="reference" value={form?.values?.reference ?? ""} placeholder="Ej: Mercadería vencida lote 123" required {...invalid(form?.errors, "reference")} />
+				<FieldError errors={form?.errors} name="reference" />
+			</div>
 		</div>
 
 		<div class="flex justify-end gap-4">
 			<Button variant="outline" href="/inventario">Cancelar</Button>
-			<Form.Button>Procesar Ajuste</Form.Button>
+			<Button type="submit">Procesar Ajuste</Button>
 		</div>
 	</form>
 </div>

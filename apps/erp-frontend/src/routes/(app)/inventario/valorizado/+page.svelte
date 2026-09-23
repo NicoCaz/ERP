@@ -1,23 +1,9 @@
 <script lang="ts">
 	import * as Table from "$lib/components/ui/table/index.js";
-	import { Button } from "$lib/components/ui/button/index.js";
-	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
+	import PageHeader from "$lib/components/page-header.svelte";
+	import { formatMoney } from "$lib/format-price";
 
-	interface ValuedInventoryItem {
-		productName: string;
-		productSku: string;
-		stock: number;
-		avgCost: number;
-		stockValue: number;
-		salePrice: number;
-		saleValue: number;
-	}
-
-	interface PageData {
-		items: ValuedInventoryItem[];
-	}
-
-	let { data }: { data: PageData } = $props();
+	let { data } = $props();
 
 	let totalStockValue = $derived(
 		data.items.reduce((sum, item) => sum + item.stockValue, 0)
@@ -26,21 +12,13 @@
 	let totalSaleValue = $derived(
 		data.items.reduce((sum, item) => sum + item.saleValue, 0)
 	);
-
-	function formatMoney(value: number): string {
-		return '$' + value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-	}
 </script>
 
-<div class="flex items-center space-x-4 mb-6">
-	<Button variant="outline" size="icon" href="/inventario">
-		<ChevronLeftIcon class="h-4 w-4" />
-	</Button>
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Inventario Valorizado</h2>
-		<p class="text-muted-foreground">Valor total del inventario a costo y a precio de venta.</p>
-	</div>
-</div>
+<PageHeader
+	title="Inventario Valorizado"
+	description="Valor total del inventario a costo y a precio de venta."
+	back="/inventario"
+/>
 
 <div class="rounded-md border bg-card">
 	<Table.Root>

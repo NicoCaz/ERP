@@ -1,13 +1,7 @@
-// Sin framework: el repo no tiene runner. Correr con:
-//   node --experimental-strip-types --test src/lib/pos-offers.test.ts
+// Sin framework: el repo no tiene runner. Correr con (Node >= 22.6):
+//   node src/lib/pos-offers.test.ts
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-
-const expect = (actual: unknown) => ({
-	toBe: (expected: unknown) => assert.equal(actual, expected),
-	toEqual: (expected: unknown) => assert.deepEqual(actual, expected),
-	toHaveLength: (n: number) => assert.equal((actual as unknown[]).length, n)
-});
 import { applyOffersToCart } from './pos-offers.ts';
 
 const p = (id: string) => ({ id });
@@ -23,26 +17,26 @@ const gambelX2 = {
 describe('applyOffersToCart', () => {
 	it('aplica la oferta con cantidad exacta', () => {
 		const r = applyOffersToCart([line('gambel', 2, 6000)], [gambelX2]);
-		expect(r.total).toBe(10000);
-		expect(r.applied).toEqual([{ offerId: 'o1', name: 'GAMBEL x2', times: 1, discount: 2000 }]);
+		assert.equal(r.total, 10000);
+		assert.deepEqual(r.applied, [{ offerId: 'o1', name: 'GAMBEL x2', times: 1, discount: 2000 }]);
 	});
 
 	it('el sobrante queda a precio de lista', () => {
 		const r = applyOffersToCart([line('gambel', 3, 6000)], [gambelX2]);
-		expect(r.total).toBe(16000); // 10000 + 6000
-		expect(r.lines.find((l) => !l.offerName)?.quantity).toBe(1);
+		assert.equal(r.total, 16000); // 10000 + 6000
+		assert.equal(r.lines.find((l) => !l.offerName)?.quantity, 1);
 	});
 
 	it('aplica la oferta varias veces', () => {
 		const r = applyOffersToCart([line('gambel', 5, 6000)], [gambelX2]);
-		expect(r.total).toBe(26000); // 2x10000 + 6000
-		expect(r.applied[0].times).toBe(2);
+		assert.equal(r.total, 26000); // 2x10000 + 6000
+		assert.equal(r.applied[0].times, 2);
 	});
 
 	it('no aplica si falta cantidad', () => {
 		const r = applyOffersToCart([line('gambel', 1, 6000)], [gambelX2]);
-		expect(r.applied).toHaveLength(0);
-		expect(r.total).toBe(6000);
+		assert.equal(r.applied.length, 0);
+		assert.equal(r.total, 6000);
 	});
 
 	it('combo de dos productos distintos reparte proporcional y cierra el total', () => {
@@ -51,7 +45,7 @@ describe('applyOffersToCart', () => {
 			items: [{ productId: 'a', quantity: 1 }, { productId: 'b', quantity: 1 }]
 		};
 		const r = applyOffersToCart([line('a', 1, 900), line('b', 1, 300)], [combo]);
-		expect(r.total).toBe(1000);
+		assert.equal(r.total, 1000);
 	});
 
 	// unitPrice va a Decimal(12,2): 1000/3 no es exacto, el ticket cobra 999.99.
@@ -61,7 +55,7 @@ describe('applyOffersToCart', () => {
 			id: 'o3', name: '3x2', discountType: 'PAY_X_GET_Y', totalPrice: '0', payQuantity: 2,
 			items: [{ productId: 'a', quantity: 3 }]
 		};
-		expect(applyOffersToCart([line('a', 3, 500)], [promo]).total).toBe(999.99);
+		assert.equal(applyOffersToCart([line('a', 3, 500)], [promo]).total, 999.99);
 	});
 
 	it('PERCENTAGE sobre el precio del carrito', () => {
@@ -69,30 +63,30 @@ describe('applyOffersToCart', () => {
 			id: 'o4', name: '10% off', discountType: 'PERCENTAGE', totalPrice: '0', discountPercent: '10',
 			items: [{ productId: 'a', quantity: 2 }]
 		};
-		expect(applyOffersToCart([line('a', 2, 1000)], [promo]).total).toBe(1800);
+		assert.equal(applyOffersToCart([line('a', 2, 1000)], [promo]).total, 1800);
 	});
 
 	it('ignora ofertas sin ahorro y deja el monto suelto intacto', () => {
 		const sinAhorro = { ...gambelX2, id: 'o5', totalPrice: '12000' };
 		const suelto = { product: null, quantity: 1, description: 'Ajuste', unitPrice: 500 };
 		const r = applyOffersToCart([line('gambel', 2, 6000), suelto], [sinAhorro]);
-		expect(r.applied).toHaveLength(0);
-		expect(r.total).toBe(12500);
+		assert.equal(r.applied.length, 0);
+		assert.equal(r.total, 12500);
 	});
 
 	it('por defecto las ofertas solo aplican en CASH (efectivo)', () => {
 		const rCash = applyOffersToCart([line('gambel', 2, 6000)], [gambelX2], 'CASH');
-		expect(rCash.total).toBe(10000);
-		expect(rCash.applied).toHaveLength(1);
+		assert.equal(rCash.total, 10000);
+		assert.equal(rCash.applied.length, 1);
 
 		// Con tarjeta o QR no aplican ofertas solo efectivo
 		const rCard = applyOffersToCart([line('gambel', 2, 6000)], [gambelX2], 'CARD');
-		expect(rCard.total).toBe(12000);
-		expect(rCard.applied).toHaveLength(0);
+		assert.equal(rCard.total, 12000);
+		assert.equal(rCard.applied.length, 0);
 
 		const rQr = applyOffersToCart([line('gambel', 2, 6000)], [gambelX2], 'QR');
-		expect(rQr.total).toBe(12000);
-		expect(rQr.applied).toHaveLength(0);
+		assert.equal(rQr.total, 12000);
+		assert.equal(rQr.applied.length, 0);
 	});
 
 	it('oferta configurada con tarjeta o qr aplica si coincide el medio', () => {
@@ -104,25 +98,25 @@ describe('applyOffersToCart', () => {
 		};
 
 		const rCard = applyOffersToCart([line('gambel', 2, 6000)], [promoTarjeta], 'CARD');
-		expect(rCard.total).toBe(10000);
-		expect(rCard.applied).toHaveLength(1);
+		assert.equal(rCard.total, 10000);
+		assert.equal(rCard.applied.length, 1);
 
 		// Pero sigue sin aplicar en QR si no está en paymentMethods
 		const rQr = applyOffersToCart([line('gambel', 2, 6000)], [promoTarjeta], 'QR');
-		expect(rQr.total).toBe(12000);
-		expect(rQr.applied).toHaveLength(0);
+		assert.equal(rQr.total, 12000);
+		assert.equal(rQr.applied.length, 0);
 	});
 
 	it('en cobro SPLIT (mixto) solo aplican ofertas que admitan ambos medios', () => {
 		// Solo efectivo -> en SPLIT no aplica
 		const rSplitSoloCash = applyOffersToCart([line('gambel', 2, 6000)], [gambelX2], 'SPLIT');
-		expect(rSplitSoloCash.total).toBe(12000);
-		expect(rSplitSoloCash.applied).toHaveLength(0);
+		assert.equal(rSplitSoloCash.total, 12000);
+		assert.equal(rSplitSoloCash.applied.length, 0);
 
 		// Efectivo + Tarjeta -> en SPLIT sí aplica
 		const promoAmbas = { ...gambelX2, id: 'o-both', paymentMethods: ['CASH', 'CARD'] };
 		const rSplitAmbas = applyOffersToCart([line('gambel', 2, 6000)], [promoAmbas], 'SPLIT');
-		expect(rSplitAmbas.total).toBe(10000);
-		expect(rSplitAmbas.applied).toHaveLength(1);
+		assert.equal(rSplitAmbas.total, 10000);
+		assert.equal(rSplitAmbas.applied.length, 1);
 	});
 });

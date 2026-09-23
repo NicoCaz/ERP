@@ -1,30 +1,22 @@
 <script lang="ts">
-	import * as Form from "$lib/components/ui/form/index.js";
+	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
+	import { Label } from "$lib/components/ui/label/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
-	import { createOrderSchema } from "./schema";
-	import { superForm } from "sveltekit-superforms";
-	import { zodClient } from "sveltekit-superforms/adapters";
-	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import TrashIcon from "@lucide/svelte/icons/trash-2";
 	import EntityCombobox, { toClientItems, toProductItems } from "$lib/components/entity-combobox.svelte";
+	import PageHeader from "$lib/components/page-header.svelte";
+	import FieldError, { invalid } from "$lib/components/field-error.svelte";
+	import { formatMoney } from "$lib/format-price";
 
-	import type { z } from "zod";
-	
-	let { data, form: pageForm } = $props();
+	let { data, form } = $props();
 
 	const clientItems = $derived(toClientItems(data.clients));
 	const productItems = $derived(toProductItems(data.products));
 
-	// svelte-ignore state_referenced_locally
-	const form = superForm<z.infer<typeof createOrderSchema>>(data.form as any, {
-		// @ts-expect-error Zod version mismatch
-		validators: zodClient(createOrderSchema)
-	});
-
-	const { form: formData, enhance } = form;
+	let paymentMethod = $state("CASH");
 
 	// Estado del carrito (Point of Sale logic)
 	let cart = $state<{ product: any; quantity: number; unitPrice: number; listPrice: number }[]>([]);
@@ -47,15 +39,9 @@
 		return 0;
 	}
 
-	$effect(() => {
-		$formData.cartJson = JSON.stringify(
-			cart.map(i => ({
-				productId: i.product.id,
-				quantity: i.quantity,
-				unitPrice: i.unitPrice
-			}))
-		);
-	});
+	const cartJson = $derived(
+		JSON.stringify(cart.map((i) => ({ productId: i.product.id, quantity: i.quantity, unitPrice: i.unitPrice })))
+	);
 
 	$effect(() => {
 		if (selectedProductId === lastSelectedProductId) return;
@@ -100,98 +86,86 @@
 	}
 </script>
 
-<div class="flex items-center space-x-4 mb-6">
-	<Button variant="outline" size="icon" href="/ventas/pedidos">
-		<ChevronLeftIcon class="h-4 w-4" />
-	</Button>
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Nueva Venta (B2B)</h2>
-		<p class="text-muted-foreground">Armado de pedido a Cuenta Corriente.</p>
-	</div>
-</div>
+<PageHeader title="Nueva Venta (B2B)" description="Armado de pedido a Cuenta Corriente." back="/ventas/pedidos" />
 
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 	<!-- Columna Izquierda: Selección -->
 	<div class="lg:col-span-2 space-y-6">
 		
 		<form method="POST" use:enhance id="order-form">
-			{#if (pageForm as any)?.error}
+			{#if form?.error}
 				<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium mb-4">
-					{(pageForm as any).error}
+					{form.error}
 				</div>
 			{/if}
+			<FieldError errors={form?.errors} name="cartJson" />
 
-			<input type="hidden" name="cartJson" bind:value={$formData.cartJson} />
+			<input type="hidden" name="cartJson" value={cartJson} />
 
 			<div class="border rounded-md p-6 space-y-4 bg-card mb-6">
-				<h3 class="font-bold text-lg border-b pb-2">1. Seleccionar Cliente</h3>
-				<Form.Field {form} name="clientId">
-					<Form.Control>
-						{#snippet children({ props })}
-							<EntityCombobox
-								{...props}
-								bind:value={$formData.clientId}
-								items={clientItems}
-								placeholder="Escribí nombre o CUIT..."
-								emptyText="No se encontró el cliente."
-							/>
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
+				<h3 class="font-bold text-lg border-b pb-2">
+					<label for="clientId">1. Seleccionar Cliente</label>
+				</h3>
+				<div class="space-y-2">
+					<EntityCombobox
+						id="clientId"
+						name="clientId"
+						value={form?.values?.clientId ?? ""}
+						items={clientItems}
+						placeholder="Escribí nombre o CUIT..."
+						emptyText="No se encontró el cliente."
+						required
+						{...invalid(form?.errors, "clientId")}
+					/>
+					<FieldError errors={form?.errors} name="clientId" />
+				</div>
 			</div>
 
 			<div class="border rounded-md p-6 space-y-4 bg-card mb-6">
-				<h3 class="font-bold text-lg border-b pb-2">2. Notas del Pedido</h3>
-				<Form.Field {form} name="notes">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Input {...props} bind:value={$formData.notes} placeholder="Observaciones de entrega..." />
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
+				<h3 class="font-bold text-lg border-b pb-2">
+					<label for="notes">2. Notas del Pedido</label>
+				</h3>
+				<div class="space-y-2">
+					<Input id="notes" name="notes" value={form?.values?.notes ?? ""} placeholder="Observaciones de entrega..." {...invalid(form?.errors, "notes")} />
+					<FieldError errors={form?.errors} name="notes" />
+				</div>
 			</div>
 
 			<div class="border rounded-md p-6 bg-card mb-6">
 				<h3 class="font-bold text-lg border-b pb-2">3. Cobranza y Estado</h3>
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-					<Form.Field {form} name="paymentMethod">
-						<Form.Control>
-							{#snippet children({ props })}
-								<Form.Label>Medio de Pago *</Form.Label>
-								<select 
-									class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-									{...props} 
-									bind:value={$formData.paymentMethod}
-								>
-									<option value="CASH">Efectivo (Pago al Contado)</option>
-									<option value="TRANSFER">Transferencia Bancaria</option>
-									<option value="CARD">Tarjeta de Débito/Crédito</option>
-									<option value="ACCOUNT">Cuenta Corriente (A Plazo)</option>
-								</select>
-							{/snippet}
-						</Form.Control>
-						<Form.FieldErrors />
-					</Form.Field>
+					<div class="space-y-2">
+						<Label for="paymentMethod">Medio de Pago *</Label>
+						<select
+							id="paymentMethod"
+							name="paymentMethod"
+							class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+							bind:value={paymentMethod}
+							{...invalid(form?.errors, "paymentMethod")}
+						>
+							<option value="CASH">Efectivo (Pago al Contado)</option>
+							<option value="TRANSFER">Transferencia Bancaria</option>
+							<option value="CARD">Tarjeta de Débito/Crédito</option>
+							<option value="ACCOUNT">Cuenta Corriente (A Plazo)</option>
+						</select>
+						<FieldError errors={form?.errors} name="paymentMethod" />
+					</div>
 
-					<Form.Field {form} name="status">
-						<Form.Control>
-							{#snippet children({ props })}
-								<Form.Label>Estado del Pedido *</Form.Label>
-								<select 
-									class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-									{...props} 
-									bind:value={$formData.status}
-								>
-									<option value="CONFIRMED">Confirmado (Listo para Despacho)</option>
-									<option value="PENDING">Borrador (Pendiente)</option>
-									<option value="DELIVERED">Entregado</option>
-								</select>
-							{/snippet}
-						</Form.Control>
-						<Form.FieldErrors />
-					</Form.Field>
+					<div class="space-y-2">
+						<Label for="status">Estado del Pedido *</Label>
+						<select
+							id="status"
+							name="status"
+							class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+							value={form?.values?.status ?? "CONFIRMED"}
+							{...invalid(form?.errors, "status")}
+						>
+							<option value="CONFIRMED">Confirmado (Listo para Despacho)</option>
+							<option value="PENDING">Borrador (Pendiente)</option>
+							<option value="DELIVERED">Entregado</option>
+						</select>
+						<FieldError errors={form?.errors} name="status" />
+					</div>
 				</div>
 			</div>
 		</form>
@@ -219,7 +193,7 @@
 					{#if selectedProductId}
 						<p class="text-[0.7rem] text-muted-foreground">
 							{#if selectedListPrice > 0}
-								Lista: ${selectedListPrice.toLocaleString('es-AR', { minimumFractionDigits: 2 })} — podés cambiarlo
+								Lista: {formatMoney(selectedListPrice)} — podés cambiarlo
 							{:else}
 								Sin precio mayorista cargado
 							{/if}
@@ -248,14 +222,14 @@
 							<Table.Cell class="py-3">
 								<div class="font-medium text-sm">{item.product.name}</div>
 								<div class="text-xs text-muted-foreground">
-									{item.quantity} x ${item.unitPrice.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+									{item.quantity} x {formatMoney(item.unitPrice)}
 									{#if item.listPrice > 0 && Math.abs(item.unitPrice - item.listPrice) > 0.009}
-										<span class="text-amber-700"> (lista ${item.listPrice.toLocaleString('es-AR', { minimumFractionDigits: 2 })})</span>
+										<span class="text-amber-700"> (lista {formatMoney(item.listPrice)})</span>
 									{/if}
 								</div>
 							</Table.Cell>
 							<Table.Cell class="text-right font-bold py-3">
-								${(item.quantity * item.unitPrice).toLocaleString('es-AR')}
+								{formatMoney(item.quantity * item.unitPrice)}
 							</Table.Cell>
 							<Table.Cell class="w-10 py-3">
 								<Button variant="ghost" size="icon" class="h-8 w-8 text-destructive" onclick={() => removeFromCart(item.product.id)}>
@@ -277,22 +251,22 @@
 		<div class="p-6 border-t mt-auto">
 			<div class="flex items-center justify-between mb-4">
 				<span class="text-lg font-bold">Total a Facturar</span>
-				<span class="text-2xl font-black text-primary">${cartTotal.toLocaleString('es-AR')}</span>
+				<span class="text-2xl font-black text-primary">{formatMoney(cartTotal)}</span>
 			</div>
 			
 			<!-- Relacionamos este botón con el form mediante el atributo form -->
 			<Button type="submit" form="order-form" class="w-full text-lg h-12" disabled={cart.length === 0}>
-				{#if $formData.paymentMethod === 'ACCOUNT'}
+				{#if paymentMethod === 'ACCOUNT'}
 					Confirmar Pedido (Cta. Cte)
 				{:else}
 					Registrar Venta (Pago Contado)
 				{/if}
 			</Button>
 			<p class="text-xs text-center text-muted-foreground mt-2">
-				{#if $formData.paymentMethod === 'ACCOUNT'}
+				{#if paymentMethod === 'ACCOUNT'}
 					El monto se imputará a la cuenta del cliente.
 				{:else}
-					El pedido se registrará como pago al contado ({$formData.paymentMethod === 'CASH' ? 'Efectivo' : $formData.paymentMethod === 'TRANSFER' ? 'Transferencia' : 'Tarjeta'}).
+					El pedido se registrará como pago al contado ({paymentMethod === 'CASH' ? 'Efectivo' : paymentMethod === 'TRANSFER' ? 'Transferencia' : 'Tarjeta'}).
 				{/if}
 			</p>
 		</div>

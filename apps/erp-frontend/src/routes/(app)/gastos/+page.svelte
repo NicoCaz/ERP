@@ -1,32 +1,19 @@
 <script lang="ts">
+	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
-	import * as Form from "$lib/components/ui/form/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
-	import { Badge } from "$lib/components/ui/badge/index.js";
+	import { Label } from "$lib/components/ui/label/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
-	import { expenseSchema } from "./schema";
-	import { superForm } from "sveltekit-superforms";
-	import { zodClient } from "sveltekit-superforms/adapters";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import BanIcon from "@lucide/svelte/icons/ban";
 	import Pagination from "$lib/components/pagination.svelte";
-	import { enhance as kEnhance } from "$app/forms";
-
-	import type { z } from "zod";
-
-	let { data, form: pageForm } = $props();
+	import PageHeader from "$lib/components/page-header.svelte";
+	import ActiveBadge from "$lib/components/active-badge.svelte";
+	import FieldError, { invalid } from "$lib/components/field-error.svelte";
+	import { formatDate, formatMoney } from "$lib/format-price";
 
 	// El paginado es server-side: la lista entera no entra en una pagina.
-	let lastPage = $derived(Math.max(1, Math.ceil(data.total / data.limit)));
-	const pageUrl = (page: number) => `/gastos?page=${page}&limit=${data.limit}`;
-
-	// svelte-ignore state_referenced_locally
-	const form = superForm<z.infer<typeof expenseSchema>>(data.form as any, {
-		// @ts-expect-error Zod version mismatch
-		validators: zodClient(expenseSchema)
-	});
-
-	const { form: formData, enhance } = form;
+	let { data, form } = $props();
 
 	const categoryLabels: Record<string, string> = {
 		FUEL: 'Combustible',
@@ -38,31 +25,17 @@
 		OTHER: 'Otro'
 	};
 
-	function formatMoney(value: number | string): string {
-		return '$' + Number(value).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-	}
-
-	function formatDate(iso: string) {
-		return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-	}
-
 	const totalActivo = $derived(
-		data.expenses
-			.filter((e: any) => e.status === 'ACTIVE')
-			.reduce((sum: number, e: any) => sum + Number(e.amount), 0)
+		data.expenses.filter((e) => e.status === 'ACTIVE').reduce((sum, e) => sum + Number(e.amount), 0)
 	);
 </script>
 
-<div class="flex items-center justify-between space-y-2 mb-6">
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Gastos</h2>
-		<p class="text-muted-foreground">Registrá los gastos operativos del negocio.</p>
-	</div>
+<PageHeader title="Gastos" description="Registrá los gastos operativos del negocio.">
 	<div class="text-right">
 		<p class="text-sm text-muted-foreground">Total activo</p>
 		<p class="text-2xl font-bold">{formatMoney(totalActivo)}</p>
 	</div>
-</div>
+</PageHeader>
 
 <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
 	<div class="md:col-span-2 rounded-md border bg-card">
@@ -85,17 +58,13 @@
 						<Table.Cell class="max-w-xs truncate">{expense.description}</Table.Cell>
 						<Table.Cell class="text-right font-medium">{formatMoney(expense.amount)}</Table.Cell>
 						<Table.Cell class="text-center">
-							{#if expense.status === 'ACTIVE'}
-								<Badge variant="default" class="bg-green-600">Activo</Badge>
-							{:else}
-								<Badge variant="secondary">Anulado</Badge>
-							{/if}
+							<ActiveBadge active={expense.status === 'ACTIVE'} labels={['Activo', 'Anulado']} />
 						</Table.Cell>
 						<Table.Cell class="text-right">
 							{#if expense.status === 'ACTIVE'}
-								<form method="POST" action="?/cancel" use:kEnhance class="inline">
+								<form method="POST" action="?/cancel" use:enhance class="inline">
 									<input type="hidden" name="id" value={expense.id} />
-									<Button type="submit" variant="ghost" size="icon" class="text-destructive hover:text-destructive hover:bg-destructive/10">
+									<Button type="submit" variant="ghost" size="icon" aria-label="Anular gasto" class="text-destructive hover:text-destructive hover:bg-destructive/10">
 										<BanIcon class="h-4 w-4" />
 									</Button>
 								</form>
@@ -111,70 +80,56 @@
 				{/each}
 			</Table.Body>
 		</Table.Root>
-		<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} class="border-t p-3 mt-0" />
+		<Pagination total={data.total} limit={data.limit} class="border-t p-3 mt-0" />
 	</div>
 
 	<div class="rounded-md border p-4 bg-card h-fit">
 		<h3 class="font-bold text-lg mb-4">Nuevo Gasto</h3>
 		<form method="POST" action="?/create" use:enhance class="space-y-4">
-			{#if (pageForm as any)?.error}
+			{#if form?.error}
 				<div class="p-3 rounded bg-destructive/10 text-destructive text-sm font-medium">
-					{(pageForm as any).error}
+					{form.error}
 				</div>
 			{/if}
 
-			<Form.Field {form} name="category">
-				<Form.Control>
-					{#snippet children({ props })}
-						<Form.Label>Categoría</Form.Label>
-						<select
-							class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-							{...props}
-							bind:value={$formData.category}
-						>
-							{#each Object.entries(categoryLabels) as [value, label]}
-								<option {value}>{label}</option>
-							{/each}
-						</select>
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
+			<div class="space-y-2">
+				<Label for="category">Categoría</Label>
+				<select
+					id="category"
+					name="category"
+					value={form?.values?.category ?? 'FUEL'}
+					class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+					{...invalid(form?.errors, "category")}
+				>
+					{#each Object.entries(categoryLabels) as [value, label]}
+						<option {value}>{label}</option>
+					{/each}
+				</select>
+				<FieldError errors={form?.errors} name="category" />
+			</div>
 
-			<Form.Field {form} name="amount">
-				<Form.Control>
-					{#snippet children({ props })}
-						<Form.Label>Monto ($)</Form.Label>
-						<Input type="number" step="0.01" min="0" {...props} bind:value={$formData.amount} placeholder="Ej. 45000" />
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
+			<div class="space-y-2">
+				<Label for="amount">Monto ($)</Label>
+				<Input id="amount" name="amount" type="number" step="0.01" min="0" value={form?.values?.amount ?? ""} placeholder="Ej. 45000" required {...invalid(form?.errors, "amount")} />
+				<FieldError errors={form?.errors} name="amount" />
+			</div>
 
-			<Form.Field {form} name="description">
-				<Form.Control>
-					{#snippet children({ props })}
-						<Form.Label>Descripción</Form.Label>
-						<Input {...props} bind:value={$formData.description} placeholder="Ej. Carga de combustible Camión 1" />
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
+			<div class="space-y-2">
+				<Label for="description">Descripción</Label>
+				<Input id="description" name="description" value={form?.values?.description ?? ""} placeholder="Ej. Carga de combustible Camión 1" required {...invalid(form?.errors, "description")} />
+				<FieldError errors={form?.errors} name="description" />
+			</div>
 
-			<Form.Field {form} name="date">
-				<Form.Control>
-					{#snippet children({ props })}
-						<Form.Label>Fecha</Form.Label>
-						<Input type="date" {...props} bind:value={$formData.date} />
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
+			<div class="space-y-2">
+				<Label for="date">Fecha</Label>
+				<Input id="date" name="date" type="date" value={form?.values?.date ?? ""} {...invalid(form?.errors, "date")} />
+				<FieldError errors={form?.errors} name="date" />
+			</div>
 
-			<Form.Button class="w-full">
+			<Button type="submit" class="w-full">
 				<PlusIcon class="mr-2 h-4 w-4" />
 				Registrar Gasto
-			</Form.Button>
+			</Button>
 		</form>
 	</div>
 </div>

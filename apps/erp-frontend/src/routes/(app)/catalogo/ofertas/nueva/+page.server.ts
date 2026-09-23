@@ -1,40 +1,45 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { superValidate } from 'sveltekit-superforms';
-import { zod } from 'sveltekit-superforms/adapters';
 import { z } from 'zod';
 import { catalogService } from '$lib/server/catalog';
 import { offersService } from '$lib/server/offers';
+import { round2 } from '$lib/utils';
+import { listPrice } from '../list-price';
 import type { PageServerLoad, Actions } from './$types';
 
-import { offerSchema, type ComboItemInput, type QtyScaleInput } from './schema';
+type QtyScaleInput = { productId: string; quantity: number; totalPrice: number };
+type ComboItemInput = { productId: string; quantity: number };
+
+// El form manda la modalidad (`mode`); type/discountType de la oferta se derivan acá.
+const offerSchema = z
+	.object({
+		mode: z.enum(['PROMO_PAY_X', 'COMBO', 'QTY_BREAK']),
+		name: z.string().default(''),
+		comboPriceMode: z.enum(['FIXED', 'PERCENTAGE']).default('FIXED'),
+		payQuantity: z.coerce.number().optional(),
+		discountPercent: z.coerce.number().optional(),
+		totalPrice: z.coerce.number().min(0, 'El precio no puede ser negativo').default(0),
+		itemsJson: z.string().min(2, 'Agregá al menos un producto a la oferta')
+	})
+	.superRefine((data, ctx) => {
+		if (data.mode === 'COMBO' && data.name.trim().length < 3) {
+			ctx.addIssue({ code: 'custom', path: ['name'], message: 'El nombre debe tener al menos 3 caracteres' });
+		}
+		if (data.mode === 'PROMO_PAY_X' && (!data.payQuantity || data.payQuantity < 1)) {
+			ctx.addIssue({ code: 'custom', path: ['payQuantity'], message: 'La cantidad que paga debe ser al menos 1' });
+		}
+		if (
+			data.mode === 'COMBO' &&
+			data.comboPriceMode === 'PERCENTAGE' &&
+			(!data.discountPercent || data.discountPercent <= 0 || data.discountPercent > 100)
+		) {
+			ctx.addIssue({ code: 'custom', path: ['discountPercent'], message: 'El descuento debe ser entre 1% y 100%' });
+		}
+	});
 
 export const load: PageServerLoad = async () => {
 	const { data: products } = await catalogService.getProducts({ limit: 1000 });
-
-	// @ts-expect-error Zod version mismatch
-	const form = await superValidate<z.infer<typeof offerSchema>, any>(zod(offerSchema));
-
-	return {
-		form,
-		products
-	};
+	return { products };
 };
-
-function productNameById(
-	products: Array<{ id: string; name: string }>,
-	productId: string
-): string {
-	return products.find((p) => p.id === productId)?.name ?? 'Producto';
-}
-
-function resolveProductPrice(product: any): number {
-	if (!product) return 0;
-	if (Array.isArray(product.prices) && product.prices.length > 0) {
-		const def = product.prices.find((p: any) => p.priceTier?.isDefault);
-		return Number(def?.price ?? product.prices[0]?.price ?? 0);
-	}
-	return Number(product.price || 0);
-}
 
 function offerName(base: string, productName: string, qty: number, multiple: boolean): string {
 	const stem = base.trim() || productName;
@@ -43,57 +48,48 @@ function offerName(base: string, productName: string, qty: number, multiple: boo
 
 export const actions: Actions = {
 	default: async ({ request }) => {
-		const { data: products } = await catalogService.getProducts({ limit: 1000 });
-		// @ts-expect-error Zod version mismatch
-		const form = await superValidate<z.infer<typeof offerSchema>, any>(request, zod(offerSchema));
+		const values = Object.fromEntries(await request.formData()) as Record<string, string>;
+		const parsed = offerSchema.safeParse(values);
+		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
+		const form = parsed.data;
 
-		if (!form.valid) {
-			return fail(400, { form, error: '' });
-		}
+		const { data: products } = await catalogService.getProducts({ limit: 1000 });
+		const findProduct = (id: string) => products.find((p) => p.id === id);
 
 		try {
-			if (form.data.discountType === 'PAY_X_GET_Y') {
-				const items = JSON.parse(form.data.itemsJson) as Array<{ productId: string; quantity: number }>;
+			if (form.mode === 'PROMO_PAY_X') {
+				const items = JSON.parse(form.itemsJson) as ComboItemInput[];
 				if (!Array.isArray(items) || items.length === 0) {
-					return fail(400, { form, error: 'Seleccioná el producto para la promoción.' });
+					return fail(400, { values, error: 'Seleccioná el producto para la promoción.' });
 				}
-				const item = items[0];
-				const prod = products.find((p) => p.id === item.productId);
-				const buyQty = item.quantity;
-				const payQty = form.data.payQuantity || 1;
-				const prodPrice = resolveProductPrice(prod);
-				const initialPrice = Math.round(prodPrice * payQty * 100) / 100;
-				const name = form.data.name.trim() || `${buyQty}x${payQty} ${prod?.name ?? 'Producto'}`;
+				const [item] = items;
+				const prod = findProduct(item.productId);
+				const payQty = form.payQuantity || 1;
 
 				await offersService.createOffer({
-					name,
+					name: form.name.trim() || `${item.quantity}x${payQty} ${prod?.name ?? 'Producto'}`,
 					type: 'QTY_BREAK',
 					discountType: 'PAY_X_GET_Y',
 					payQuantity: payQty,
-					totalPrice: initialPrice,
-					items: [{ productId: item.productId, quantity: buyQty }]
+					totalPrice: round2(listPrice(prod) * payQty),
+					items: [{ productId: item.productId, quantity: item.quantity }]
 				});
-			} else if (form.data.type === 'QTY_BREAK') {
-				const scales = JSON.parse(form.data.itemsJson) as QtyScaleInput[];
+			} else if (form.mode === 'QTY_BREAK') {
+				const scales = JSON.parse(form.itemsJson) as QtyScaleInput[];
 				if (!Array.isArray(scales) || scales.length === 0) {
-					return fail(400, { form, error: 'Agregá al menos una escala de cantidad.' });
+					return fail(400, { values, error: 'Agregá al menos una escala de cantidad.' });
 				}
 				const invalid = scales.some(
 					(s) => !s.productId || !Number.isFinite(s.quantity) || s.quantity < 1 || s.totalPrice < 0
 				);
 				if (invalid) {
-					return fail(400, { form, error: 'Cada escala necesita producto, cantidad ≥ 1 y precio.' });
+					return fail(400, { values, error: 'Cada escala necesita producto, cantidad ≥ 1 y precio.' });
 				}
 
 				const multiple = scales.length > 1;
 				await offersService.createOffers(
 					scales.map((scale) => ({
-						name: offerName(
-							form.data.name,
-							productNameById(products, scale.productId),
-							scale.quantity,
-							multiple
-						),
+						name: offerName(form.name, findProduct(scale.productId)?.name ?? 'Producto', scale.quantity, multiple),
 						type: 'QTY_BREAK',
 						discountType: 'FIXED',
 						totalPrice: scale.totalPrice,
@@ -101,35 +97,30 @@ export const actions: Actions = {
 					}))
 				);
 			} else {
-				// COMBO
-				const items = JSON.parse(form.data.itemsJson) as ComboItemInput[];
+				const items = JSON.parse(form.itemsJson) as ComboItemInput[];
 				if (!Array.isArray(items) || items.length === 0) {
-					return fail(400, { form, error: 'Agregá al menos un producto al combo.' });
+					return fail(400, { values, error: 'Agregá al menos un producto al combo.' });
 				}
 
-				let computedTotalPrice = form.data.totalPrice;
-				if (form.data.discountType === 'PERCENTAGE' && form.data.discountPercent) {
-					const normalTotal = items.reduce((sum, item) => {
-						const prod = products.find((p) => p.id === item.productId);
-						return sum + resolveProductPrice(prod) * item.quantity;
-					}, 0);
-					computedTotalPrice = Math.round(normalTotal * (1 - form.data.discountPercent / 100) * 100) / 100;
-				}
+				const totalPrice =
+					form.comboPriceMode === 'PERCENTAGE' && form.discountPercent
+						? round2(
+								items.reduce((sum, i) => sum + listPrice(findProduct(i.productId)) * i.quantity, 0) *
+									(1 - form.discountPercent / 100)
+							)
+						: form.totalPrice;
 
 				await offersService.createOffer({
-					name: form.data.name.trim(),
+					name: form.name.trim(),
 					type: 'COMBO',
-					discountType: form.data.discountType,
-					discountPercent: form.data.discountPercent,
-					totalPrice: computedTotalPrice,
+					discountType: form.comboPriceMode,
+					discountPercent: form.discountPercent,
+					totalPrice,
 					items
 				});
 			}
-		} catch (err: any) {
-			return fail(400, {
-				form,
-				error: err.message || 'Error al crear la oferta'
-			});
+		} catch (err) {
+			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al crear la oferta' });
 		}
 
 		redirect(303, '/catalogo/ofertas');

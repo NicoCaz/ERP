@@ -1,9 +1,8 @@
-import { and, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, eq, ilike, or } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
 import { ledgerService, ClientNotFoundError } from './ledger';
 
-export { ClientNotFoundError };
 export const DuplicateCuitError = () =>
   new BusinessError('Ya existe un cliente registrado con ese CUIT', 409, 'DUPLICATE_CUIT');
 
@@ -33,10 +32,7 @@ export const clientService = {
       limit,
       offset,
     });
-    const [{ value: total }] = await db
-      .select({ value: sql<number>`count(*)::int` })
-      .from(schema.clients)
-      .where(where);
+    const total = await db.$count(schema.clients, where);
 
     const data = await Promise.all(
       clients.map(async (client) => ({ ...client, balance: await ledgerService.getBalance(client.id) })),
@@ -106,23 +102,6 @@ export const clientService = {
       .where(eq(schema.clients.id, id))
       .returning();
     return updated;
-  },
-
-  async softDelete(id: string) {
-    const client = await db.query.clients.findFirst({ where: eq(schema.clients.id, id) });
-    if (!client) throw ClientNotFoundError();
-
-    const balance = await ledgerService.getBalance(id);
-    if (balance > 0) throw new BusinessError(
-      'No se puede dar de baja al cliente porque tiene saldo pendiente',
-      409,
-      'CLIENT_HAS_DEBT',
-    );
-
-    await db
-      .update(schema.clients)
-      .set({ isActive: false, updatedAt: new Date() })
-      .where(eq(schema.clients.id, id));
   },
 
   async registerPayment(id: string, amount: number, description?: string) {

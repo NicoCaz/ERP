@@ -25,7 +25,7 @@ export const formatDate = (v: string | Date, timeZone?: string) =>
 	new Date(v).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone });
 /** dd/mm/aaaa hh:mm */
 export const formatDateTime = (v: string | Date) =>
-	new Date(v).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+	new Date(v).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 /** hh:mm */
 export const formatTime = (v: string | Date) =>
-	new Date(v).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+	new Date(v).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

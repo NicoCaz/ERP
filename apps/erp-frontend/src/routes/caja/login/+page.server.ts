@@ -1,17 +1,12 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { login } from '$lib/server/auth';
+import { CAJA_ROLES } from '$lib/labels';
 import type { Actions, PageServerLoad } from './$types';
 
-const CAJA_LOCAL_ROLES = ['PROPIETARIO', 'ADMIN', 'CAJERO_LOCAL'];
-const CAJA_DISTRIB_ROLES = ['PROPIETARIO', 'ADMIN', 'CAJERO_DISTRIBUIDORA'];
+const cajaHome = (role: string) => (role === 'CAJERO_DISTRIBUIDORA' ? '/caja/distribuidora' : '/caja');
 
 export const load: PageServerLoad = async ({ locals }) => {
-	if (locals.user) {
-		if (locals.user.role === 'CAJERO_DISTRIBUIDORA') {
-			redirect(303, '/caja/distribuidora');
-		}
-		redirect(303, '/caja');
-	}
+	if (locals.user) redirect(303, cajaHome(locals.user.role));
 };
 
 export const actions = {
@@ -41,7 +36,7 @@ export const actions = {
 			});
 		}
 
-		if (![...CAJA_LOCAL_ROLES, ...CAJA_DISTRIB_ROLES].includes(role)) {
+		if (!CAJA_ROLES.includes(role)) {
 			return fail(403, {
 				username,
 				error: 'Tu usuario no tiene acceso a la caja.'
@@ -55,10 +50,6 @@ export const actions = {
 			maxAge: 60 * 60 * 24 * 7
 		});
 
-		if (role === 'CAJERO_DISTRIBUIDORA') {
-			redirect(303, '/caja/distribuidora');
-		}
-
-		redirect(303, '/caja');
+		redirect(303, cajaHome(role));
 	}
 } satisfies Actions;

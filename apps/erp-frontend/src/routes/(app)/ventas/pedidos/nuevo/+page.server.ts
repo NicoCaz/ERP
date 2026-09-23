@@ -1,13 +1,17 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { superValidate } from 'sveltekit-superforms';
-import { zod } from 'sveltekit-superforms/adapters';
 import { z } from 'zod';
 import { orderService } from '$lib/server/orders';
 import { clientService } from '$lib/server/clients';
 import { catalogService } from '$lib/server/catalog';
 import type { PageServerLoad, Actions } from './$types';
 
-import { createOrderSchema } from './schema';
+const createOrderSchema = z.object({
+	clientId: z.string({ required_error: 'Debes seleccionar un cliente' }).uuid('Debes seleccionar un cliente'),
+	cartJson: z.string().min(10, 'El carrito no puede estar vacío'),
+	notes: z.string().optional().transform((v) => v || undefined),
+	paymentMethod: z.enum(['CASH', 'CARD', 'TRANSFER', 'ACCOUNT']).default('CASH'),
+	status: z.enum(['PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED']).default('CONFIRMED')
+});
 
 export const load: PageServerLoad = async ({ locals }) => {
 	if (locals.user?.role === 'ADMIN') {
@@ -16,58 +20,46 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 	// Los dos son selectores: necesitan la lista completa, no la primera pagina.
 	const [{ data: clients }, { data: products }] = await Promise.all([
-		clientService.findAll({ active: true, limit: 10_000 }).catch(() => ({ data: [] })),
-		catalogService.getProducts({ limit: 10_000 }).catch(() => ({ data: [] }))
+		clientService.findAll({ active: true, limit: 10_000 }),
+		catalogService.getProducts({ limit: 10_000 })
 	]);
 
-	// @ts-expect-error Zod version mismatch
-	const form = await superValidate<z.infer<typeof createOrderSchema>, any>(zod(createOrderSchema));
-
-	return {
-		form,
-		clients,
-		products
-	};
+	return { clients, products };
 };
 
 export const actions: Actions = {
 	default: async ({ request, locals }) => {
-		// @ts-expect-error Zod version mismatch
-		const form = await superValidate<z.infer<typeof createOrderSchema>, any>(request, zod(createOrderSchema));
-
-		if (!form.valid) {
-			return fail(400, { form, error: "" });
-		}
+		const values = Object.fromEntries(await request.formData()) as Record<string, string>;
+		const parsed = createOrderSchema.safeParse(values);
+		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
+		const form = parsed.data;
 
 		try {
-			const items = JSON.parse(form.data.cartJson);
+			const items = JSON.parse(form.cartJson);
 			if (!Array.isArray(items) || items.length === 0) {
 				throw new Error("El carrito está vacío");
 			}
 
 			// Calcular total provisorio (el servidor hace el cálculo final, pero requerimos el pago)
-			const total = items.reduce((acc: number, item: any) => acc + (item.quantity * (item.unitPrice || 0)), 0);
+			const total = items.reduce((acc: number, item: { quantity: number; unitPrice?: number }) => acc + (item.quantity * (item.unitPrice || 0)), 0);
 
 			await orderService.createOrder(
 				{
-					clientId: form.data.clientId,
+					clientId: form.clientId,
 					items,
-					notes: form.data.notes,
-					status: form.data.status as any,
+					notes: form.notes,
+					status: form.status,
 					payments: [
 						{
-							method: form.data.paymentMethod,
+							method: form.paymentMethod,
 							amount: total
 						}
 					]
 				},
 				locals.user?.id
 			);
-		} catch (err: any) {
-			return fail(400, {
-				form,
-				error: err.message || 'Error al procesar la orden'
-			});
+		} catch (err) {
+			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al procesar la orden' });
 		}
 
 		redirect(303, '/ventas/pedidos');

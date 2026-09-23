@@ -4,13 +4,21 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import DownloadIcon from "@lucide/svelte/icons/download";
-	import type { PageData } from './$types';
+	import PageHeader from "$lib/components/page-header.svelte";
+	import { formatMoney } from "$lib/format-price";
+	import { PAYMENT_LABELS } from "$lib/labels";
 
-	let { data }: { data: PageData } = $props();
+	let { data } = $props();
 
-	let fromDate = $state(data.from);
-	let toDate = $state(data.to);
-	let dayDate = $state(data.dailyBreakdown.date);
+	const translateMethod = (method: string) => PAYMENT_LABELS[method] || method;
+
+	const kpis = $derived([
+		{ label: 'Ingresos', value: formatMoney(data.report.totalRevenue) },
+		{ label: 'Ganancia', value: formatMoney(data.report.totalProfit) },
+		{ label: 'Margen %', value: `${data.report.marginPercent.toFixed(1)}%` },
+		{ label: 'Ticket Promedio', value: formatMoney(data.report.averageTicket) },
+		{ label: 'Cantidad de Ventas', value: data.report.totalSales }
+	]);
 
 	function translateSegment(segment: string): string {
 		const map: Record<string, string> = {
@@ -22,35 +30,10 @@
 		return map[segment] || segment;
 	}
 
-	function applyDayFilter() {
-		const params = new URLSearchParams(window.location.search);
-		params.set('day', dayDate);
-		window.location.href = `/reportes?${params.toString()}`;
-	}
-
-	function formatMoney(value: number): string {
-		return '$' + Number(value).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-	}
-
-	function translateMethod(method: string): string {
-		const map: Record<string, string> = {
-			CASH: 'Efectivo',
-			CARD: 'Tarjeta',
-			TRANSFER: 'Transferencia',
-			ACCOUNT: 'Cuenta Corriente'
-		};
-		return map[method] || method;
-	}
-
-	function applyFilter() {
-		const params = new URLSearchParams({ from: fromDate, to: toDate });
-		window.location.href = `/reportes?${params.toString()}`;
-	}
-
 	function exportCSV() {
 		const rows: string[] = [];
 		rows.push('Reporte de Ventas');
-		rows.push(`Periodo: ${fromDate} a ${toDate}`);
+		rows.push(`Periodo: ${data.from} a ${data.to}`);
 		rows.push('');
 
 		rows.push('Resumen');
@@ -88,82 +71,51 @@
 	}
 </script>
 
-<div class="flex items-center justify-between mb-4">
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Reportes</h2>
-		<p class="text-muted-foreground">Resumen de ventas y métricas del negocio.</p>
-	</div>
+<PageHeader title="Reportes" description="Resumen de ventas y métricas del negocio." class="mb-4">
 	<Button onclick={exportCSV} variant="outline">
 		<DownloadIcon class="mr-2 h-4 w-4" />
 		Exportar Excel
 	</Button>
-</div>
+</PageHeader>
 
-<div class="flex items-end gap-4 mb-6">
+<form method="GET" class="flex items-end gap-4 mb-6">
 	<div class="space-y-1">
 		<label for="from-date" class="text-sm font-medium">Desde</label>
-		<Input id="from-date" type="date" bind:value={fromDate} />
+		<Input id="from-date" name="from" type="date" value={data.from} />
 	</div>
 	<div class="space-y-1">
 		<label for="to-date" class="text-sm font-medium">Hasta</label>
-		<Input id="to-date" type="date" bind:value={toDate} />
+		<Input id="to-date" name="to" type="date" value={data.to} />
 	</div>
-	<Button onclick={applyFilter}>Aplicar</Button>
-</div>
+	<Button type="submit">Aplicar</Button>
+</form>
 
 <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-6">
-	<Card.Root>
-		<Card.Header class="pb-2">
-			<Card.Description>Ingresos</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<p class="text-2xl font-bold">{formatMoney(data.report.totalRevenue)}</p>
-		</Card.Content>
-	</Card.Root>
-	<Card.Root>
-		<Card.Header class="pb-2">
-			<Card.Description>Ganancia</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<p class="text-2xl font-bold">{formatMoney(data.report.totalProfit)}</p>
-		</Card.Content>
-	</Card.Root>
-	<Card.Root>
-		<Card.Header class="pb-2">
-			<Card.Description>Margen %</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<p class="text-2xl font-bold">{data.report.marginPercent.toFixed(1)}%</p>
-		</Card.Content>
-	</Card.Root>
-	<Card.Root>
-		<Card.Header class="pb-2">
-			<Card.Description>Ticket Promedio</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<p class="text-2xl font-bold">{formatMoney(data.report.averageTicket)}</p>
-		</Card.Content>
-	</Card.Root>
-	<Card.Root>
-		<Card.Header class="pb-2">
-			<Card.Description>Cantidad de Ventas</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<p class="text-2xl font-bold">{data.report.totalSales}</p>
-		</Card.Content>
-	</Card.Root>
+	{#each kpis as kpi (kpi.label)}
+		<Card.Root>
+			<Card.Header class="pb-2">
+				<Card.Description>{kpi.label}</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				<p class="text-2xl font-bold">{kpi.value}</p>
+			</Card.Content>
+		</Card.Root>
+	{/each}
 </div>
 
 <div class="mb-6">
 	<div class="flex items-end justify-between mb-3">
 		<h3 class="text-lg font-semibold">Resumen del Día por Tipo de Venta</h3>
-		<div class="flex items-end gap-4">
+		<!-- Conserva el rango: solo cambia el día -->
+		<form method="GET" class="flex items-end gap-4">
+			<input type="hidden" name="from" value={data.from} />
+			<input type="hidden" name="to" value={data.to} />
 			<div class="space-y-1">
 				<label for="day-date" class="text-sm font-medium">Día</label>
-				<Input id="day-date" type="date" bind:value={dayDate} />
+				<Input id="day-date" name="day" type="date" value={data.dailyBreakdown.date} />
 			</div>
-			<Button onclick={applyDayFilter} size="sm">Ver día</Button>
-		</div>
+			<Button type="submit" size="sm">Ver día</Button>
+		</form>
 	</div>
 	<div class="rounded-md border bg-card">
 		<Table.Root>

@@ -17,7 +17,11 @@
 	import VolumeXIcon from '@lucide/svelte/icons/volume-x';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { VoiceAssistant, isSpeechRecognitionSupported } from '$lib/voice/voice-assistant.svelte';
+	import {
+		VoiceAssistant,
+		isSpeechRecognitionSupported,
+		type VoiceAssistantStatus
+	} from '$lib/voice/voice-assistant.svelte';
 	import { onDestroy } from 'svelte';
 
 	type ToolCall = {
@@ -29,7 +33,7 @@
 	type Msg =
 		| { role: 'user'; content: string }
 		| { role: 'assistant'; content: string | null; tool_calls?: ToolCall[] }
-		| { role: 'tool'; tool_call_id: string; content: string; description?: string };
+		| { role: 'tool'; tool_call_id: string; content: string };
 
 	let messages = $state<Msg[]>([]);
 	let input = $state('');
@@ -40,25 +44,37 @@
 	let isMicAvailable = $state(false);
 
 	const assistant = new VoiceAssistant({
-		voice: 'nova',
-		language: 'es-AR',
-		autoSendDelayMs: 1000,
 		onSendMessage: async (spokenText) => {
 			const reply = await send(spokenText);
 			return reply || undefined;
 		},
 		onTranscriptChange: (text) => {
 			input = text;
-			adjustTextareaHeight();
 		}
 	});
+
+	const STATUS_STYLE: Record<VoiceAssistantStatus, { dot: string; mic: string }> = {
+		listening: {
+			dot: 'bg-red-500',
+			mic: 'bg-red-500 text-white shadow-xs ring-2 ring-red-400 ring-offset-1 animate-pulse'
+		},
+		speaking: {
+			dot: 'bg-emerald-500',
+			mic: 'bg-emerald-500 text-white shadow-xs ring-2 ring-emerald-400 ring-offset-1 animate-pulse'
+		},
+		processing: { dot: 'bg-purple-500', mic: 'bg-purple-500 text-white animate-spin' },
+		idle: {
+			dot: 'bg-purple-500',
+			mic: 'border border-border/80 bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60'
+		}
+	};
 
 	$effect(() => {
 		isMicAvailable = isSpeechRecognitionSupported();
 	});
 
 	onDestroy(() => {
-		assistant.destroy();
+		assistant.cancelListening();
 	});
 
 	let scrollContainer = $state<HTMLDivElement | null>(null);
@@ -112,12 +128,6 @@
 		}
 	});
 
-	function adjustTextareaHeight() {
-		if (!textareaEl) return;
-		textareaEl.style.height = 'auto';
-		textareaEl.style.height = `${Math.min(textareaEl.scrollHeight, 120)}px`;
-	}
-
 	function renderMarkdown(raw: string | null): string {
 		if (!raw) return '';
 		try {
@@ -133,7 +143,6 @@
 
 		error = null;
 		input = '';
-		if (textareaEl) textareaEl.style.height = 'auto';
 
 		const newHistory: Msg[] = [...messages, { role: 'user', content: text }];
 		messages = newHistory;
@@ -149,16 +158,7 @@
 			const res = await fetch('/api/chat', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					messages: newHistory.map((m) => {
-						if (m.role === 'user') return { role: 'user', content: m.content };
-						if (m.role === 'assistant')
-							return { role: 'assistant', content: m.content, tool_calls: m.tool_calls };
-						if (m.role === 'tool')
-							return { role: 'tool', tool_call_id: m.tool_call_id, content: m.content };
-						return m;
-					})
-				})
+				body: JSON.stringify({ messages: newHistory })
 			});
 
 			if (!res.ok || !res.body) {
@@ -238,16 +238,6 @@
 		return currentAssistantText;
 	}
 
-	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Enter' && !e.shiftKey) {
-			e.preventDefault();
-			if (assistant.status === 'listening') {
-				assistant.cancelListening();
-			}
-			send();
-		}
-	}
-
 	function resetChat() {
 		messages = [];
 		error = null;
@@ -255,10 +245,7 @@
 		if (assistant.status !== 'idle') {
 			assistant.cancelListening();
 		}
-		if (textareaEl) {
-			textareaEl.style.height = 'auto';
-			textareaEl.focus();
-		}
+		textareaEl?.focus();
 	}
 </script>
 
@@ -421,18 +408,10 @@
 				<div class="flex items-center gap-2 overflow-hidden mr-2">
 					<div class="relative flex h-3 w-3 shrink-0 items-center justify-center">
 						<span
-							class="absolute inline-flex h-full w-full rounded-full opacity-75 {assistant.status === 'listening'
-								? 'animate-ping bg-red-500'
-								: assistant.status === 'speaking'
-									? 'animate-ping bg-emerald-500'
-									: 'animate-ping bg-purple-500'}"
+							class="absolute inline-flex h-full w-full rounded-full opacity-75 animate-ping {STATUS_STYLE[assistant.status].dot}"
 						></span>
 						<span
-							class="relative inline-flex h-2 w-2 rounded-full {assistant.status === 'listening'
-								? 'bg-red-500'
-								: assistant.status === 'speaking'
-									? 'bg-emerald-500'
-									: 'bg-purple-500'}"
+							class="relative inline-flex h-2 w-2 rounded-full {STATUS_STYLE[assistant.status].dot}"
 						></span>
 					</div>
 
@@ -461,7 +440,7 @@
 					{#if assistant.status === 'speaking'}
 						<button
 							type="button"
-							onclick={assistant.interrupt}
+							onclick={assistant.cancelListening}
 							class="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 transition-colors hover:bg-emerald-500/20 cursor-pointer"
 						>
 							<SquareIcon class="size-2.5" />
@@ -494,13 +473,17 @@
 			<textarea
 				bind:this={textareaEl}
 				bind:value={input}
-				oninput={adjustTextareaHeight}
-				onkeydown={handleKeydown}
+				onkeydown={(e) => {
+					if (e.key === 'Enter' && !e.shiftKey) {
+						e.preventDefault();
+						e.currentTarget.form?.requestSubmit();
+					}
+				}}
 				placeholder={assistant.status === 'listening'
 					? 'Escuchando... (tocá el mic para enviar)'
 					: 'Hacé una pregunta sobre ventas, stock, clientes... (Enter)'}
 				rows="1"
-				class="min-h-10 max-h-32 w-full resize-none bg-transparent px-2.5 py-2 text-xs sm:text-sm placeholder:text-muted-foreground/70 focus:outline-none"
+				class="field-sizing-content min-h-10 max-h-32 w-full resize-none bg-transparent px-2.5 py-2 text-xs sm:text-sm placeholder:text-muted-foreground/70 focus:outline-none"
 			></textarea>
 
 			{#if isMicAvailable}
@@ -510,7 +493,7 @@
 						if (assistant.status === 'idle') {
 							assistant.startListening();
 						} else if (assistant.status === 'speaking') {
-							assistant.interrupt();
+							assistant.cancelListening();
 						} else if (assistant.status === 'listening') {
 							if (assistant.transcript.trim()) {
 								assistant.submitNow();
@@ -525,13 +508,7 @@
 						: assistant.status === 'speaking'
 							? 'Cortar voz del asistente'
 							: 'Enviar lo hablado'}
-					class="flex size-9 shrink-0 items-center justify-center rounded-lg transition-all cursor-pointer {assistant.status === 'listening'
-						? 'bg-red-500 text-white shadow-xs ring-2 ring-red-400 ring-offset-1 animate-pulse'
-						: assistant.status === 'speaking'
-							? 'bg-emerald-500 text-white shadow-xs ring-2 ring-emerald-400 ring-offset-1 animate-pulse'
-							: assistant.status === 'processing'
-								? 'bg-purple-500 text-white animate-spin'
-								: 'border border-border/80 bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60'}"
+					class="flex size-9 shrink-0 items-center justify-center rounded-lg transition-all cursor-pointer {STATUS_STYLE[assistant.status].mic}"
 				>
 					{#if assistant.status === 'listening'}
 						<MicIcon class="size-4" />

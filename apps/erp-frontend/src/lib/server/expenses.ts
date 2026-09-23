@@ -1,10 +1,8 @@
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
-import { endOfDay } from './date';
 
 type ExpenseCategory = (typeof schema.expenseCategoryEnum.enumValues)[number];
-
 
 export const expenseService = {
   async create(data: { category: ExpenseCategory; amount: number; description: string; date?: string }) {
@@ -21,34 +19,16 @@ export const expenseService = {
     return expense;
   },
 
-  async findAll(filters: {
-    page?: number;
-    limit?: number;
-    category?: string;
-    from?: string;
-    to?: string;
-    status?: string;
-  } = {}) {
-    const { page = 1, limit = 50, category, from, to, status } = filters;
+  async findAll(filters: { page?: number; limit?: number } = {}) {
+    const { page = 1, limit = 50 } = filters;
     const offset = (page - 1) * limit;
 
-    const conditions = [];
-    if (category) conditions.push(eq(schema.expenses.category, category as ExpenseCategory));
-    if (status) conditions.push(eq(schema.expenses.status, status as any));
-    if (from) conditions.push(gte(schema.expenses.date, new Date(from)));
-    if (to) conditions.push(lte(schema.expenses.date, endOfDay(to)));
-    const where = conditions.length ? and(...conditions) : undefined;
-
     const data = await db.query.expenses.findMany({
-      where,
       orderBy: desc(schema.expenses.date),
       limit,
       offset,
     });
-    const [{ value: total }] = await db
-      .select({ value: sql<number>`count(*)::int` })
-      .from(schema.expenses)
-      .where(where);
+    const total = await db.$count(schema.expenses);
 
     return { data, total, page, limit };
   },

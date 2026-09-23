@@ -40,30 +40,8 @@ export const offersService = {
     });
   },
 
-  async getOfferById(id: string) {
-    const offer = await db.query.offers.findFirst({
-      where: eq(schema.offers.id, id),
-      with: {
-        items: {
-          with: {
-            product: {
-              columns: { id: true, name: true },
-              with: { prices: { with: { priceTier: true } } },
-            },
-          },
-        },
-      },
-    });
-    if (!offer) throw OfferNotFoundError();
-    return offer;
-  },
-
   async createOffer(data: OfferDataInput) {
-    if (!data.items.length) throw OfferNeedsItemsError();
-
-    const created = await this.createOffers([data]);
-    const offer = created[0];
-    if (!offer) throw OfferNeedsItemsError();
+    const [offer] = await this.createOffers([data]);
     return offer;
   },
 
@@ -82,7 +60,7 @@ export const offersService = {
             totalPrice: String(data.totalPrice ?? 0),
             discountType: data.discountType ?? 'FIXED',
             payQuantity: data.payQuantity ?? null,
-            discountPercent: data.discountPercent !== undefined && data.discountPercent !== null ? String(data.discountPercent) : null,
+            discountPercent: data.discountPercent != null ? String(data.discountPercent) : null,
             updatedAt: now,
           })
           .returning();
@@ -100,38 +78,6 @@ export const offersService = {
     });
   },
 
-  async updateOffer(id: string, data: OfferDataInput) {
-    if (!data.items.length) throw OfferNeedsItemsError();
-
-    return db.transaction(async (tx) => {
-      const [offer] = await tx
-        .update(schema.offers)
-        .set({
-          name: data.name,
-          type: data.type,
-          totalPrice: String(data.totalPrice ?? 0),
-          discountType: data.discountType ?? 'FIXED',
-          payQuantity: data.payQuantity ?? null,
-          discountPercent: data.discountPercent !== undefined && data.discountPercent !== null ? String(data.discountPercent) : null,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.offers.id, id))
-        .returning();
-      if (!offer) throw OfferNotFoundError();
-
-      await tx.delete(schema.offerItems).where(eq(schema.offerItems.offerId, id));
-      await tx.insert(schema.offerItems).values(
-        data.items.map((item) => ({
-          offerId: id,
-          productId: item.productId,
-          quantity: item.quantity,
-        })),
-      );
-
-      return offer;
-    });
-  },
-
   async setOfferActive(id: string, isActive: boolean) {
     const [offer] = await db
       .update(schema.offers)
@@ -140,16 +86,5 @@ export const offersService = {
       .returning();
     if (!offer) throw OfferNotFoundError();
     return offer;
-  },
-
-  // Ofertas cuyas cantidades requeridas están todas cubiertas por el carrito actual.
-  // ponytail: exige quantity exacta por producto (no partición de una línea entre oferta+precio normal).
-  async getApplicableOffers(cartItems: Array<{ productId: string; quantity: number }>) {
-    const active = await this.getOffers(false);
-    const cartQty = new Map(cartItems.map((c) => [c.productId, c.quantity]));
-
-    return active.filter((offer) =>
-      offer.items.every((item) => (cartQty.get(item.productId) ?? 0) >= item.quantity),
-    );
   },
 };

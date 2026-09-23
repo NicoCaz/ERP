@@ -1,42 +1,40 @@
 <script lang="ts">
-	import * as Form from "$lib/components/ui/form/index.js";
+	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
-	import { offerSchema } from "./schema";
-	import { superForm } from "sveltekit-superforms";
-	import { zodClient } from "sveltekit-superforms/adapters";
-	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import TrashIcon from "@lucide/svelte/icons/trash-2";
 	import SparklesIcon from "@lucide/svelte/icons/sparkles";
 	import PackageIcon from "@lucide/svelte/icons/package";
 	import LayersIcon from "@lucide/svelte/icons/layers";
 	import EntityCombobox, { toProductItems } from "$lib/components/entity-combobox.svelte";
+	import PageHeader from "$lib/components/page-header.svelte";
+	import FieldError, { invalid } from "$lib/components/field-error.svelte";
+	import { formatMoney } from "$lib/format-price";
+	import { round2 } from "$lib/utils";
+	import { listPrice } from "../list-price";
+	import type { PageData } from "./$types";
 
-	import type { z } from "zod";
+	type Product = PageData["products"][number];
+	type ComboRow = { product: Product; quantity: number };
+	type ScaleRow = { product: Product; quantity: number; totalPrice: number };
 
-	type ComboRow = { product: { id: string; name: string; price?: string | number }; quantity: number };
-	type ScaleRow = { product: { id: string; name: string }; quantity: number; totalPrice: number };
-
-	let { data, form: pageForm } = $props();
+	let { data, form } = $props();
 
 	const productItems = $derived(toProductItems(data.products));
 
-	// svelte-ignore state_referenced_locally
-	const form = superForm<z.infer<typeof offerSchema>>(data.form as any, {
-		// @ts-expect-error Zod version mismatch
-		validators: zodClient(offerSchema)
-	});
+	// Modalidad: el server deriva type/discountType a partir de esto.
+	const MODES = [
+		{ id: "PROMO_PAY_X", icon: SparklesIcon, title: "Promo 3x2 / Lleva X Paga Y", text: "Atada al precio de lista del producto. Se actualiza sola si el precio cambia." },
+		{ id: "COMBO", icon: PackageIcon, title: "Combo de productos", text: "Varios productos distintos juntos. A precio fijo o con % de descuento atado." },
+		{ id: "QTY_BREAK", icon: LayersIcon, title: "Escala de cantidad fija", text: "Mismo producto con precio fijo en pesos por volumen (ej. 6 x $15.000)." }
+	] as const;
+	const PRESETS = [[3, 2], [2, 1], [4, 3], [6, 5]] as const;
 
-	const { form: formData, enhance } = form;
-
-	// Modo de creación:
-	// 'PROMO_PAY_X' = Estilo 3x2 (Llevá X Pagá Y atado al precio de lista)
-	// 'COMBO' = Combo de varios productos (precio fijo o % atado)
-	// 'QTY_BREAK' = Escalas por cantidad a precio fijo
-	let mode = $state<'PROMO_PAY_X' | 'COMBO' | 'QTY_BREAK'>('PROMO_PAY_X');
+	let mode = $state<(typeof MODES)[number]["id"]>("PROMO_PAY_X");
+	let name = $state("");
 
 	// --- Estado Promo 3x2 ---
 	let promoProductId = $state("");
@@ -44,28 +42,19 @@
 	let promoPayQty = $state(2);
 	let promoNameManuallyEdited = $state(false);
 
-	const selectedPromoProd = $derived(
-		promoProductId ? data.products.find((p: { id: string; price?: any; name: string }) => p.id === promoProductId) : null
-	);
-
-	function setPromoPreset(buy: number, pay: number) {
-		promoBuyQty = buy;
-		promoPayQty = pay;
-		if (!promoNameManuallyEdited && selectedPromoProd) {
-			$formData.name = `${promoBuyQty}x${promoPayQty} ${selectedPromoProd.name}`;
-		}
-	}
+	const selectedPromoProd = $derived(promoProductId ? findProduct(promoProductId) : undefined);
 
 	$effect(() => {
-		if (mode === 'PROMO_PAY_X' && selectedPromoProd && !promoNameManuallyEdited) {
-			$formData.name = `${promoBuyQty}x${promoPayQty} ${selectedPromoProd.name}`;
+		if (mode === "PROMO_PAY_X" && selectedPromoProd && !promoNameManuallyEdited) {
+			name = `${promoBuyQty}x${promoPayQty} ${selectedPromoProd.name}`;
 		}
 	});
 
 	// --- Estado Combo ---
 	let comboItems = $state<ComboRow[]>([]);
-	let comboPriceMode = $state<'FIXED' | 'PERCENTAGE'>('FIXED');
+	let comboPriceMode = $state<"FIXED" | "PERCENTAGE">("FIXED");
 	let comboDiscountPercent = $state(10);
+	let comboTotalPrice = $state(0);
 	let selectedComboProductId = $state("");
 	let selectedComboQuantity = $state(1);
 
@@ -76,7 +65,7 @@
 	let selectedScalePrice = $state(0);
 
 	function findProduct(id: string) {
-		return data.products.find((p: { id: string }) => p.id === id);
+		return data.products.find((p) => p.id === id);
 	}
 
 	function addComboItem() {
@@ -126,47 +115,24 @@
 		scales = scales.filter((_, i) => i !== index);
 	}
 
-	function resolveProductPrice(product: any): number {
-		if (!product) return 0;
-		if (Array.isArray(product.prices) && product.prices.length > 0) {
-			const def = product.prices.find((p: any) => p.priceTier?.isDefault);
-			return Number(def?.price ?? product.prices[0]?.price ?? 0);
-		}
-		return Number(product.price || 0);
-	}
-
-	function formatMoney(value: number): string {
-		return (
-			"$" +
-			Number(value || 0).toLocaleString("es-AR", {
-				minimumFractionDigits: 2,
-				maximumFractionDigits: 2
-			})
-		);
-	}
-
 	// Cálculos de combo
 	const comboSumListPrices = $derived(
-		comboItems.reduce((sum, item) => {
-			const p = resolveProductPrice(item.product);
-			return sum + p * item.quantity;
-		}, 0)
+		comboItems.reduce((sum, item) => sum + listPrice(item.product) * item.quantity, 0)
 	);
 
 	const comboCalculatedPrice = $derived(
-		comboPriceMode === 'PERCENTAGE'
-			? Math.round(comboSumListPrices * (1 - comboDiscountPercent / 100) * 100) / 100
-			: $formData.totalPrice
+		comboPriceMode === "PERCENTAGE"
+			? round2(comboSumListPrices * (1 - comboDiscountPercent / 100))
+			: comboTotalPrice
 	);
 
-	// Sincronización reactiva con $formData y itemsJson
 	const itemsJson = $derived.by(() => {
-		if (mode === 'PROMO_PAY_X') {
+		if (mode === "PROMO_PAY_X") {
 			return promoProductId
 				? JSON.stringify([{ productId: promoProductId, quantity: promoBuyQty }])
-				: '[]';
+				: "[]";
 		}
-		if (mode === 'COMBO') {
+		if (mode === "COMBO") {
 			return JSON.stringify(comboItems.map((i) => ({ productId: i.product.id, quantity: i.quantity })));
 		}
 		return JSON.stringify(
@@ -178,119 +144,57 @@
 		);
 	});
 
-	$effect(() => {
-		$formData.itemsJson = itemsJson;
-		if (mode === 'PROMO_PAY_X') {
-			$formData.type = 'QTY_BREAK';
-			$formData.discountType = 'PAY_X_GET_Y';
-			$formData.payQuantity = promoPayQty;
-			$formData.discountPercent = undefined;
-			if (selectedPromoProd) {
-				$formData.totalPrice = Math.round(promoPayQty * resolveProductPrice(selectedPromoProd) * 100) / 100;
-			}
-		} else if (mode === 'COMBO') {
-			$formData.type = 'COMBO';
-			$formData.discountType = comboPriceMode;
-			$formData.payQuantity = undefined;
-			$formData.discountPercent = comboPriceMode === 'PERCENTAGE' ? comboDiscountPercent : undefined;
-			if (comboPriceMode === 'PERCENTAGE') {
-				$formData.totalPrice = comboCalculatedPrice;
-			}
-		} else {
-			$formData.type = 'QTY_BREAK';
-			$formData.discountType = 'FIXED';
-			$formData.payQuantity = undefined;
-			$formData.discountPercent = undefined;
-		}
-	});
-
 	const canSubmit = $derived.by(() => {
-		if (mode === 'PROMO_PAY_X') {
+		if (mode === "PROMO_PAY_X") {
 			return Boolean(promoProductId && promoBuyQty > promoPayQty && promoPayQty >= 1);
 		}
-		if (mode === 'COMBO') {
+		if (mode === "COMBO") {
 			return (
 				comboItems.length > 0 &&
-				$formData.name.trim().length >= 3 &&
-				(comboPriceMode === 'PERCENTAGE'
+				name.trim().length >= 3 &&
+				(comboPriceMode === "PERCENTAGE"
 					? comboDiscountPercent > 0 && comboDiscountPercent <= 100
-					: $formData.totalPrice >= 0)
+					: comboTotalPrice >= 0)
 			);
 		}
 		return scales.length > 0;
 	});
 </script>
 
-<div class="flex items-center space-x-4 mb-6">
-	<Button variant="outline" size="icon" href="/catalogo/ofertas">
-		<ChevronLeftIcon class="h-4 w-4" />
-	</Button>
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Nueva Oferta / Combo</h2>
-		<p class="text-muted-foreground">
-			Promociones estilo 3x2 atadas al precio del producto, combos y escalas de cantidad.
-		</p>
-	</div>
-</div>
+<PageHeader
+	title="Nueva Oferta / Combo"
+	description="Promociones estilo 3x2 atadas al precio del producto, combos y escalas de cantidad."
+	back="/catalogo/ofertas"
+/>
 
 <div class="max-w-3xl space-y-6">
 	<!-- Selector de modalidad -->
 	<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-		<button
-			type="button"
-			onclick={() => { mode = 'PROMO_PAY_X'; }}
-			class="flex flex-col items-start p-4 rounded-xl border-2 text-left transition-all {mode === 'PROMO_PAY_X' ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-muted-foreground/30 bg-card'}"
-		>
-			<div class="flex items-center gap-2 mb-1">
-				<SparklesIcon class="h-5 w-5 {mode === 'PROMO_PAY_X' ? 'text-primary' : 'text-muted-foreground'}" />
-				<span class="font-semibold text-sm">Promo 3x2 / Lleva X Paga Y</span>
-			</div>
-			<p class="text-xs text-muted-foreground">
-				Atada al precio de lista del producto. Se actualiza sola si el precio cambia.
-			</p>
-		</button>
-
-		<button
-			type="button"
-			onclick={() => { mode = 'COMBO'; }}
-			class="flex flex-col items-start p-4 rounded-xl border-2 text-left transition-all {mode === 'COMBO' ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-muted-foreground/30 bg-card'}"
-		>
-			<div class="flex items-center gap-2 mb-1">
-				<PackageIcon class="h-5 w-5 {mode === 'COMBO' ? 'text-primary' : 'text-muted-foreground'}" />
-				<span class="font-semibold text-sm">Combo de productos</span>
-			</div>
-			<p class="text-xs text-muted-foreground">
-				Varios productos distintos juntos. A precio fijo o con % de descuento atado.
-			</p>
-		</button>
-
-		<button
-			type="button"
-			onclick={() => { mode = 'QTY_BREAK'; }}
-			class="flex flex-col items-start p-4 rounded-xl border-2 text-left transition-all {mode === 'QTY_BREAK' ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-muted-foreground/30 bg-card'}"
-		>
-			<div class="flex items-center gap-2 mb-1">
-				<LayersIcon class="h-4 w-4 {mode === 'QTY_BREAK' ? 'text-primary' : 'text-muted-foreground'}" />
-				<span class="font-semibold text-sm">Escala de cantidad fija</span>
-			</div>
-			<p class="text-xs text-muted-foreground">
-				Mismo producto con precio fijo en pesos por volumen (ej. 6 x $15.000).
-			</p>
-		</button>
+		{#each MODES as m (m.id)}
+			<button
+				type="button"
+				aria-pressed={mode === m.id}
+				onclick={() => { mode = m.id; }}
+				class="flex flex-col items-start p-4 rounded-xl border-2 text-left transition-all {mode === m.id ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-muted-foreground/30 bg-card'}"
+			>
+				<div class="flex items-center gap-2 mb-1">
+					<m.icon class="h-5 w-5 {mode === m.id ? 'text-primary' : 'text-muted-foreground'}" />
+					<span class="font-semibold text-sm">{m.title}</span>
+				</div>
+				<p class="text-xs text-muted-foreground">{m.text}</p>
+			</button>
+		{/each}
 	</div>
 
 	<form method="POST" use:enhance class="space-y-6">
-		{#if (pageForm as any)?.error}
+		{#if form?.error}
 			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
-				{(pageForm as any).error}
+				{form.error}
 			</div>
 		{/if}
+		<FieldError errors={form?.errors} name="itemsJson" />
 
-		<input type="hidden" name="type" value={$formData.type} />
-		<input type="hidden" name="discountType" value={$formData.discountType} />
-		<input type="hidden" name="payQuantity" value={$formData.payQuantity ?? ''} />
-		<input type="hidden" name="discountPercent" value={$formData.discountPercent ?? ''} />
-		<input type="hidden" name="totalPrice" value={$formData.totalPrice} />
+		<input type="hidden" name="mode" value={mode} />
 		<input type="hidden" name="itemsJson" value={itemsJson} />
 
 		<!-- ==================== MODO 1: PROMO 3x2 (Llevá X Pagá Y) ==================== -->
@@ -327,38 +231,16 @@
 				<div class="space-y-2">
 					<span class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Promociones frecuentes</span>
 					<div class="flex flex-wrap gap-2">
-						<Button
-							type="button"
-							variant={promoBuyQty === 3 && promoPayQty === 2 ? 'default' : 'outline'}
-							size="sm"
-							onclick={() => setPromoPreset(3, 2)}
-						>
-							3x2 <span class="text-[11px] opacity-80 ml-1.5">(Llevá 3, Pagá 2)</span>
-						</Button>
-						<Button
-							type="button"
-							variant={promoBuyQty === 2 && promoPayQty === 1 ? 'default' : 'outline'}
-							size="sm"
-							onclick={() => setPromoPreset(2, 1)}
-						>
-							2x1 <span class="text-[11px] opacity-80 ml-1.5">(Llevá 2, Pagá 1)</span>
-						</Button>
-						<Button
-							type="button"
-							variant={promoBuyQty === 4 && promoPayQty === 3 ? 'default' : 'outline'}
-							size="sm"
-							onclick={() => setPromoPreset(4, 3)}
-						>
-							4x3 <span class="text-[11px] opacity-80 ml-1.5">(Llevá 4, Pagá 3)</span>
-						</Button>
-						<Button
-							type="button"
-							variant={promoBuyQty === 6 && promoPayQty === 5 ? 'default' : 'outline'}
-							size="sm"
-							onclick={() => setPromoPreset(6, 5)}
-						>
-							6x5 <span class="text-[11px] opacity-80 ml-1.5">(Llevá 6, Pagá 5)</span>
-						</Button>
+						{#each PRESETS as [buy, pay] (buy)}
+							<Button
+								type="button"
+								variant={promoBuyQty === buy && promoPayQty === pay ? 'default' : 'outline'}
+								size="sm"
+								onclick={() => { promoBuyQty = buy; promoPayQty = pay; }}
+							>
+								{buy}x{pay} <span class="text-[11px] opacity-80 ml-1.5">(Llevá {buy}, Pagá {pay})</span>
+							</Button>
+						{/each}
 					</div>
 				</div>
 
@@ -383,20 +265,23 @@
 						<div class="relative">
 							<Input
 								id="promo-pay-qty"
+								name="payQuantity"
 								type="number"
 								min="1"
 								max={promoBuyQty - 1}
 								bind:value={promoPayQty}
 								class="text-lg font-bold"
+								{...invalid(form?.errors, "payQuantity")}
 							/>
 							<span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-medium">unidades</span>
 						</div>
+						<FieldError errors={form?.errors} name="payQuantity" />
 					</div>
 				</div>
 
 				<!-- Panel de simulación en vivo -->
 				{#if selectedPromoProd}
-					{@const unitPrice = resolveProductPrice(selectedPromoProd)}
+					{@const unitPrice = listPrice(selectedPromoProd)}
 					{@const normalTotal = promoBuyQty * unitPrice}
 					{@const promoTotal = promoPayQty * unitPrice}
 					{@const savings = normalTotal - promoTotal}
@@ -431,7 +316,8 @@
 					<label for="promo-name" class="text-sm font-medium">Nombre visible en caja y ticket</label>
 					<Input
 						id="promo-name"
-						bind:value={$formData.name}
+						name="name"
+						bind:value={name}
 						oninput={() => { promoNameManuallyEdited = true; }}
 						placeholder="Ej. 3x2 Cerveza Quilmes Clásica 1L"
 					/>
@@ -456,15 +342,20 @@
 						<label for="combo-name" class="text-sm font-semibold">Nombre del combo *</label>
 						<Input
 							id="combo-name"
-							bind:value={$formData.name}
+							name="name"
+							bind:value={name}
 							placeholder="Ej. Combo Fernet Branca + 2 Coca Cola"
+							required
+							{...invalid(form?.errors, "name")}
 						/>
+						<FieldError errors={form?.errors} name="name" />
 					</div>
 
 					<div class="space-y-1.5">
 						<label for="combo-price-mode" class="text-sm font-semibold">Modalidad de precio</label>
 						<select
 							id="combo-price-mode"
+							name="comboPriceMode"
 							bind:value={comboPriceMode}
 							class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
 						>
@@ -479,11 +370,14 @@
 						<label for="combo-total-price" class="text-sm font-semibold">Precio Total del Combo ($) *</label>
 						<Input
 							id="combo-total-price"
+							name="totalPrice"
 							type="number"
 							step="0.01"
-							bind:value={$formData.totalPrice}
+							bind:value={comboTotalPrice}
 							placeholder="Ej. 18000"
+							{...invalid(form?.errors, "totalPrice")}
 						/>
+						<FieldError errors={form?.errors} name="totalPrice" />
 						<p class="text-xs text-muted-foreground">Precio fijo final sin importar cambios en los productos individuales.</p>
 					</div>
 				{:else}
@@ -492,15 +386,18 @@
 						<div class="flex items-center gap-3">
 							<Input
 								id="combo-discount-percent"
+								name="discountPercent"
 								type="number"
 								min="1"
 								max="100"
 								step="0.5"
 								bind:value={comboDiscountPercent}
 								class="w-32 text-lg font-bold"
+								{...invalid(form?.errors, "discountPercent")}
 							/>
 							<span class="text-sm font-medium text-violet-800">% de descuento sobre la suma de los productos</span>
 						</div>
+						<FieldError errors={form?.errors} name="discountPercent" />
 						<div class="flex items-center justify-between text-xs text-violet-800 pt-2 border-t border-violet-200">
 							<span>Suma precios de lista: <strong>{formatMoney(comboSumListPrices)}</strong></span>
 							<span>Precio estimado del combo: <strong class="text-sm text-violet-900">{formatMoney(comboCalculatedPrice)}</strong></span>
@@ -538,7 +435,7 @@
 						<Table.Root>
 							<Table.Body>
 								{#each comboItems as item (item.product.id)}
-									{@const itemPrice = resolveProductPrice(item.product)}
+									{@const itemPrice = listPrice(item.product)}
 									<Table.Row>
 										<Table.Cell class="py-2 font-medium">{item.product.name}</Table.Cell>
 										<Table.Cell class="py-2 text-right text-muted-foreground">{formatMoney(itemPrice)} c/u</Table.Cell>
@@ -586,7 +483,8 @@
 					<label for="scale-name" class="text-sm font-medium">Nombre base (opcional)</label>
 					<Input
 						id="scale-name"
-						bind:value={$formData.name}
+						name="name"
+						bind:value={name}
 						placeholder="Vacío = nombre del producto + cantidad"
 					/>
 				</div>
@@ -658,7 +556,7 @@
 
 		<div class="flex justify-end gap-4">
 			<Button variant="outline" href="/catalogo/ofertas">Cancelar</Button>
-			<Form.Button disabled={!canSubmit}>Crear Oferta</Form.Button>
+			<Button type="submit" disabled={!canSubmit}>Crear Oferta</Button>
 		</div>
 	</form>
 </div>

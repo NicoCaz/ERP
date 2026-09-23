@@ -1,80 +1,28 @@
 <script lang="ts">
+	import { invalidateAll } from "$app/navigation";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import * as Dialog from "$lib/components/ui/dialog/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
-	import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import CameraIcon from "@lucide/svelte/icons/camera";
 	import FileImageIcon from "@lucide/svelte/icons/file-image";
 	import Pagination from "$lib/components/pagination.svelte";
+	import PageHeader from "$lib/components/page-header.svelte";
 	import ReceiptScanModal from "$lib/components/inventory/receipt-scan-modal.svelte";
+	import { formatDateTime, formatMoney } from "$lib/format-price";
 
-	interface PurchaseRecord {
-		id: string;
-		createdAt: string;
-		productName: string;
-		productSku: string;
-		barcode?: string;
-		quantity: number;
-		unitCost: number;
-		subtotal: number;
-		username: string;
-		reference: string;
-		receiptImage?: string | null;
-	}
+	let { data } = $props();
 
-	interface PageData {
-		purchases: PurchaseRecord[];
-		products: any[];
-		categories: any[];
-		total: number;
-		from: string;
-		to: string;
-		page: number;
-		limit: number;
-	}
-
-	let { data }: { data: PageData } = $props();
-
-	let fromDate = $state(data.from);
-	let toDate = $state(data.to);
 	let scanModalOpen = $state(false);
 	let viewingReceipt = $state<{ image: string; reference?: string } | null>(null);
-
-	const pageUrl = (page: number) => `/inventario/compras?from=${data.from}&to=${data.to}&page=${page}&limit=${data.limit}`;
-
-	function applyFilter() {
-		const params = new URLSearchParams({ from: fromDate, to: toDate });
-		window.location.href = `/inventario/compras?${params.toString()}`;
-	}
-
-	function formatDate(dateStr: string): string {
-		return new Date(dateStr).toLocaleDateString('es-AR', {
-			day: '2-digit',
-			month: '2-digit',
-			year: 'numeric',
-			hour: '2-digit',
-			minute: '2-digit'
-		});
-	}
-
-	function formatMoney(value: number): string {
-		return '$' + value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-	}
 </script>
 
-<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-	<div class="flex items-center space-x-4">
-		<Button variant="outline" size="icon" href="/inventario">
-			<ChevronLeftIcon class="h-4 w-4" />
-		</Button>
-		<div>
-			<h2 class="text-3xl font-bold tracking-tight">Compras</h2>
-			<p class="text-muted-foreground">Historial de ingresos de mercadería y recálculo de costo promedio (WAC).</p>
-		</div>
-	</div>
-
+<PageHeader
+	title="Compras"
+	description="Historial de ingresos de mercadería y recálculo de costo promedio (WAC)."
+	back="/inventario"
+>
 	<div class="flex items-center gap-2">
 		<Button
 			variant="default"
@@ -90,19 +38,19 @@
 			Carga Manual
 		</Button>
 	</div>
-</div>
+</PageHeader>
 
-<div class="flex items-end gap-4 mb-4">
+<form method="GET" class="flex items-end gap-4 mb-4">
 	<div class="space-y-1">
 		<label for="from-date" class="text-sm font-medium">Desde</label>
-		<Input id="from-date" type="date" bind:value={fromDate} />
+		<Input id="from-date" name="from" type="date" value={data.from} />
 	</div>
 	<div class="space-y-1">
 		<label for="to-date" class="text-sm font-medium">Hasta</label>
-		<Input id="to-date" type="date" bind:value={toDate} />
+		<Input id="to-date" name="to" type="date" value={data.to} />
 	</div>
-	<Button onclick={applyFilter}>Aplicar</Button>
-</div>
+	<Button type="submit">Aplicar</Button>
+</form>
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
@@ -121,7 +69,7 @@
 		<Table.Body>
 			{#each data.purchases as purchase}
 				<Table.Row>
-					<Table.Cell class="text-sm">{formatDate(purchase.createdAt)}</Table.Cell>
+					<Table.Cell class="text-sm">{formatDateTime(purchase.createdAt)}</Table.Cell>
 					<Table.Cell>
 						<div class="font-medium">{purchase.productName}</div>
 						<div class="text-xs text-muted-foreground font-mono">
@@ -160,14 +108,14 @@
 	</Table.Root>
 </div>
 
-<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} />
+<Pagination total={data.total} limit={data.limit} />
 
 <!-- Modal de Escaneo con IA & WAC -->
 <ReceiptScanModal
 	bind:open={scanModalOpen}
 	products={data.products}
 	categories={data.categories}
-	onSuccess={() => window.location.reload()}
+	onSuccess={() => invalidateAll()}
 />
 
 <!-- Modal para ver comprobante guardado -->

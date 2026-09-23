@@ -2,57 +2,24 @@
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
-	import { Input } from "$lib/components/ui/input/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import PackageIcon from "@lucide/svelte/icons/package";
 	import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
 	import Pagination from "$lib/components/pagination.svelte";
-
-	interface InventoryProduct {
-		name: string;
-		sku: string | null;
-		unitLabel: string;
-		minStock?: number;
-		imageUrl?: string;
-	}
-
-	interface InventoryItem {
-		id: string;
-		productId: string;
-		quantity: number;
-		avgCost: string | number;
-		product: InventoryProduct;
-	}
-
-	let { data }: {
-		data: { inventory: InventoryItem[]; total: number; page: number; limit: number; q: string };
-	} = $props();
+	import PageHeader from "$lib/components/page-header.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
+	import { formatMoney } from "$lib/format-price";
 
 	// La busqueda y el paginado son server-side: el inventario entero no entra en una pagina.
-	let lastPage = $derived(Math.max(1, Math.ceil(data.total / data.limit)));
-	const pageUrl = (page: number) =>
-		`/inventario?q=${encodeURIComponent(data.q)}&page=${page}&limit=${data.limit}`;
+	let { data } = $props();
 
 	// Subtotal de las filas visibles, no del inventario completo: el total real esta en /inventario/valorizado.
 	let totalValorizado = $derived(
 		data.inventory.reduce((sum, item) => sum + item.quantity * Number(item.avgCost), 0)
 	);
-
-	function formatMoney(value: number): string {
-		return '$' + value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-	}
-
-	function isLowStock(item: InventoryItem): boolean {
-		const minStock = item.product.minStock;
-		return !!minStock && minStock > 0 && item.quantity < minStock;
-	}
 </script>
 
-<div class="flex items-center justify-between space-y-2 mb-4">
-	<div>
-		<h2 class="text-3xl font-bold tracking-tight">Inventario</h2>
-		<p class="text-muted-foreground">Consulta el stock disponible y el costo promedio de tu mercadería.</p>
-	</div>
+<PageHeader title="Inventario" description="Consulta el stock disponible y el costo promedio de tu mercadería." class="mb-4">
 	<div class="flex items-center space-x-2">
 		<Button href="/inventario/movimientos" variant="outline">
 			<ArrowRightIcon class="mr-2 h-4 w-4" />
@@ -70,23 +37,9 @@
 			Registrar Compra
 		</Button>
 	</div>
-</div>
+</PageHeader>
 
-<form method="GET" class="flex items-center gap-2 py-4">
-	<Input
-		name="q"
-		placeholder="Buscar por SKU o Nombre..."
-		class="max-w-sm"
-		value={data.q}
-	/>
-	<Button type="submit" variant="secondary">Buscar</Button>
-	{#if data.q}
-		<Button variant="ghost" href="/inventario">Limpiar</Button>
-	{/if}
-	<span class="ml-auto text-sm text-muted-foreground">
-		{data.total} producto{data.total === 1 ? '' : 's'}
-	</span>
-</form>
+<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
@@ -124,7 +77,7 @@
 						<span class="text-xs font-normal text-muted-foreground ml-1">{item.product.unitLabel}</span>
 					</Table.Cell>
 					<Table.Cell class="text-right">
-						{formatMoney(Number(item.avgCost))}
+						{formatMoney(item.avgCost)}
 					</Table.Cell>
 					<Table.Cell class="text-right font-medium">
 						{formatMoney(item.quantity * Number(item.avgCost))}
@@ -132,7 +85,7 @@
 					<Table.Cell class="text-right">
 						{#if item.quantity <= 0}
 							<Badge variant="destructive">Sin Stock</Badge>
-						{:else if isLowStock(item)}
+						{:else if item.product.minStock > 0 && item.quantity < item.product.minStock}
 							<Badge variant="destructive" class="bg-red-500 hover:bg-red-600">Stock bajo</Badge>
 						{:else if item.quantity < 10}
 							<Badge variant="secondary" class="bg-yellow-500 hover:bg-yellow-600 text-white">Stock Bajo</Badge>
@@ -159,4 +112,4 @@
 	</Table.Root>
 </div>
 
-<Pagination page={data.page} total={data.total} limit={data.limit} {pageUrl} />
+<Pagination total={data.total} limit={data.limit} />

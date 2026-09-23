@@ -15,14 +15,8 @@
 		"data-highlighted:bg-accent data-highlighted:text-accent-foreground flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm outline-none select-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground sm:min-h-9";
 
 	function initialsFrom(name?: string | null): string {
-		if (!name || typeof name !== "string") return "?";
-		const parts = name.trim().split(/[\s._-]+/).filter(Boolean);
-		const first = parts[0];
-		const second = parts[1];
-		if (first && second) {
-			return `${first[0]}${second[0]}`.toUpperCase();
-		}
-		return (first?.[0] ?? "?").toUpperCase();
+		const parts = typeof name === "string" ? name.trim().split(/[\s._-]+/).filter(Boolean) : [];
+		return parts.slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "?";
 	}
 </script>
 

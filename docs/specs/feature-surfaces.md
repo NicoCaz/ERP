@@ -42,8 +42,8 @@ aplicación**.
 - **Funcionalidad:** misma mecánica de sesión de caja, pero mayorista: cliente
   B2B obligatorio, precios de la lista Mayorista, cobro en efectivo / tarjeta /
   transferencia / **cuenta corriente**, y checkbox de Factura C.
-- **Cómo habla con el servidor:** SPA. `fetch` a `/caja/api/orders` y
-  `/caja/api/clients` vía `src/lib/services/b2b-sales.service.ts`.
+- **Cómo habla con el servidor:** SPA. `fetch` a `/caja/api/orders`; los
+  clientes vienen del `load` de `caja/distribuidora/+page.server.ts`.
 - Reusa `orderService.createOrder`, el mismo que los pedidos B2B del backoffice.
 
 > **Sin límite de crédito.** El diseño original lo mencionaba; no se implementó.

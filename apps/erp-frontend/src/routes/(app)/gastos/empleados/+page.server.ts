@@ -1,5 +1,4 @@
 import { cashSessionService } from '$lib/server/cash-session';
-import { CASH_EMPLOYEES } from '$lib/cash-employees';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -16,7 +15,6 @@ export const load: PageServerLoad = async ({ url }) => {
 	return {
 		payments: result.payments,
 		totals: result.totals,
-		employees: CASH_EMPLOYEES,
 		from,
 		to,
 		payee

@@ -1,47 +1,32 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { superValidate } from 'sveltekit-superforms';
-import { zod } from 'sveltekit-superforms/adapters';
 import { z } from 'zod';
 import { expenseService } from '$lib/server/expenses';
+import { listParams } from '$lib/list-params';
 import type { PageServerLoad, Actions } from './$types';
 
-import { expenseSchema } from './schema';
+const expenseSchema = z.object({
+	category: z.enum(['FUEL', 'UTILITIES', 'RENT', 'SALARIES', 'MAINTENANCE', 'SUPPLIERS', 'OTHER']),
+	amount: z.coerce.number().positive('El monto debe ser mayor a 0'),
+	description: z.string().min(3, 'La descripción debe tener al menos 3 caracteres').max(500),
+	date: z.string().optional()
+});
 
 export const load: PageServerLoad = async ({ url }) => {
-	const page = Number(url.searchParams.get('page')) || 1;
-	const limit = Number(url.searchParams.get('limit')) || 50;
-
-	const result = await expenseService
-		.findAll({ page, limit })
-		.catch(() => ({ data: [], total: 0 }));
-	// @ts-expect-error Zod version mismatch
-	const form = await superValidate<z.infer<typeof expenseSchema>, any>(zod(expenseSchema));
-
-	return {
-		form,
-		expenses: result.data,
-		total: result.total,
-		page,
-		limit
-	};
+	const { page, limit } = listParams(url);
+	const { data: expenses, total } = await expenseService.findAll({ page, limit });
+	return { expenses, total, limit };
 };
 
 export const actions: Actions = {
 	create: async ({ request }) => {
-		// @ts-expect-error Zod version mismatch
-		const form = await superValidate<z.infer<typeof expenseSchema>, any>(request, zod(expenseSchema));
-
-		if (!form.valid) {
-			return fail(400, { form, error: '' });
-		}
+		const values = Object.fromEntries(await request.formData()) as Record<string, string>;
+		const parsed = expenseSchema.safeParse(values);
+		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 
 		try {
-			await expenseService.create(form.data);
-		} catch (err: any) {
-			return fail(400, {
-				form,
-				error: err.message || 'Error al registrar el gasto'
-			});
+			await expenseService.create(parsed.data);
+		} catch (err) {
+			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al registrar el gasto' });
 		}
 
 		redirect(303, '/gastos');
@@ -56,10 +41,8 @@ export const actions: Actions = {
 
 		try {
 			await expenseService.cancel(id);
-		} catch (err: any) {
-			return fail(400, {
-				error: err.message || 'Error al anular el gasto'
-			});
+		} catch (err) {
+			return fail(400, { error: err instanceof Error ? err.message : 'Error al anular el gasto' });
 		}
 
 		redirect(303, '/gastos');
