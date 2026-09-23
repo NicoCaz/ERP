@@ -8,7 +8,7 @@ const CAJA_HOST = 'caja.sededebebidas.com.ar';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const token = event.cookies.get('jwt');
-	event.locals.user = token ? verifyToken(token) : null;
+	event.locals.user = token ? await verifyToken(token) : null;
 	if (token && !event.locals.user) event.cookies.delete('jwt', { path: '/' });
 
 	const host = event.request.headers.get('x-forwarded-host') ?? event.url.hostname;

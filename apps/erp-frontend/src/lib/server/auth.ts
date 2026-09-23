@@ -19,17 +19,28 @@ export function signToken(user: SessionUser): string {
   return jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN as any });
 }
 
-/** Verifies signature + expiry. Returns null on any failure (bad sig, expired, malformed). */
-export function verifyToken(token: string): SessionUser | null {
+/**
+ * Verifica firma + vencimiento y después relee el usuario: uno desactivado (o al
+ * que le cambiaron el rol) queda afuera en el próximo request, no cuando vence el
+ * token. Null ante cualquier falla. Si la base no responde, tira (falla cerrado).
+ * ponytail: una consulta por PK por request; cachear si algún día pesa.
+ */
+export async function verifyToken(token: string): Promise<SessionUser | null> {
+  let sub: unknown;
   try {
     const decoded = jwt.verify(token, env.JWT_SECRET);
-    if (typeof decoded !== "object") return null;
-    // Firmado por signToken: la forma del payload es siempre TokenPayload.
-    const { sub, username, role } = decoded as TokenPayload;
-    return sub && role ? { id: sub, username, role } : null;
+    sub = typeof decoded === "object" ? decoded.sub : undefined;
   } catch {
     return null;
   }
+  if (typeof sub !== "string") return null;
+
+  const [user] = await db
+    .select({ id: schema.users.id, username: schema.users.username, role: schema.users.role, isActive: schema.users.isActive })
+    .from(schema.users)
+    .where(eq(schema.users.id, sub))
+    .limit(1);
+  return user?.isActive ? { id: user.id, username: user.username, role: user.role } : null;
 }
 
 export class InvalidCredentialsError extends Error {

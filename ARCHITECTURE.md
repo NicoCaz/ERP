@@ -105,7 +105,9 @@ CAJERO_DISTRIBUIDORA → Solo caja distribuidora
 ```
 
 Auth: usuario + password (bcrypt) → JWT firmado guardado en una cookie httpOnly
-`jwt`. `hooks.server.ts` la verifica en cada request y llena `locals.user`.
+`jwt`. `hooks.server.ts` la verifica en cada request, **relee el usuario en la base**
+(desactivado = afuera en el próximo request; el rol vale el de la base, no el del
+token) y llena `locals.user`.
 No hay Bearer tokens: el `fetch` de la caja es same-origin y la cookie viaja sola.
 El JWT **nunca** va en `data` de un `load` (dejaría de ser httpOnly en la práctica).
 
