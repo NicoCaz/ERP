@@ -242,7 +242,7 @@ Crear un pedido B2B o una venta POS toca varias tablas de forma atómica.
 │  ROLLBACK automático si cualquier paso falla             │
 │  })                                                      │
 └─────────────────────────────────────────────────────────┘
-   6. (fuera de la tx) Si emitInvoice → arcaService.emitFacturaC
+   6. (fuera de la tx) Si shouldEmitInvoice(payments, emitInvoice) → arcaService.emitFacturaC
 ```
 
 ### Venta POS (`posService.createSale`)
@@ -290,12 +290,18 @@ tira un error a propósito. Falta WSAA + WSFEv1 con firma CMS.
 inserta un comprobante sin declarar origen, se asume simulado y no real. El
 ticket impreso y el resumen detallado avisan cuando el comprobante es simulado.
 
-Cuándo se factura, hoy:
+Cuándo se factura — **una sola regla** para caja local, caja distribuidora y
+pedidos del backoffice (`invoiceMode` / `shouldEmitInvoice` en `src/lib/pos-invoicing.js`,
+la aplica el **servidor**, no el navegador):
 
-| Origen | Regla |
+| Cobro | Comprobante |
 |---|---|
-| Caja Local | Automático si algún cobro **no es efectivo** (tarjeta/QR). Con efectivo puro lo decide el cajero. La decisión la toma el **servidor**, no el navegador |
-| Caja Distribuidora / pedidos B2B | Opt-in explícito (`emitInvoice`) |
+| Tarjeta o QR (aunque sea un tramo de un mixto) | **siempre**, sin opción |
+| Efectivo puro | lo decide el operador (`emitInvoice`) |
+| Transferencia o cuenta corriente (sin tarjeta/QR) | **nunca**, aunque se pida |
+
+Un pedido ya cargado se puede facturar después con **Facturar** en
+`/ventas/pedidos/[id]` (misma regla; reintenta si la factura quedó en `ERROR`).
 
 Detalle y pasos para pasar a real: [`docs/features/facturacion-caja-local.md`](docs/features/facturacion-caja-local.md).
 

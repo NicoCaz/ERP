@@ -3,9 +3,13 @@
 	import * as Table from "$lib/components/ui/table/index.js";
 	import PrinterIcon from "@lucide/svelte/icons/printer";
 	import PageHeader from "$lib/components/page-header.svelte";
-	import { formatDateTime, formatMoney } from "$lib/format-price";
+	import { formatDate, formatDateTime, formatMoney } from "$lib/format-price";
+	import { PAYMENT_LABELS } from "$lib/labels";
+	import { docNumber } from "$lib/day-report.js";
+	import { shouldEmitInvoice } from "$lib/pos-invoicing";
+	import { enhance } from "$app/forms";
 
-	let { data } = $props();
+	let { data, form } = $props();
 	const order = $derived(data.order);
 	const paymentsToDisplay = $derived(order.payments.filter((p) => p.method !== 'ACCOUNT'));
 
@@ -16,6 +20,9 @@
 		CANCELLED: { label: 'Cancelado', class: 'bg-red-100 text-red-800 border-red-200' }
 	};
 	const status = $derived(STATUS[order.status] ?? STATUS.PENDING);
+	const issued = $derived(order.invoices.find((i) => i.status === 'ISSUED'));
+	const lastError = $derived(order.invoices.find((i) => i.status === 'ERROR'));
+	const canInvoice = $derived(!issued && order.status !== 'CANCELLED' && shouldEmitInvoice(order.payments, true));
 </script>
 
 <PageHeader
@@ -39,12 +46,26 @@
 			</select>
 		</form>
 
+		{#if canInvoice}
+			<form method="POST" action="?/facturar" use:enhance>
+				<Button type="submit" variant="outline">Facturar</Button>
+			</form>
+		{/if}
+
 		<Button onclick={() => window.print()}>
 			<PrinterIcon class="mr-2 h-4 w-4" />
 			Imprimir / PDF
 		</Button>
 	</div>
 </PageHeader>
+
+{#if form?.error}
+	<p class="max-w-3xl mx-auto mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 print:hidden" role="alert">{form.error}</p>
+{:else if !issued && lastError}
+	<p class="max-w-3xl mx-auto mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 print:hidden">
+		La factura falló: {lastError.arcaErrorMsg ?? 'error de ARCA'}. Podés reintentar con "Facturar".
+	</p>
+{/if}
 
 <div class="max-w-3xl mx-auto" id="printable-invoice">
 	<div class="border rounded-lg bg-card text-card-foreground shadow-sm p-8 space-y-6 bg-white text-black">
@@ -58,6 +79,13 @@
 				<h2 class="text-xl font-mono font-bold">REMITO / FACTURA</h2>
 				<p class="text-sm text-muted-foreground font-mono mt-1">Nro: {order.id.split('-')[0].toUpperCase()}</p>
 				<p class="text-sm text-muted-foreground mt-1">Fecha: {formatDateTime(order.createdAt)}</p>
+				{#if issued}
+					<p class="text-sm font-mono mt-1">Factura C {docNumber(issued)}</p>
+					<p class="text-xs text-muted-foreground font-mono">CAE {issued.cae} · Vto {issued.caeVto ? formatDate(issued.caeVto) : '-'}</p>
+					{#if issued.isMock}
+						<p class="text-xs font-semibold text-amber-700">Comprobante de prueba — sin validez fiscal</p>
+					{/if}
+				{/if}
 			</div>
 		</div>
 
@@ -125,13 +153,7 @@
 						{#each paymentsToDisplay as payment}
 							<div class="flex justify-between max-w-xs text-sm">
 								<span class="font-medium">
-									{#if payment.method === 'CASH'}
-										Efectivo
-									{:else if payment.method === 'CARD'}
-										Tarjeta
-									{:else if payment.method === 'TRANSFER'}
-										Transferencia Bancaria
-									{/if}
+									{payment.method === 'TRANSFER' ? 'Transferencia Bancaria' : PAYMENT_LABELS[payment.method]}
 								</span>
 								<span class="font-mono font-semibold">
 									{formatMoney(payment.amount)}

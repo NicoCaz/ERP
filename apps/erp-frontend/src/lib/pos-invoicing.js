@@ -7,25 +7,40 @@
  */
 
 /**
- * Todo cobro que no sea efectivo obliga comprobante.
+ * Tarjeta o QR con monto: los unicos cobros que obligan comprobante.
  * @param {ReadonlyArray<{ method: string; amount: string | number }>} payments
  * @returns {boolean}
  */
 export function hasElectronicPayment(payments) {
-  return payments.some((p) => p.method !== 'CASH' && Number(p.amount) > 0);
+  return payments.some((p) => (p.method === 'CARD' || p.method === 'QR') && Number(p.amount) > 0);
 }
 
 /**
- * Regla unica del negocio, evaluada del lado del servidor: si entro algo que no
- * es efectivo el comprobante es obligatorio y el pedido del operador no puede
- * desactivarlo. Con efectivo puro queda a criterio del operador.
+ * Regla unica del negocio: solo se factura tarjeta, QR y el efectivo que el
+ * operador elija.
+ * - 'always': entro tarjeta o QR -> comprobante obligatorio, el operador no puede sacarlo.
+ * - 'optional': efectivo puro -> decide el operador.
+ * - 'never': entro transferencia o cuenta corriente (sin tarjeta/QR) -> no se factura.
+ *
+ * @param {ReadonlyArray<{ method: string; amount: string | number }>} payments
+ * @returns {'always' | 'optional' | 'never'}
+ */
+export function invoiceMode(payments) {
+  if (hasElectronicPayment(payments)) return 'always';
+  return payments.every((p) => p.method === 'CASH' || Number(p.amount) <= 0) ? 'optional' : 'never';
+}
+
+/**
+ * Evaluada del lado del servidor, en toda venta (caja local, distribuidora y
+ * pedidos del backoffice).
  *
  * @param {ReadonlyArray<{ method: string; amount: string | number }>} payments
  * @param {boolean | undefined} requestedByOperator
  * @returns {boolean}
  */
 export function shouldEmitInvoice(payments, requestedByOperator) {
-  return hasElectronicPayment(payments) || requestedByOperator === true;
+  const mode = invoiceMode(payments);
+  return mode === 'always' || (mode === 'optional' && requestedByOperator === true);
 }
 
 /**

@@ -9,7 +9,8 @@ const createOrderSchema = z.object({
 	clientId: z.string({ required_error: 'Debes seleccionar un cliente' }).uuid('Debes seleccionar un cliente'),
 	cartJson: z.string().min(10, 'El carrito no puede estar vacío'),
 	notes: z.string().optional().transform((v) => v || undefined),
-	paymentMethod: z.enum(['CASH', 'CARD', 'TRANSFER', 'ACCOUNT']).default('CASH'),
+	paymentMethod: z.enum(['CASH', 'CARD', 'QR', 'TRANSFER', 'ACCOUNT']).default('CASH'),
+	emitInvoice: z.literal('on').optional(),
 	status: z.enum(['PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED']).default('CONFIRMED')
 });
 
@@ -49,6 +50,7 @@ export const actions: Actions = {
 					items,
 					notes: form.notes,
 					status: form.status,
+					emitInvoice: form.emitInvoice === 'on',
 					payments: [
 						{
 							method: form.paymentMethod,

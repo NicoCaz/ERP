@@ -15,6 +15,7 @@
 	import { Cart } from '$lib/caja-cart.svelte';
 	import { formatMoney } from '$lib/format-price';
 	import { PAYMENT_LABELS } from '$lib/labels';
+	import { invoiceMode } from '$lib/pos-invoicing';
 	import { invalidateAll } from '$app/navigation';
 	import CircleMinusIcon from '@lucide/svelte/icons/circle-minus';
 	import LockIcon from '@lucide/svelte/icons/lock';
@@ -30,7 +31,7 @@
 	};
 
 	// Sin QR: la mayorista cobra con estos cuatro.
-	const PAY_METHODS = ['CASH', 'CARD', 'TRANSFER', 'ACCOUNT'] as const;
+	const PAY_METHODS = ['CASH', 'CARD', 'QR', 'TRANSFER', 'ACCOUNT'] as const;
 
 	let showMovementModal = $state(false);
 	let showCloseModal = $state(false);
@@ -76,6 +77,8 @@
 	let showPayModal = $state(false);
 	let payMethod = $state<(typeof PAY_METHODS)[number]>('CASH');
 	let emitInvoice = $state(false);
+	// Solo informa: el servidor aplica la misma regla (pos-invoicing).
+	const invoice = $derived(invoiceMode([{ method: payMethod, amount: 1 }]));
 	let saleError = $state('');
 	let isSaving = $state(false);
 
@@ -331,10 +334,16 @@
 				{/each}
 			</select>
 
-			<label class="flex cursor-pointer items-center gap-2 rounded-lg border p-3 hover:bg-gray-50">
-				<input type="checkbox" bind:checked={emitInvoice} class="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500" />
-				<span class="text-sm text-gray-700">Emitir Factura C</span>
-			</label>
+			{#if invoice === 'optional'}
+				<label class="flex cursor-pointer items-center gap-2 rounded-lg border p-3 hover:bg-gray-50">
+					<input type="checkbox" bind:checked={emitInvoice} class="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500" />
+					<span class="text-sm text-gray-700">Emitir Factura C</span>
+				</label>
+			{:else}
+				<p class="rounded-lg border p-3 text-sm text-gray-600">
+					{invoice === 'always' ? 'Tarjeta y QR se facturan siempre (Factura C).' : 'Transferencia y cuenta corriente no se facturan.'}
+				</p>
+			{/if}
 
 			{#if saleError}
 				<div class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{saleError}</div>

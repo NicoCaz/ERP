@@ -146,6 +146,7 @@ Lo decide el **servidor** con `shouldEmitInvoice(payments, emitInvoice)`
 | QR | **siempre**, sin opción |
 | Mixto con tramo de tarjeta > 0 | **siempre**, sin opción |
 | Efectivo puro | lo decide el cajero (`emitInvoice`) |
+| Transferencia / cuenta corriente | **nunca** (no existen en la caja local; la regla es compartida con distribuidora y backoffice) |
 
 `emitInvoice` solo se mira cuando el cobro es 100% efectivo: un cliente
 manipulado no puede saltear el comprobante de una venta con tarjeta.

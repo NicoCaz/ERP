@@ -4,6 +4,7 @@ import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { ledgerService } from './ledger';
 import { arcaService } from './arca';
+import { shouldEmitInvoice } from '$lib/pos-invoicing';
 
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
 
@@ -167,7 +168,9 @@ export const orderService = {
       });
     });
 
-    if (input.emitInvoice && order) {
+    // Misma regla que la caja local (pos-invoicing): tarjeta/QR facturan siempre,
+    // efectivo solo si el operador lo pidió, transferencia/cuenta corriente nunca.
+    if (order && shouldEmitInvoice(input.payments, input.emitInvoice)) {
       await arcaService.emitFacturaC(order.id);
     }
 
@@ -275,6 +278,7 @@ export const orderService = {
         items: { with: { product: true } },
         payments: true,
         client: true,
+        invoices: { orderBy: (i, { desc }) => desc(i.createdAt) },
       },
     });
     if (!order) throw OrderNotFoundError();

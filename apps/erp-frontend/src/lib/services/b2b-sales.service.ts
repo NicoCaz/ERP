@@ -18,7 +18,7 @@ export interface CreateOrderItem {
 }
 
 export interface CreateOrderPayment {
-	method: 'CASH' | 'CARD' | 'TRANSFER' | 'ACCOUNT';
+	method: 'CASH' | 'CARD' | 'QR' | 'TRANSFER' | 'ACCOUNT';
 	amount: number;
 }
 

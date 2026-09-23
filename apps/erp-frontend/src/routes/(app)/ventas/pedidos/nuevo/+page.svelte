@@ -10,6 +10,7 @@
 	import PageHeader from "$lib/components/page-header.svelte";
 	import FieldError, { invalid } from "$lib/components/field-error.svelte";
 	import { formatMoney } from "$lib/format-price";
+	import { invoiceMode } from "$lib/pos-invoicing";
 
 	let { data, form } = $props();
 
@@ -17,6 +18,8 @@
 	const productItems = $derived(toProductItems(data.products));
 
 	let paymentMethod = $state("CASH");
+	// La UI solo informa: el servidor aplica la regla igual (pos-invoicing).
+	const invoice = $derived(invoiceMode([{ method: paymentMethod, amount: 1 }]));
 
 	// Estado del carrito (Point of Sale logic)
 	let cart = $state<{ product: any; quantity: number; unitPrice: number; listPrice: number }[]>([]);
@@ -146,9 +149,20 @@
 							<option value="CASH">Efectivo (Pago al Contado)</option>
 							<option value="TRANSFER">Transferencia Bancaria</option>
 							<option value="CARD">Tarjeta de Débito/Crédito</option>
+							<option value="QR">QR</option>
 							<option value="ACCOUNT">Cuenta Corriente (A Plazo)</option>
 						</select>
 						<FieldError errors={form?.errors} name="paymentMethod" />
+						{#if invoice === 'optional'}
+							<label class="flex items-center gap-2 pt-1 text-sm">
+								<input type="checkbox" name="emitInvoice" class="h-4 w-4 rounded border-input" checked={form?.values?.emitInvoice === 'on'} />
+								Emitir Factura C
+							</label>
+						{:else if invoice === 'always'}
+							<p class="pt-1 text-sm text-muted-foreground">Tarjeta y QR se facturan siempre (Factura C).</p>
+						{:else}
+							<p class="pt-1 text-sm text-muted-foreground">Transferencia y cuenta corriente no se facturan.</p>
+						{/if}
 					</div>
 
 					<div class="space-y-2">
