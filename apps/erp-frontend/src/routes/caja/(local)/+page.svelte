@@ -49,9 +49,11 @@
 	});
 	let searchInputEl = $state<HTMLInputElement | null>(null);
 
-	// Monto suelto modal
+	// Producto temporal (F4 o código 2 + Enter): nombre, cantidad y precio libres, sin catálogo.
+	const TEMP_PRODUCT_CODE = '2';
 	let showMontoModal = $state(false);
 	let montoDescription = $state('');
+	let montoQty = $state('1');
 	let montoAmount = $state('');
 
 	// Cobro modal
@@ -93,7 +95,7 @@
 		['Agregar producto', 'Enter'],
 		['Cobrar', 'F2'],
 		['Consultar precio', 'F3'],
-		['Monto suelto', 'F4'],
+		['Producto temporal', 'F4 o 2 + Enter'],
 		['Retiro / pago', 'F6'],
 		['Resúmenes del día', 'F7'],
 		['Limpiar carrito', 'F8'],
@@ -172,10 +174,12 @@
 	// Cierra el diálogo; el foco vuelve al buscador por refocusSearch.
 	function addMontoSuelto() {
 		const amount = parseFloat(montoAmount);
-		if (isNaN(amount) || amount <= 0 || !montoDescription.trim()) return;
-		cart.items.push({ product: null, quantity: 1, description: montoDescription.trim(), unitPrice: amount });
+		const qty = Number(montoQty);
+		if (isNaN(amount) || amount <= 0 || !Number.isInteger(qty) || qty < 1 || !montoDescription.trim()) return;
+		cart.items.push({ product: null, quantity: qty, description: montoDescription.trim(), unitPrice: amount });
 		showMontoModal = false;
 		montoDescription = '';
+		montoQty = '1';
 		montoAmount = '';
 	}
 
@@ -269,7 +273,12 @@
 		if (e.key === 'Enter') {
 			e.preventDefault();
 			if (consultarPrecio) return;
-			if (cart.query.trim() === '' && cart.items.length > 0) {
+			if (cart.query.trim() === TEMP_PRODUCT_CODE) {
+				// debounceSearch con query vacía cancela la búsqueda de "2" que quedó en vuelo.
+				cart.query = '';
+				cart.debounceSearch(0);
+				showMontoModal = true;
+			} else if (cart.query.trim() === '' && cart.items.length > 0) {
 				// Enter con el buscador vacío cobra directo en efectivo exacto. Así funcionaba
 				// antes: el Enter burbujeaba al handler global, que ya veía el cobro abierto.
 				startPayment();
@@ -348,7 +357,7 @@
 						autofocus />
 				</div>
 				<p class="mt-1.5 text-[11px] text-gray-400">
-					Enter=agregar · F2=cobrar · F3=consultar precio · F4=monto suelto · F6=retiro · F7=resúmenes · F8=limpiar · F1=atajos
+					Enter=agregar · F2=cobrar · F3=consultar precio · F4 o 2+Enter=producto temporal · F6=retiro · F7=resúmenes · F8=limpiar · F1=atajos
 				</p>
 			</div>
 
@@ -402,7 +411,7 @@
 					Ticket {#if cart.items.length > 0}<span class="ml-1 text-xs font-normal text-gray-400">({cartItemCount} items)</span>{/if}
 				</h3>
 				<div class="flex items-center gap-2">
-					<button onclick={() => { showMontoModal = true; }} class="text-xs text-blue-600 hover:text-blue-800" title="Monto suelto (F4)">+ Monto</button>
+					<button onclick={() => { showMontoModal = true; }} class="text-xs text-blue-600 hover:text-blue-800" title="Producto temporal (F4 o 2 + Enter)">+ Temporal</button>
 					{#if cart.items.length > 0}
 						<button onclick={clearCart} class="text-xs text-red-500 hover:text-red-700">Limpiar (F8)</button>
 					{/if}
@@ -418,7 +427,7 @@
 							<div class="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50">
 								<div class="min-w-0 flex-1">
 									<p class="truncate text-sm font-medium text-gray-900">{item.description}</p>
-									<p class="text-xs text-gray-400">{formatMoney(item.unitPrice)} c/u {#if !item.product}<span class="text-amber-500">(monto)</span>{/if}</p>
+									<p class="text-xs text-gray-400">{formatMoney(item.unitPrice)} c/u {#if !item.product}<span class="text-amber-500">(temporal)</span>{/if}</p>
 								</div>
 								<QtyStepper quantity={item.quantity} onchange={(qty) => cart.setQuantity(i, qty)} />
 								<span class="w-20 text-right text-sm font-bold text-gray-900">{formatMoney(item.unitPrice * item.quantity)}</span>
@@ -620,18 +629,25 @@
 	<!-- ===================== MODAL MONTO SUELTO ===================== -->
 	<Dialog.Root bind:open={showMontoModal}>
 		<Dialog.Content class="block p-6" onCloseAutoFocus={refocusSearch}>
-			<Dialog.Title class="mb-4 text-lg font-bold">Monto suelto</Dialog.Title>
-			<Dialog.Description class="mb-3 text-xs text-gray-500">Agregá un monto libre al ticket sin asociar a un producto.</Dialog.Description>
+			<Dialog.Title class="mb-4 text-lg font-bold">Producto temporal</Dialog.Title>
+			<Dialog.Description class="mb-3 text-xs text-gray-500">Agregá al ticket un producto que no está cargado en el catálogo.</Dialog.Description>
 			<form novalidate onsubmit={(e) => { e.preventDefault(); addMontoSuelto(); }}>
 				<div class="space-y-3">
 					<div>
-						<label for="monto-desc" class="mb-1 block text-xs font-medium text-gray-500">Descripción</label>
+						<label for="monto-desc" class="mb-1 block text-xs font-medium text-gray-500">Nombre del producto</label>
 						<input id="monto-desc" type="text" bind:value={montoDescription} placeholder="Ej: Servicio de hielo"
 							class="w-full rounded-lg border px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
 					</div>
-					<div>
-						<label for="monto-amount" class="mb-1 block text-xs font-medium text-gray-500">Monto ($)</label>
-						<MoneyInput id="monto-amount" min="0.01" bind:value={montoAmount} />
+					<div class="flex gap-3">
+						<div class="w-24">
+							<label for="monto-qty" class="mb-1 block text-xs font-medium text-gray-500">Cantidad</label>
+							<input id="monto-qty" type="number" min="1" step="1" bind:value={montoQty}
+								class="w-full rounded-lg border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none" />
+						</div>
+						<div class="flex-1">
+							<label for="monto-amount" class="mb-1 block text-xs font-medium text-gray-500">Precio unitario ($)</label>
+							<MoneyInput id="monto-amount" min="0.01" bind:value={montoAmount} />
+						</div>
 					</div>
 				</div>
 				<div class="mt-4 flex gap-2">

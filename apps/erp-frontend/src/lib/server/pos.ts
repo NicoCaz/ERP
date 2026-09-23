@@ -90,8 +90,11 @@ export const posService = {
 
       for (const item of input.items) {
         const resolvedProductId = item.productId;
+        if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+          throw new BusinessError('La cantidad debe ser un entero mayor a 0.', 400, 'INVALID_QUANTITY');
+        }
 
-        // Monto suelto: buscar producto "Monto Ajuste"
+        // Producto temporal / monto suelto: nombre y precio libres sobre "Monto Ajuste"
         if (!resolvedProductId) {
           const montoAjuste = await tx.query.products.findFirst({
             where: eq(schema.products.sku, 'MONTO-AJUSTE'),
@@ -99,6 +102,9 @@ export const posService = {
           if (!montoAjuste) throw PriceNotFoundError('MONTO-AJUSTE');
 
           const price = item.unitPrice ?? 0;
+          if (!Number.isFinite(price) || price <= 0 || !item.description?.trim()) {
+            throw new BusinessError('El producto temporal necesita nombre y precio mayor a 0.', 400, 'INVALID_TEMP_ITEM');
+          }
           resolvedItems.push({
             productId: montoAjuste.id,
             quantity: item.quantity,
