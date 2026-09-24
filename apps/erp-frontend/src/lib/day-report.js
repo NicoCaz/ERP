@@ -16,8 +16,10 @@
  * }} ReportDocument
  * @typedef {{
  *   orderNumber: number; createdAt: Date | string; total: string | number;
+ *   channel: string; cashSessionId: string | null;
  *   items: ReportItem[]; payments: ReportPayment[]; invoices: ReportDocument[];
  * }} ReportSale
+ * @typedef {'LOCAL' | 'DISTRIBUIDORA' | 'BO'} SaleSource
  */
 
 /** Los timestamps se guardan naive en UTC; el resumen se lee en hora argentina (UTC−3, sin DST desde 2009). */
@@ -81,11 +83,20 @@ export function docNumber(inv) {
   return `${String(inv.puntoDeVenta).padStart(4, '0')}-${String(inv.numero ?? 0).padStart(8, '0')}`;
 }
 
+/**
+ * Donde se hizo la venta: cada caja por su canal; sin sesion de caja, el backoffice.
+ * @param {Pick<ReportSale, 'channel' | 'cashSessionId'>} sale
+ * @returns {SaleSource}
+ */
+export function saleSource(sale) {
+  return sale.cashSessionId ? /** @type {SaleSource} */ (sale.channel) : 'BO';
+}
+
 /** @param {number} n */
 const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
- * Totales del dia de las dos cajas, por medio de pago. `amount` ya trae el
+ * Totales del dia por medio de pago. `amount` ya trae el
  * recargo de tarjeta, asi que `charged` es la suma de los medios.
  * @param {ReportSale[]} sales
  */

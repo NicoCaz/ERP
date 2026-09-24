@@ -3,6 +3,7 @@
 	import { Badge, type BadgeVariant } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
+	import FileTextIcon from "@lucide/svelte/icons/file-text";
 	import Pagination from "$lib/components/pagination.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import SearchForm from "$lib/components/search-form.svelte";
@@ -20,6 +21,10 @@
 </script>
 
 <PageHeader title="Pedidos" description="Historial de órdenes de venta." class="mb-4">
+	<Button variant="outline" href="/ventas/resumen">
+		<FileTextIcon class="mr-2 h-4 w-4" />
+		Resumen del día
+	</Button>
 	{#if data.user?.role !== 'ADMIN'}
 		<Button href="/ventas/pedidos/nuevo">
 			<PlusIcon class="mr-2 h-4 w-4" />

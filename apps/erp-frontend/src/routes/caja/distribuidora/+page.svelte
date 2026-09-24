@@ -19,6 +19,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import CircleMinusIcon from '@lucide/svelte/icons/circle-minus';
 	import LockIcon from '@lucide/svelte/icons/lock';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 
 	let { data }: { data: PageData } = $props();
 
@@ -307,6 +308,14 @@
 					>
 						<CircleMinusIcon class="h-5 w-5" />
 					</button>
+					<a
+						href="/caja/distribuidora/resumen"
+						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
+						title="Resumen del día"
+						aria-label="Resumen del día"
+					>
+						<FileTextIcon class="h-5 w-5" />
+					</a>
 					<button
 						onclick={() => { showCloseModal = true; }}
 						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50"

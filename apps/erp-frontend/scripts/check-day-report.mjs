@@ -1,7 +1,7 @@
 // Autochequeo del armado de los resumenes diarios. Sin framework, sin base:
 //   node scripts/check-day-report.mjs
 import assert from 'node:assert/strict';
-import { buildDetailedCsv, cell, docNumber, issuedDoc, summarizeDay } from '../src/lib/day-report.js';
+import { buildDetailedCsv, cell, docNumber, issuedDoc, saleSource, summarizeDay } from '../src/lib/day-report.js';
 
 /** Ventas del 30/08 en hora argentina (los timestamps van naive-UTC, +3h). */
 const sales = [
@@ -55,8 +55,13 @@ assert.equal(cell('dice "hola"'), '"dice ""hola"""', 'la comilla se duplica');
 assert.equal(cell('simple'), 'simple');
 assert.equal(cell(null), '');
 
-// --- resumen del dia (ticket, las dos cajas) ---
-// Venta de la distribuidora cobrada en transferencia: suma al total igual que las de la local.
+// --- origen: cada caja por su canal, sin sesion de caja es backoffice ---
+assert.equal(saleSource({ channel: 'LOCAL', cashSessionId: 's1' }), 'LOCAL');
+assert.equal(saleSource({ channel: 'DISTRIBUIDORA', cashSessionId: 's2' }), 'DISTRIBUIDORA');
+assert.equal(saleSource({ channel: 'DISTRIBUIDORA', cashSessionId: null }), 'BO', 'pedido del backoffice');
+
+// --- resumen del dia (ticket) ---
+// Cobro en transferencia (distribuidora/BO): suma al total igual que el resto.
 const withB2b = [...sales, { ...sales[0], orderNumber: 14, payments: [{ method: 'TRANSFER', amount: '0.10', surcharge: '0.00' }] }];
 const day = summarizeDay(withB2b);
 assert.equal(day.count, 4);

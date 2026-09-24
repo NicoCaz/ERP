@@ -72,7 +72,7 @@ rutas exigen sesión válida (cookie `jwt`) y rol de caja — lo aplica
 |--------|------|-------------|
 | `POST` | `/caja/api/pos/sales` | Crear venta POS |
 | `GET` | `/caja/api/pos/products?q=` | Buscar por barcode/SKU/nombre, con precio y stock |
-| `GET` | `/caja/resumen?date=` | Resumen del día en formato ticket, las dos cajas (página imprimible) |
+| `GET` | `/caja/resumen?date=` · `/caja/distribuidora/resumen?date=` · `/ventas/resumen?date=` | Resumen del día en formato ticket de cada caja y del backoffice, por separado (página imprimible) |
 | `GET` | `/caja/api/pos/day-report?date=` | CSV del resumen detallado (comprobantes, caja local) |
 
 > `posService.findSalesBySession` existe pero **no tiene endpoint ni pantalla**.
@@ -207,13 +207,14 @@ Soporta tres modalidades:
 
 ## Resúmenes del día
 
-Universo común: ventas de ese día hechas en **las dos cajas** (`Order.cashSessionId`
-no nulo: local + distribuidora; lo cargado en el backoffice no pasa por caja), sin
-canceladas (`posService.findSalesByDay`).
+Universo: ventas de ese día sin canceladas (`posService.findSalesByDay`), separadas
+por origen con `saleSource`: cada caja por su canal (`Order.cashSessionId` no nulo),
+y **Backoffice** lo que no pasó por caja (Ventas → Pedidos). Cada origen tiene su
+propio resumen; no se suman entre sí.
 
 | Reporte | Ruta | Contenido |
 |---|---|---|
-| Resumen del día | `/caja/resumen?date=` | Ticket imprimible, mismo molde que el ticket de venta (sale por la impresora del posnet). Cantidad de ventas, Efectivo / Tarjeta / QR (Transferencia y Cuenta Corriente solo si hubo), TOTAL cobrado y recargo incluido. `summarizeDay` |
+| Resumen del día | `/caja/resumen` (F7, caja local) · `/caja/distribuidora/resumen` · `/ventas/resumen` (BO, botón en Pedidos) | Ticket imprimible (`day-summary-ticket.svelte`, load `loadDaySummary`), mismo molde que el ticket de venta (sale por la impresora del posnet). Cantidad de ventas, Efectivo / Tarjeta / QR (Transferencia y Cuenta Corriente solo si hubo), TOTAL cobrado y recargo incluido. `summarizeDay` |
 | Resumen detallado | `/caja/api/pos/day-report?date=` → `resumen-detallado-<fecha>.csv` | Solo caja local, solo comprobantes `ISSUED`: punto de venta, número, fecha, CAE, vencimiento, total, **Origen** (`SIMULADO`/`REAL`). Sección aparte con las emisiones fallidas y su motivo. BOM UTF-8 (sin él, Excel en Windows abre en latin-1) |
 
 ### Corte del día

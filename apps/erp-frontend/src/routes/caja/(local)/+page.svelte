@@ -611,7 +611,7 @@
 				<a href="/caja/resumen?{reportQuery}"
 					class="flex w-full items-center justify-between rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-gray-800 transition-colors">
 					<span>Resumen del día</span>
-					<span class="text-[11px] font-normal text-gray-400">ticket · las dos cajas</span>
+					<span class="text-[11px] font-normal text-gray-400">ticket · esta caja</span>
 				</a>
 				<!-- Descarga directa: el endpoint responde con Content-Disposition. -->
 				<a href="/caja/api/pos/day-report?{reportQuery}" download

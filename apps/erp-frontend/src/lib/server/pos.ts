@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, lt, gte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, lt, gte, ne, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
@@ -229,17 +229,16 @@ export const posService = {
   },
 
   /**
-   * Ventas de las dos cajas (local + distribuidora; lo cargado en el backoffice no
-   * pasa por caja) en un dia calendario argentino. Base de los resumenes diarios:
-   * `invoices` viene incluido para poder separar las declaradas de las que no, sin
-   * una segunda consulta. `argentineDayRangeUtc` valida la fecha.
+   * Todas las ventas de un dia calendario argentino (las dos cajas y el backoffice;
+   * `saleSource` las separa). Base de los resumenes diarios: `invoices` viene
+   * incluido para poder separar las declaradas de las que no, sin una segunda
+   * consulta. `argentineDayRangeUtc` valida la fecha.
    */
   async findSalesByDay(date: string) {
     const { from, to } = argentineDayRangeUtc(date);
 
     return db.query.orders.findMany({
       where: and(
-        isNotNull(schema.orders.cashSessionId),
         ne(schema.orders.status, 'CANCELLED'),
         gte(schema.orders.createdAt, from),
         lt(schema.orders.createdAt, to),
