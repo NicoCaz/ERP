@@ -351,10 +351,16 @@
 
 {:else}
 	<!-- ===================== POS PRINCIPAL ===================== -->
-	<div class="flex flex-1 print:hidden">
+	<!-- data-wholesale también lo lee el header del layout (group-has) para teñirse. -->
+	<div class="flex flex-1 print:hidden" data-wholesale={wholesale || undefined}>
 		<!-- Panel izquierdo: búsqueda y resultados -->
-		<div class="flex w-[55%] flex-col border-r bg-gray-50">
-			<div class="border-b bg-white p-3">
+		<div class="flex w-[55%] flex-col border-r {wholesale ? 'border-amber-300 bg-amber-100' : 'bg-gray-50'}">
+			<div class="border-b p-3 {wholesale ? 'border-amber-300 bg-amber-50' : 'bg-white'}">
+				{#if wholesale}
+					<div class="mb-2 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-white">
+						VENTA MAYORISTA — precios de lista mayorista · <button class="underline" onclick={() => setWholesale(false)}>Volver a minorista (F9)</button>
+					</div>
+				{/if}
 				{#if consultarPrecio}
 					<div class="mb-2 rounded-md bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs font-medium text-amber-700">
 						Modo consultar precio — los productos no se agregan al carrito · <button class="underline" onclick={() => { consultarPrecio = false; }}>Salir (F3)</button>
@@ -419,7 +425,7 @@
 		</div>
 
 		<!-- Panel derecho: carrito -->
-		<div class="flex w-[45%] flex-col bg-white">
+		<div class="flex w-[45%] flex-col {wholesale ? 'bg-amber-50' : 'bg-white'}">
 			<div class="flex items-center justify-between border-b px-4 py-3">
 				<h3 class="text-sm font-bold text-gray-900">
 					Ticket {#if cart.items.length > 0}<span class="ml-1 text-xs font-normal text-gray-400">({cartItemCount} items)</span>{/if}

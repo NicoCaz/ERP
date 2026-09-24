@@ -5,10 +5,12 @@
 	let { children, data }: { children: import('svelte').Snippet; data: LayoutData } = $props();
 </script>
 
-<div class="flex h-svh flex-col print:block">
-	<header class="flex h-11 items-center justify-between border-b bg-white px-4 print:hidden">
+<!-- La página marca data-wholesale en modo mayorista; el header se tiñe solo con CSS. -->
+<div class="group flex h-svh flex-col print:block">
+	<header class="flex h-11 items-center justify-between border-b bg-white px-4 print:hidden group-has-[[data-wholesale]]:border-amber-400 group-has-[[data-wholesale]]:bg-amber-200">
 		<div class="flex items-center gap-3">
 			<span class="text-sm font-bold text-gray-900">Caja Local</span>
+			<span class="hidden rounded bg-amber-500 px-2 py-0.5 text-xs font-bold text-white group-has-[[data-wholesale]]:inline">MAYORISTA</span>
 			<span class="text-xs text-gray-400">Sede de Bebidas</span>
 		</div>
 		<div class="flex items-center gap-4">
