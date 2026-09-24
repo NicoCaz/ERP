@@ -8,6 +8,10 @@
 	import SearchForm from "$lib/components/search-form.svelte";
 	import ActiveBadge from "$lib/components/active-badge.svelte";
 	import { formatMoney, formatPriceUpdated } from "$lib/format-price";
+	import * as Dialog from "$lib/components/ui/dialog/index.js";
+	import { goto, invalidateAll, preloadData, pushState } from "$app/navigation";
+	import { page } from "$app/state";
+	import ProductPage from "./[id]/+page.svelte";
 
 	// La busqueda y el paginado son server-side: el catalogo entero no entra en una pagina.
 	let { data } = $props();
@@ -20,6 +24,25 @@
 
 	function findPrice(product: { prices?: PriceRow[] }, wholesale: boolean): PriceRow | undefined {
 		return product.prices?.find((p) => (wholesale ? !p.priceTier?.isDefault : Boolean(p.priceTier?.isDefault)));
+	}
+
+	// Editar en un modal sin salir de la lista (shallow routing: la URL pasa a la del
+	// producto y "atrás" lo cierra). Ctrl/Cmd+click sigue abriendo la página suelta.
+	// El error de validación de un producto anterior no se muestra (ni se re-guarda) en otro.
+	let staleForm = $state.raw<unknown>(null);
+
+	async function openProduct(e: MouseEvent, href: string) {
+		if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+		e.preventDefault();
+		const result = await preloadData(href);
+		if (result.type !== "loaded" || result.status !== 200) return goto(href);
+		staleForm = page.form;
+		pushState(href, { product: result.data as App.PageState["product"] });
+	}
+
+	async function closeAfterSave() {
+		await invalidateAll();
+		history.back();
 	}
 </script>
 
@@ -88,7 +111,8 @@
 						<ActiveBadge active={product.isActive} />
 					</Table.Cell>
 					<Table.Cell class="text-right">
-						<Button variant="ghost" size="sm" href="/catalogo/productos/{product.id}" target="_blank">
+						<Button variant="ghost" size="sm" href="/catalogo/productos/{product.id}"
+							onclick={(e) => openProduct(e, `/catalogo/productos/${product.id}`)}>
 							Ver / Editar
 						</Button>
 					</Table.Cell>
@@ -105,3 +129,16 @@
 </div>
 
 <Pagination total={data.total} limit={data.limit} />
+
+{#if page.state.product}
+	<Dialog.Root open onOpenChange={(open) => { if (!open) history.back(); }}>
+		<Dialog.Content class="max-h-[90vh] overflow-y-auto p-6 pt-10 sm:max-w-3xl">
+			<Dialog.Title class="sr-only">Editar producto</Dialog.Title>
+			<ProductPage
+				data={page.state.product}
+				form={page.form === staleForm ? null : page.form}
+				ondone={closeAfterSave}
+			/>
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}

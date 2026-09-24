@@ -9,7 +9,10 @@ declare global {
 			user: SessionUser | null;
 		}
 		// interface PageData {}
-		// interface PageState {}
+		interface PageState {
+			/** Producto abierto en el modal de la lista de productos (shallow routing). */
+			product?: import('./routes/(app)/catalogo/productos/[id]/$types').PageData;
+		}
 		// interface Platform {}
 	}
 }

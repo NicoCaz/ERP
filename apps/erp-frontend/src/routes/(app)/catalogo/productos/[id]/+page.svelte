@@ -9,8 +9,16 @@
 	import { createSkuChecker } from "$lib/sku-lookup.svelte";
 	import { formatMoney } from "$lib/format-price";
 	import { round2 } from "$lib/utils";
+	import type { SubmitFunction } from "@sveltejs/kit";
+	import type { ActionData, PageData } from "./$types";
 
-	let { data, form } = $props();
+	// `ondone` llega cuando la página vive en el modal de la lista: ahí un guardado
+	// no sigue el redirect, refresca la lista y cierra.
+	let { data, form, ondone }: { data: PageData; form: ActionData; ondone?: () => void } = $props();
+	const submit: SubmitFunction = () => async ({ result, update }) => {
+		if (ondone && result.type === "redirect") ondone();
+		else await update();
+	};
 
 	const values = $derived(form?.values ?? data.values);
 	let price = $derived(values.price);
@@ -27,9 +35,9 @@
 <PageHeader
 	title="Editar Producto"
 	description="Actualizá los datos de {data.product.name} en el catálogo."
-	back="/catalogo/productos"
+	back={ondone ? undefined : "/catalogo/productos"}
 >
-	<form method="POST" action="?/toggleActive">
+	<form method="POST" action="?/toggleActive" use:enhance={submit}>
 		<Button type="submit" variant={data.product.isActive ? "destructive" : "default"}>
 			{data.product.isActive ? 'Desactivar' : 'Activar'}
 		</Button>
@@ -37,7 +45,7 @@
 </PageHeader>
 
 <div class="max-w-2xl">
-	<form method="POST" action="?/save" use:enhance class="space-y-6">
+	<form method="POST" action="?/save" use:enhance={submit} class="space-y-6">
 		{#if form?.error}
 			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
 				{form.error}
@@ -74,13 +82,13 @@
 		</div>
 
 		<div class="flex justify-end gap-4">
-			<Button variant="outline" href="/catalogo/productos">Cancelar</Button>
+			<Button variant="outline" href={ondone ? undefined : "/catalogo/productos"} onclick={ondone}>Cancelar</Button>
 			<Button type="submit" disabled={!!skuCheck.conflict}>Guardar Cambios</Button>
 		</div>
 	</form>
 
 	{#if data.product.isStockManaged}
-		<form method="POST" action="?/adjustStock" use:enhance class="border rounded-md p-6 space-y-4 bg-card mt-6">
+		<form method="POST" action="?/adjustStock" use:enhance={submit} class="border rounded-md p-6 space-y-4 bg-card mt-6">
 			<h3 class="text-lg font-semibold">Stock</h3>
 			<p class="text-sm text-muted-foreground">
 				Stock actual: <strong>{data.currentStock}</strong> {data.product.unitLabel}
