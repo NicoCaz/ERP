@@ -43,6 +43,10 @@
 
 	// --- Estado ---
 	let consultarPrecio = $state(false);
+	// Venta mayorista en esta misma caja (el cajón es uno solo). Vuelve a minorista
+	// después de cada venta: olvidarse el modo prendido es vender barato.
+	let wholesale = $state(false);
+	const linePrice = (p: PosProduct) => Number((wholesale ? p.wholesalePrice : p.price) ?? 0);
 	const cart = new Cart<PosProduct, CartItem>(posService.searchProducts, (results, query) => {
 		// Escáner: un barcode con un único resultado se agrega solo.
 		if (isBarcodeQuery(query) && results.length === 1 && !consultarPrecio) addToCart(results[0]);
@@ -98,13 +102,15 @@
 		['Retiro / pago', 'F6'],
 		['Resúmenes del día', 'F7'],
 		['Limpiar carrito', 'F8'],
+		['Minorista / mayorista', 'F9'],
 		['Cancelar / cerrar', 'Esc'],
 		['Atajos', 'F1']
 	];
 
 	// --- Derivados ---
 	// --- Ofertas (se aplican solas; el cajero solo las ve) ---
-	const offers = $derived(data.offers ?? []);
+	// Las ofertas son del minorista: en mayorista se cobra la lista mayorista pelada.
+	const offers = $derived(wholesale ? [] : (data.offers ?? []));
 
 	// ponytail: por defecto las ofertas solo aplican en efectivo (CASH). Al abrir
 	// el modal de cobro, el medio seleccionado recalcula las ofertas aplicables.
@@ -166,7 +172,14 @@
 	// --- Carrito ---
 	function addToCart(product: PosProduct) {
 		if (consultarPrecio) return;
-		cart.add(product, { product, quantity: 1, description: product.name, unitPrice: Number(product.price ?? 0) });
+		cart.add(product, { product, quantity: 1, description: product.name, unitPrice: linePrice(product) });
+		focusSearch();
+	}
+
+	// Re-precia lo que ya está en el ticket; los temporales mantienen su precio.
+	function setWholesale(value: boolean) {
+		wholesale = value;
+		for (const item of cart.items) if (item.product) item.unitPrice = linePrice(item.product);
 		focusSearch();
 	}
 
@@ -232,10 +245,11 @@
 				// Solo aplica al efectivo puro: el servidor ignora este flag cuando
 				// entra un cobro electrónico.
 				emitInvoice: isPureCash ? emitFactura : undefined,
+				wholesale,
 			});
 			lastPayMode = payMode;
 			lastCashReceived = payMode === 'CASH' ? (parseFloat(cashReceived) || 0) : 0;
-			showPayModal = false; showTicket = true; cart.clear();
+			showPayModal = false; showTicket = true; cart.clear(); wholesale = false;
 			// El POS queda abierto todo el día: sin esto, una oferta creada por el admin
 			// recién aparece cuando alguien recarga la pantalla.
 			invalidateAll();
@@ -266,6 +280,7 @@
 		if (e.key === 'F7') { e.preventDefault(); openReports(); }
 		if (e.key === 'Escape') { e.preventDefault(); if (cart.query) { cart.query = ''; cart.results = []; } }
 		if (e.key === 'F8') { e.preventDefault(); clearCart(); }
+		if (e.key === 'F9') { e.preventDefault(); setWholesale(!wholesale); }
 	}
 
 	function handleSearchKeydown(e: KeyboardEvent) {
@@ -356,7 +371,7 @@
 						autofocus />
 				</div>
 				<p class="mt-1.5 text-[11px] text-gray-400">
-					Enter=agregar · F2=cobrar · F3=consultar precio · F4 o 2+Enter=producto temporal · F6=retiro · F7=resúmenes · F8=limpiar · F1=atajos
+					Enter=agregar · F2=cobrar · F3=consultar precio · F4 o 2+Enter=producto temporal · F6=retiro · F7=resúmenes · F8=limpiar · F9=mayorista · F1=atajos
 				</p>
 			</div>
 
@@ -383,7 +398,7 @@
 									</p>
 								</div>
 								<div class="ml-3 text-right flex-shrink-0">
-									<p class="text-sm font-bold text-gray-900">{formatMoney(product.price)}</p>
+									<p class="text-sm font-bold {wholesale ? 'text-amber-800' : 'text-gray-900'}">{formatMoney(wholesale ? product.wholesalePrice : product.price)}</p>
 									<p class="text-[11px] {product.isLowStock ? 'text-red-500 font-medium' : product.stock > 0 ? 'text-green-600' : 'text-red-500'}">
 										{product.stock > 0 ? `${product.stock} en stock` : 'Sin stock'}
 										{#if product.isLowStock && product.stock > 0} (bajo){/if}
@@ -410,6 +425,12 @@
 					Ticket {#if cart.items.length > 0}<span class="ml-1 text-xs font-normal text-gray-400">({cartItemCount} items)</span>{/if}
 				</h3>
 				<div class="flex items-center gap-2">
+					<div class="flex rounded-lg bg-gray-100 p-0.5 text-xs font-semibold" role="group" aria-label="Tipo de venta (F9)">
+						<button onclick={() => setWholesale(false)} aria-pressed={!wholesale} title="Minorista (F9)"
+							class="rounded-md px-2.5 py-1 transition-colors {!wholesale ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-700'}">Minorista</button>
+						<button onclick={() => setWholesale(true)} aria-pressed={wholesale} title="Mayorista (F9)"
+							class="rounded-md px-2.5 py-1 transition-colors {wholesale ? 'bg-amber-500 text-white shadow' : 'text-gray-500 hover:text-gray-700'}">Mayorista</button>
+					</div>
 					<button onclick={() => { showMontoModal = true; }} class="text-xs text-blue-600 hover:text-blue-800" title="Producto temporal (F4 o 2 + Enter)">+ Temporal</button>
 					{#if cart.items.length > 0}
 						<button onclick={clearCart} class="text-xs text-red-500 hover:text-red-700">Limpiar (F8)</button>
@@ -464,8 +485,8 @@
 						<span class="tabular-nums">-{formatMoney(offerDiscount)}</span>
 					</div>
 				{/if}
-				<div class="flex items-center justify-between bg-gray-900 px-5 py-4 text-white">
-					<span class="text-lg font-bold">TOTAL</span>
+				<div class="flex items-center justify-between px-5 py-4 text-white {wholesale ? 'bg-amber-700' : 'bg-gray-900'}">
+					<span class="text-lg font-bold">{wholesale ? 'TOTAL MAYORISTA' : 'TOTAL'}</span>
 					<span class="text-3xl font-black tabular-nums">{formatMoney(cartTotal)}</span>
 				</div>
 				<div class="flex gap-2 p-3">
@@ -501,7 +522,7 @@
 	<!-- ===================== MODAL COBRAR ===================== -->
 	<Dialog.Root bind:open={showPayModal}>
 		<Dialog.Content class="block p-6 sm:max-w-md" onOpenAutoFocus={focusCashInput} onCloseAutoFocus={refocusSearch}>
-			<Dialog.Title class="mb-4 text-lg font-bold">Cobrar</Dialog.Title>
+			<Dialog.Title class="mb-4 text-lg font-bold">Cobrar{#if wholesale}<span class="ml-2 rounded bg-amber-100 px-2 py-0.5 text-sm text-amber-800">Mayorista</span>{/if}</Dialog.Title>
 			<!-- novalidate: el vuelto/mixto deja decimales flotantes que el step=0.01 nativo rechazaría;
 			     la validación es canConfirmSale. Enter en cualquier campo confirma (submit implícito). -->
 			<form novalidate onsubmit={(e) => { e.preventDefault(); confirmSale(); }}>

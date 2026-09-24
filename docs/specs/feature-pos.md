@@ -40,7 +40,10 @@ La venta POS **no** es un modelo separado. Es un `Order` con:
 
 - `channel = LOCAL`
 - `clientId` = **Consumidor Final** (cliente del seed, CUIT `00000000000`)
-- `priceTierId` = lista **default** (`Local`)
+- `priceTierId` = lista **default** (`Local`), o **Mayorista** si el cajero activó
+  el modo mayorista (botón Minorista/Mayorista o F9). Misma sesión y mismo cajón;
+  sin ofertas; producto sin precio mayorista cae al de lista. Vuelve a minorista
+  después de cada venta. Fiado / cuenta corriente sigue en la Caja Distribuidora.
 - `status = CONFIRMED` (no hay borrador en POS)
 - `cashSessionId` = la sesión abierta del cajero
 

@@ -1,4 +1,4 @@
-import { and, asc, eq, lt, gte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, gte, ne, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
@@ -59,6 +59,7 @@ export const posService = {
       items: PosSaleItem[];
       payments: PosPayment[];
       emitInvoice?: boolean;
+      wholesale?: boolean;
     },
   ) {
     assertPosPayments(input.payments);
@@ -76,6 +77,13 @@ export const posService = {
         where: eq(schema.priceTiers.isDefault, true),
       });
       if (!defaultTier) throw PriceNotFoundError('N/A');
+
+      // Venta mayorista desde la caja local: mismo cajón, lista Mayorista. Un producto
+      // sin precio mayorista cae al de lista, igual que en la caja distribuidora.
+      const tier = input.wholesale === true
+        ? await tx.query.priceTiers.findFirst({ where: eq(schema.priceTiers.name, 'Mayorista') })
+        : defaultTier;
+      if (!tier) throw new BusinessError('No existe la lista de precios Mayorista.', 500, 'PRICE_TIER_NOT_FOUND');
 
       const resolvedItems: Array<{
         productId: string;
@@ -123,12 +131,14 @@ export const posService = {
           columns: { isStockManaged: true },
         });
 
-        const tierPrice = await tx.query.productPrices.findFirst({
+        const prices = await tx.query.productPrices.findMany({
           where: and(
             eq(schema.productPrices.productId, resolvedProductId),
-            eq(schema.productPrices.priceTierId, defaultTier.id),
+            inArray(schema.productPrices.priceTierId, [tier.id, defaultTier.id]),
           ),
         });
+        const tierPrice =
+          prices.find((p) => p.priceTierId === tier.id) ?? prices.find((p) => p.priceTierId === defaultTier.id);
         if (!tierPrice) throw PriceNotFoundError(resolvedProductId);
 
         const finalPrice = item.unitPrice !== undefined ? item.unitPrice : Number(tierPrice.price);
@@ -152,7 +162,7 @@ export const posService = {
         .insert(schema.orders)
         .values({
           clientId: consumidorFinal.id,
-          priceTierId: defaultTier.id,
+          priceTierId: tier.id,
           channel: 'LOCAL',
           cashSessionId: session.id,
           subtotal: String(total),
@@ -264,9 +274,11 @@ export const posService = {
       else 3
     end`;
 
-    const defaultTier = await db.query.priceTiers.findFirst({
-      where: eq(schema.priceTiers.isDefault, true),
-    });
+    const [defaultTier, mayoristaTier] = await Promise.all([
+      db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.isDefault, true) }),
+      db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.name, 'Mayorista') }),
+    ]);
+    const tierIds = [defaultTier?.id, mayoristaTier?.id].filter((id): id is string => !!id);
 
     const products = await db.query.products.findMany({
       where: and(eq(schema.products.isActive, true), productSearchWhere(query)),
@@ -275,14 +287,15 @@ export const posService = {
       with: {
         inventory: { columns: { quantity: true } },
         prices: {
-          where: defaultTier ? eq(schema.productPrices.priceTierId, defaultTier.id) : sql`false`,
-          limit: 1,
+          where: tierIds.length ? inArray(schema.productPrices.priceTierId, tierIds) : sql`false`,
         },
       },
     });
 
     return products.map((p) => {
       const stock = p.inventory?.quantity ?? 0;
+      const price = p.prices.find((x) => x.priceTierId === defaultTier?.id);
+      const wholesale = p.prices.find((x) => x.priceTierId === mayoristaTier?.id) ?? price;
       return {
         id: p.id,
         name: p.name,
@@ -294,7 +307,8 @@ export const posService = {
         minStock: p.minStock,
         isLowStock: p.minStock > 0 && stock < p.minStock,
         // numeric anidado viaja por json_agg y pierde los ceros ("2500.00" → "2500"): se re-formatea.
-        price: p.prices[0] ? Number(p.prices[0].price).toFixed(2) : null,
+        price: price ? Number(price.price).toFixed(2) : null,
+        wholesalePrice: wholesale ? Number(wholesale.price).toFixed(2) : null,
       };
     });
   },

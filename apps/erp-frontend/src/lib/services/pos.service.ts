@@ -13,6 +13,8 @@ export interface PosProduct {
 	minStock: number;
 	isLowStock: boolean;
 	price: string | number | null;
+	/** Lista Mayorista; cae a `price` si el producto no tiene precio mayorista. */
+	wholesalePrice: string | number | null;
 }
 
 export type CashMovementType = 'WITHDRAWAL' | 'SUPPLIER' | 'SALARY';
@@ -120,6 +122,6 @@ export const posService = {
 
 	cancelCashMovement: (id: string) => cajaApi<CashMovement>(`/cash-sessions/movements/${id}/cancel`, {}),
 
-	createSale: (data: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean }) =>
+	createSale: (data: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean; wholesale?: boolean }) =>
 		cajaApi<SaleResponse>('/pos/sales', data)
 };
