@@ -13,7 +13,7 @@ export interface PosProduct {
 	minStock: number;
 	isLowStock: boolean;
 	price: string | number | null;
-	/** Lista Mayorista; cae a `price` si el producto no tiene precio mayorista. */
+	/** Lista Mayorista; null si el producto no tiene (se cobra `price` y la caja avisa). */
 	wholesalePrice: string | number | null;
 }
 

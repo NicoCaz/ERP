@@ -295,7 +295,8 @@ export const posService = {
     return products.map((p) => {
       const stock = p.inventory?.quantity ?? 0;
       const price = p.prices.find((x) => x.priceTierId === defaultTier?.id);
-      const wholesale = p.prices.find((x) => x.priceTierId === mayoristaTier?.id) ?? price;
+      // null = sin precio mayorista: la caja cobra el de lista y lo avisa.
+      const wholesale = p.prices.find((x) => x.priceTierId === mayoristaTier?.id);
       return {
         id: p.id,
         name: p.name,

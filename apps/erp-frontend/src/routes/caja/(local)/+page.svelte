@@ -46,7 +46,9 @@
 	// Venta mayorista en esta misma caja (el cajón es uno solo). Vuelve a minorista
 	// después de cada venta: olvidarse el modo prendido es vender barato.
 	let wholesale = $state(false);
-	const linePrice = (p: PosProduct) => Number((wholesale ? p.wholesalePrice : p.price) ?? 0);
+	const linePrice = (p: PosProduct) => Number((wholesale ? (p.wholesalePrice ?? p.price) : p.price) ?? 0);
+	// Sin precio mayorista cargado: se cobra el minorista, pero el cajero tiene que verlo.
+	const missingWholesale = (p: PosProduct | null) => wholesale && !!p && p.wholesalePrice == null;
 	const cart = new Cart<PosProduct, CartItem>(posService.searchProducts, (results, query) => {
 		// Escáner: un barcode con un único resultado se agrega solo.
 		if (isBarcodeQuery(query) && results.length === 1 && !consultarPrecio) addToCart(results[0]);
@@ -122,6 +124,7 @@
 	const offerDiscount = $derived(priced.applied.reduce((sum, a) => sum + a.discount, 0));
 
 	const cashPriced = $derived(applyOffersToCart(cart.items, offers as any, 'CASH'));
+	const missingWholesaleCount = $derived(cart.items.filter((i) => missingWholesale(i.product)).length);
 	const hasExcludedCashOffers = $derived(currentPaymentMethod !== 'CASH' && cashPriced.applied.length > appliedOffers.length);
 
 	const cartTotal = $derived(priced.total);
@@ -404,7 +407,8 @@
 									</p>
 								</div>
 								<div class="ml-3 text-right flex-shrink-0">
-									<p class="text-sm font-bold {wholesale ? 'text-amber-800' : 'text-gray-900'}">{formatMoney(wholesale ? product.wholesalePrice : product.price)}</p>
+									<p class="text-sm font-bold {wholesale ? 'text-amber-800' : 'text-gray-900'}">{formatMoney(linePrice(product))}</p>
+									{#if missingWholesale(product)}<p class="text-[11px] font-semibold text-red-600">sin precio mayorista</p>{/if}
 									<p class="text-[11px] {product.isLowStock ? 'text-red-500 font-medium' : product.stock > 0 ? 'text-green-600' : 'text-red-500'}">
 										{product.stock > 0 ? `${product.stock} en stock` : 'Sin stock'}
 										{#if product.isLowStock && product.stock > 0} (bajo){/if}
@@ -453,7 +457,8 @@
 							<div class="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50">
 								<div class="min-w-0 flex-1">
 									<p class="truncate text-sm font-medium text-gray-900">{item.description}</p>
-									<p class="text-xs text-gray-400">{formatMoney(item.unitPrice)} c/u {#if !item.product}<span class="text-amber-500">(temporal)</span>{/if}</p>
+									<p class="text-xs text-gray-400">{formatMoney(item.unitPrice)} c/u {#if !item.product}<span class="text-amber-500">(temporal)</span>{/if}
+										{#if missingWholesale(item.product)}<span class="font-semibold text-red-600">sin precio mayorista — va a precio minorista</span>{/if}</p>
 								</div>
 								<QtyStepper quantity={item.quantity} onchange={(qty) => cart.setQuantity(i, qty)} />
 								<span class="w-20 text-right text-sm font-bold text-gray-900">{formatMoney(item.unitPrice * item.quantity)}</span>
@@ -465,6 +470,14 @@
 					</div>
 				{/if}
 			</div>
+
+			{#if missingWholesaleCount > 0}
+				<div role="alert" class="border-t border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
+					{missingWholesaleCount === 1
+						? '1 producto no tiene precio mayorista: se cobra a precio minorista.'
+						: `${missingWholesaleCount} productos no tienen precio mayorista: se cobran a precio minorista.`}
+				</div>
+			{/if}
 
 			{#if appliedOffers.length > 0}
 				<div class="border-t border-emerald-200 bg-emerald-50/90 px-4 py-2.5 space-y-1">
