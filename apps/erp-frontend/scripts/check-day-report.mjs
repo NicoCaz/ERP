@@ -1,7 +1,7 @@
 // Autochequeo del armado de los resumenes diarios. Sin framework, sin base:
 //   node scripts/check-day-report.mjs
 import assert from 'node:assert/strict';
-import { buildAllSalesCsv, buildDetailedCsv, cell, docNumber, issuedDoc } from '../src/lib/day-report.js';
+import { buildDetailedCsv, cell, docNumber, issuedDoc, summarizeDay } from '../src/lib/day-report.js';
 
 /** Ventas del 30/08 en hora argentina (los timestamps van naive-UTC, +3h). */
 const sales = [
@@ -55,30 +55,15 @@ assert.equal(cell('dice "hola"'), '"dice ""hola"""', 'la comilla se duplica');
 assert.equal(cell('simple'), 'simple');
 assert.equal(cell(null), '');
 
-// --- resumen de todas las ventas ---
-const all = buildAllSalesCsv(sales, '2026-08-30', 'Sede de Bebidas');
-const allLines = all.split('\n');
-
-assert.ok(allLines[1] === 'Resumen del dia,30/08/2026', `encabezado: ${allLines[1]}`);
-// Las tres ventas aparecen, incluida la nocturna que en UTC cae al dia siguiente.
-assert.ok(all.includes('11,19:04,'), 'venta 11 con hora argentina');
-assert.ok(all.includes('12,20:30,'), 'venta 12 con hora argentina');
-assert.ok(all.includes('13,22:10,'), 'venta 13 nocturna con hora argentina');
-
-// Totales: 1000 efectivo, 2200 tarjeta (cobrado), 500.50 QR, 200 recargo.
-const totalsLine = allLines.find((l) => l.startsWith('TOTALES'));
-assert.ok(totalsLine, 'falta la fila TOTALES');
-assert.equal(
-  totalsLine,
-  'TOTALES,,,,1000.00,2200.00,500.50,200.00,3500.50,3700.50,',
-  `totales mal calculados: ${totalsLine}`,
-);
-assert.ok(all.includes('Ventas,3'));
-assert.ok(all.includes('Con comprobante,1'));
-assert.ok(all.includes('Sin comprobante,2'));
-// La fallida se marca como PENDIENTE, no como si no se hubiera intentado.
-assert.ok(all.includes(',PENDIENTE'), 'la emision fallida debe figurar PENDIENTE');
-assert.ok(all.includes('0001-00000007'), 'la emitida muestra su numero');
+// --- resumen del dia (ticket, las dos cajas) ---
+// Venta de la distribuidora cobrada en transferencia: suma al total igual que las de la local.
+const withB2b = [...sales, { ...sales[0], orderNumber: 14, payments: [{ method: 'TRANSFER', amount: '0.10', surcharge: '0.00' }] }];
+const day = summarizeDay(withB2b);
+assert.equal(day.count, 4);
+// 1000 efectivo, 2200 tarjeta (cobrado, con recargo), 500.50 QR, 0.10 transferencia.
+assert.deepEqual(day.byMethod, { CASH: 1000, CARD: 2200, QR: 500.5, TRANSFER: 0.1 });
+assert.equal(day.surcharge, 200);
+assert.equal(day.charged, 3700.6, `sin redondeo a centavos da ${day.charged}`);
 
 // --- resumen detallado (solo comprobantes emitidos) ---
 const detailed = buildDetailedCsv(sales, '2026-08-30', 'Sede de Bebidas');
@@ -103,9 +88,7 @@ assert.ok(!realDetailed.includes('SIMULADOS'), 'sin mocks no va el aviso');
 assert.ok(realDetailed.includes(',REAL'), 'origen REAL');
 
 // Dia sin ventas: no explota y da totales en cero.
-const empty = buildAllSalesCsv([], '2026-08-30', 'Sede de Bebidas');
-assert.ok(empty.includes('TOTALES,,,,0.00,0.00,0.00,0.00,0.00,0.00,'));
-assert.ok(empty.includes('Ventas,0'));
+assert.deepEqual(summarizeDay([]), { count: 0, byMethod: {}, surcharge: 0, charged: 0 });
 assert.ok(buildDetailedCsv([], '2026-08-30', 'Sede de Bebidas').includes('Comprobantes,0'));
 
 console.log('ok — resumen del dia y resumen detallado');

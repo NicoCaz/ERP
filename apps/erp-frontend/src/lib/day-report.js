@@ -1,7 +1,7 @@
 /**
- * Armado de los resumenes diarios de caja en CSV. Puro: recibe las ventas ya
- * consultadas y devuelve texto, asi se puede verificar sin base
- * (`node scripts/check-day-report.mjs`).
+ * Resumenes diarios de caja: totales para el ticket del dia y CSV detallado de
+ * comprobantes. Puro: recibe las ventas ya consultadas, asi se puede verificar
+ * sin base (`node scripts/check-day-report.mjs`).
  *
  * JS + JSDoc por lo mismo que pos-invoicing.js: checkJs lo tipa igual que .ts y
  * node lo ejecuta sin loader.
@@ -65,14 +65,6 @@ function row(cells) {
 }
 
 /**
- * @param {ReportSale} sale
- * @param {string} method
- */
-function paidBy(sale, method) {
-  return sale.payments.filter((p) => p.method === method).reduce((sum, p) => sum + Number(p.amount), 0);
-}
-
-/**
  * El comprobante que quedo efectivamente emitido, si lo hay.
  * @param {ReportSale} sale
  * @returns {ReportDocument | null}
@@ -89,75 +81,28 @@ export function docNumber(inv) {
   return `${String(inv.puntoDeVenta).padStart(4, '0')}-${String(inv.numero ?? 0).padStart(8, '0')}`;
 }
 
-/** @param {ReportSale} sale */
-function itemDetail(sale) {
-  return sale.items.map((i) => `${i.description || i.product?.name || 'Item'} x${i.quantity}`).join(' | ');
-}
+/** @param {number} n */
+const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
- * Resumen de TODAS las ventas del dia.
+ * Totales del dia de las dos cajas, por medio de pago. `amount` ya trae el
+ * recargo de tarjeta, asi que `charged` es la suma de los medios.
  * @param {ReportSale[]} sales
- * @param {string} isoDate
- * @param {string} businessName
  */
-export function buildAllSalesCsv(sales, isoDate, businessName) {
-  const lines = [
-    row([businessName]),
-    row(['Resumen del dia', plainDate(isoDate)]),
-    row(['Caja', 'Local']),
-    '',
-    row(['Ticket', 'Hora', 'Items', 'Detalle', 'Efectivo', 'Tarjeta', 'QR', 'Recargo', 'Total', 'Cobrado', 'Comprobante']),
-  ];
-
-  const totals = { cash: 0, card: 0, qr: 0, surcharge: 0, total: 0, charged: 0, withDoc: 0 };
-
-  for (const sale of sales) {
-    const cash = paidBy(sale, 'CASH');
-    const card = paidBy(sale, 'CARD');
-    const qr = paidBy(sale, 'QR');
-    const surcharge = sale.payments.reduce((sum, p) => sum + Number(p.surcharge), 0);
-    const charged = sale.payments.reduce((sum, p) => sum + Number(p.amount), 0);
-    const doc = issuedDoc(sale);
-
-    totals.cash += cash;
-    totals.card += card;
-    totals.qr += qr;
-    totals.surcharge += surcharge;
-    totals.total += Number(sale.total);
-    totals.charged += charged;
-    if (doc) totals.withDoc += 1;
-
-    lines.push(
-      row([
-        sale.orderNumber,
-        arTime(sale.createdAt),
-        sale.items.reduce((n, i) => n + i.quantity, 0),
-        itemDetail(sale),
-        money(cash),
-        money(card),
-        money(qr),
-        money(surcharge),
-        money(sale.total),
-        money(charged),
-        doc ? docNumber(doc) : sale.invoices.length > 0 ? 'PENDIENTE' : '',
-      ]),
-    );
+export function summarizeDay(sales) {
+  /** @type {Record<string, number>} */
+  const byMethod = {};
+  let surcharge = 0;
+  for (const p of sales.flatMap((s) => s.payments)) {
+    byMethod[p.method] = round2((byMethod[p.method] ?? 0) + Number(p.amount));
+    surcharge += Number(p.surcharge);
   }
-
-  lines.push('');
-  lines.push(
-    row([
-      'TOTALES', '', '', '',
-      money(totals.cash), money(totals.card), money(totals.qr),
-      money(totals.surcharge), money(totals.total), money(totals.charged), '',
-    ]),
-  );
-  lines.push('');
-  lines.push(row(['Ventas', sales.length]));
-  lines.push(row(['Con comprobante', totals.withDoc]));
-  lines.push(row(['Sin comprobante', sales.length - totals.withDoc]));
-
-  return lines.join('\n');
+  return {
+    count: sales.length,
+    byMethod,
+    surcharge: round2(surcharge),
+    charged: round2(Object.values(byMethod).reduce((a, b) => a + b, 0)),
+  };
 }
 
 /**

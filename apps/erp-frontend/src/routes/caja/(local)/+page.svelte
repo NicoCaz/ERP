@@ -88,8 +88,7 @@
 		showReportsModal = true;
 	}
 
-	const dayReportUrl = (scope: 'todas' | 'detallado') =>
-		`/caja/api/pos/day-report?date=${encodeURIComponent(reportDate)}&scope=${scope}`;
+	const reportQuery = $derived(`date=${encodeURIComponent(reportDate)}`);
 
 	const SHORTCUTS = [
 		['Agregar producto', 'Enter'],
@@ -608,21 +607,19 @@
 					class="w-full rounded-lg border px-3 py-2.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none" />
 			</div>
 
-			<!-- Descarga directa: el endpoint responde con Content-Disposition. -->
 			<div class="space-y-2">
-				<a href={dayReportUrl('todas')} download
+				<a href="/caja/resumen?{reportQuery}"
 					class="flex w-full items-center justify-between rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-gray-800 transition-colors">
 					<span>Resumen del día</span>
-					<span class="text-[11px] font-normal text-gray-400">todas las ventas</span>
+					<span class="text-[11px] font-normal text-gray-400">ticket · las dos cajas</span>
 				</a>
-				<a href={dayReportUrl('detallado')} download
+				<!-- Descarga directa: el endpoint responde con Content-Disposition. -->
+				<a href="/caja/api/pos/day-report?{reportQuery}" download
 					class="flex w-full items-center justify-between rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 transition-colors">
 					<span>Resumen detallado</span>
-					<span class="text-[11px] font-normal text-gray-400">tickets detallados</span>
+					<span class="text-[11px] font-normal text-gray-400">comprobantes · CSV</span>
 				</a>
 			</div>
-
-			<p class="mt-3 text-[11px] text-gray-400">Se descargan en formato CSV, para abrir en Excel.</p>
 		</Dialog.Content>
 	</Dialog.Root>
 

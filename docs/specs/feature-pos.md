@@ -72,7 +72,8 @@ rutas exigen sesión válida (cookie `jwt`) y rol de caja — lo aplica
 |--------|------|-------------|
 | `POST` | `/caja/api/pos/sales` | Crear venta POS |
 | `GET` | `/caja/api/pos/products?q=` | Buscar por barcode/SKU/nombre, con precio y stock |
-| `GET` | `/caja/api/pos/day-report?date=&scope=` | CSV del día (`scope=todas` \| `detallado`) |
+| `GET` | `/caja/resumen?date=` | Resumen del día en formato ticket, las dos cajas (página imprimible) |
+| `GET` | `/caja/api/pos/day-report?date=` | CSV del resumen detallado (comprobantes, caja local) |
 
 > `posService.findSalesBySession` existe pero **no tiene endpoint ni pantalla**.
 > Listar las ventas del turno sigue pendiente.
@@ -157,8 +158,7 @@ La caja no nombra a ARCA ni habla de facturar:
 
 - El toggle se llama **"Ticket detallado"** y **solo aparece con efectivo puro**.
   Con tarjeta/QR no se muestra — no hay señal de que exista una decisión.
-- Los reportes son **"Resumen del día"** y **"Resumen detallado"**;
-  la URL usa `?scope=todas|detallado`.
+- Los reportes son **"Resumen del día"** (ticket) y **"Resumen detallado"** (CSV).
 - Código interno del equipo: **"detallado" = con comprobante fiscal**.
 
 El ticket impreso **sí** muestra número de comprobante y CAE cuando se emitió: es
@@ -182,7 +182,7 @@ y aparece separado en el arqueo de cierre y en los resúmenes.
 El recargo de tarjeta es **fijo global** configurado en `Settings.cardSurchargePercent`
 y no puede modificarse desde la caja. `Payment.amount` guarda base + recargo,
 `Payment.surcharge` guarda el recargo solo, y `Order.total` queda en la base.
-Por eso el resumen del día tiene columnas **Total** y **Cobrado** separadas.
+Por eso el TOTAL del resumen del día es lo **cobrado** (suma de medios) y aclara el recargo incluido.
 
 `ACCOUNT` y `TRANSFER` **no** existen en la caja local: no hay cuenta corriente en
 mostrador. Sí en la caja distribuidora.
@@ -207,17 +207,14 @@ Soporta tres modalidades:
 
 ## Resúmenes del día
 
-`GET /caja/api/pos/day-report?date=YYYY-MM-DD&scope=todas|detallado` → CSV con
-`Content-Disposition: attachment` y BOM UTF-8 (sin el BOM, Excel en Windows abre
-en latin-1 y rompe los acentos).
+Universo común: ventas de ese día hechas en **las dos cajas** (`Order.cashSessionId`
+no nulo: local + distribuidora; lo cargado en el backoffice no pasa por caja), sin
+canceladas (`posService.findSalesByDay`).
 
-Los dos comparten universo — ventas del canal LOCAL de ese día, sin canceladas —
-así que reconcilian entre sí.
-
-| `scope` | Archivo | Contenido |
+| Reporte | Ruta | Contenido |
 |---|---|---|
-| `todas` | `resumen-dia-<fecha>.csv` | Todas las ventas: ticket, hora, items, detalle, efectivo/tarjeta/QR, recargo, total, cobrado, comprobante. Totales al pie y conteo con/sin comprobante |
-| `detallado` | `resumen-detallado-<fecha>.csv` | Solo las que tienen comprobante `ISSUED`: punto de venta, número, fecha, CAE, vencimiento, total, **Origen** (`SIMULADO`/`REAL`). Sección aparte con las emisiones fallidas y su motivo |
+| Resumen del día | `/caja/resumen?date=` | Ticket imprimible, mismo molde que el ticket de venta (sale por la impresora del posnet). Cantidad de ventas, Efectivo / Tarjeta / QR (Transferencia y Cuenta Corriente solo si hubo), TOTAL cobrado y recargo incluido. `summarizeDay` |
+| Resumen detallado | `/caja/api/pos/day-report?date=` → `resumen-detallado-<fecha>.csv` | Solo caja local, solo comprobantes `ISSUED`: punto de venta, número, fecha, CAE, vencimiento, total, **Origen** (`SIMULADO`/`REAL`). Sección aparte con las emisiones fallidas y su motivo. BOM UTF-8 (sin él, Excel en Windows abre en latin-1) |
 
 ### Corte del día
 
