@@ -3,6 +3,9 @@
 	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
+	import Share2Icon from "@lucide/svelte/icons/share-2";
+	import CopyIcon from "@lucide/svelte/icons/copy";
+	import CheckIcon from "@lucide/svelte/icons/check";
 	import Pagination from "$lib/components/pagination.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import SearchForm from "$lib/components/search-form.svelte";
@@ -15,6 +18,43 @@
 
 	// La busqueda y el paginado son server-side: el catalogo entero no entra en una pagina.
 	let { data } = $props();
+
+	let shareModalOpen = $state(false);
+	let linkCopied = $state(false);
+
+	const publicUrl = $derived.by(() => {
+		if (typeof window === "undefined") return "/mayorista";
+		return `${window.location.origin}/mayorista`;
+	});
+
+	function copyPublicLink() {
+		if (typeof window !== "undefined") {
+			navigator.clipboard.writeText(publicUrl);
+			linkCopied = true;
+			setTimeout(() => (linkCopied = false), 2000);
+		}
+	}
+
+	const whatsappShareUrl = $derived.by(() => {
+		const msg = encodeURIComponent(`¡Hola! Te comparto nuestra lista de precios mayorista actualizada:\n${publicUrl}`);
+		return `https://wa.me/?text=${msg}`;
+	});
+
+	async function nativeShare() {
+		if (typeof navigator !== "undefined" && navigator.share) {
+			try {
+				await navigator.share({
+					title: "Lista de Precios Mayorista",
+					text: "Consultá nuestra lista de precios mayorista:",
+					url: publicUrl
+				});
+				return;
+			} catch {
+				// Cancelled by user
+			}
+		}
+		copyPublicLink();
+	}
 
 	type PriceRow = {
 		price: string | number;
@@ -47,10 +87,16 @@
 </script>
 
 <PageHeader title="Productos" description="Administrá el catálogo de productos disponibles para la venta." class="mb-4">
-	<Button href="/catalogo/productos/nuevo">
-		<PlusIcon class="mr-2 h-4 w-4" />
-		Nuevo Producto
-	</Button>
+	<div class="flex items-center gap-2">
+		<Button variant="outline" onclick={() => (shareModalOpen = true)}>
+			<Share2Icon class="mr-2 h-4 w-4" />
+			Compartir Mayorista
+		</Button>
+		<Button href="/catalogo/productos/nuevo">
+			<PlusIcon class="mr-2 h-4 w-4" />
+			Nuevo Producto
+		</Button>
+	</div>
 </PageHeader>
 
 <SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" />
@@ -142,3 +188,47 @@
 		</Dialog.Content>
 	</Dialog.Root>
 {/if}
+
+<Dialog.Root bind:open={shareModalOpen}>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>Compartir Lista de Precios Mayorista</Dialog.Title>
+			<Dialog.Description>
+				Tus clientes pueden ver los precios y pedir por WhatsApp directamente desde el celular sin necesidad de usuario ni contraseña.
+			</Dialog.Description>
+		</Dialog.Header>
+
+		<div class="space-y-4 py-3">
+			<div class="flex items-center gap-2">
+				<input
+					readonly
+					value={publicUrl}
+					class="flex-1 rounded-md border border-input bg-muted px-3 py-2 text-xs font-mono text-muted-foreground select-all"
+				/>
+				<Button size="sm" variant="secondary" onclick={copyPublicLink}>
+					{#if linkCopied}
+						<CheckIcon class="mr-1 h-3.5 w-3.5 text-emerald-600" />
+						Copiado
+					{:else}
+						<CopyIcon class="mr-1 h-3.5 w-3.5" />
+						Copiar
+					{/if}
+				</Button>
+			</div>
+
+			<div class="grid grid-cols-2 gap-2">
+				<Button variant="outline" href={whatsappShareUrl} target="_blank" rel="noopener noreferrer" class="w-full">
+					💬 Enviar por WhatsApp
+				</Button>
+				<Button variant="outline" href="/mayorista" target="_blank" class="w-full">
+					🌐 Ver Catálogo
+				</Button>
+			</div>
+
+			<Button class="w-full bg-amber-500 hover:bg-amber-600 text-white font-semibold" onclick={nativeShare}>
+				<Share2Icon class="mr-2 h-4 w-4" />
+				Compartir en 1 click
+			</Button>
+		</div>
+	</Dialog.Content>
+</Dialog.Root>

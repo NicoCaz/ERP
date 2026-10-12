@@ -51,7 +51,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		return resolve(event);
 	}
 
-	const publicRoutes = ['/login', '/logout'];
+	const publicRoutes = ['/login', '/logout', '/mayorista'];
 	const isPublic = publicRoutes.some((route) => pathname.startsWith(route));
 
 	if (!event.locals.user && !isPublic) {

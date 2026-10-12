@@ -243,4 +243,41 @@ export const catalogService = {
       .returning();
     return row;
   },
+  async getWholesalePriceList() {
+    const [mayoristaTier, rawProducts, settings] = await Promise.all([
+      db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.name, "Mayorista") }),
+      db.query.products.findMany({
+        where: eq(schema.products.isActive, true),
+        with: {
+          category: true,
+          prices: { with: { priceTier: true } },
+        },
+        orderBy: (p, { asc }) => asc(p.name),
+      }),
+      db.query.settings.findFirst(),
+    ]);
+
+    const items = rawProducts
+      .map((p) => {
+        const wholesalePriceRow =
+          (mayoristaTier ? p.prices.find((pr) => pr.priceTierId === mayoristaTier.id) : null) ??
+          p.prices.find((pr) => !pr.priceTier?.isDefault) ??
+          p.prices.find((pr) => pr.priceTier?.isDefault);
+
+        if (!wholesalePriceRow || Number(wholesalePriceRow.price) <= 0) return null;
+
+        return {
+          id: p.id,
+          name: p.name,
+          sku: p.sku,
+          unitLabel: p.unitLabel,
+          category: p.category?.name ?? "General",
+          price: Number(wholesalePriceRow.price),
+          updatedAt: wholesalePriceRow.updatedAt,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    return { items, settings };
+  },
 };
