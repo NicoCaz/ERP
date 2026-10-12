@@ -23,8 +23,8 @@
 	let linkCopied = $state(false);
 
 	const publicUrl = $derived.by(() => {
-		if (typeof window === "undefined") return "/mayorista";
-		return `${window.location.origin}/mayorista`;
+		if (typeof window === "undefined") return `/mayorista?key=${data.wholesaleKey}`;
+		return `${window.location.origin}/mayorista?key=${data.wholesaleKey}`;
 	});
 
 	function copyPublicLink() {

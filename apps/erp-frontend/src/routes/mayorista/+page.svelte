@@ -62,6 +62,7 @@
 <svelte:head>
 	<title>{data.settings?.businessName ?? "Sede de Bebidas"} — Lista de Precios Mayorista</title>
 	<meta name="description" content="Lista de precios mayorista actualizada" />
+	<meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
 <div class="min-h-screen bg-slate-50 text-slate-900 print:bg-white print:text-black">

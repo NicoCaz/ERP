@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+import { env } from "./env";
 import { and, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import { db, schema } from './db';
@@ -281,3 +283,7 @@ export const catalogService = {
     return { items, settings };
   },
 };
+
+export function getWholesaleShareKey(): string {
+  return crypto.createHash("sha256").update(env.JWT_SECRET + "wholesale-access").digest("hex").slice(0, 16);
+}
