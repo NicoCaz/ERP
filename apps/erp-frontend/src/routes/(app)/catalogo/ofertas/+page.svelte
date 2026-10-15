@@ -57,7 +57,7 @@
 							</Badge>
 						{:else}
 							<Badge variant="secondary">
-								{offer.type === 'QTY_BREAK' ? 'Cantidad' : 'Combo'} Fijo
+								{offer.type === 'QTY_BREAK' ? 'Volumen' : 'Combo'} Fijo
 							</Badge>
 						{/if}
 					</Table.Cell>
@@ -78,7 +78,11 @@
 									Atado a lista ({offer.discountPercent}% desc.)
 								</p>
 							{:else}
+								{#if offer.type === 'QTY_BREAK' && offer.items?.[0]?.quantity}
+								<p class="text-[11px] text-muted-foreground">{formatMoney(effectivePrice(offer) / offer.items[0].quantity)} c/u (desde {offer.items[0].quantity}u)</p>
+							{:else}
 								<p class="text-[11px] text-muted-foreground">Precio fijo</p>
+							{/if}
 							{/if}
 						</div>
 					</Table.Cell>

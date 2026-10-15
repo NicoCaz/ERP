@@ -119,4 +119,56 @@ describe('applyOffersToCart', () => {
 		assert.equal(rSplitAmbas.total, 10000);
 		assert.equal(rSplitAmbas.applied.length, 1);
 	});
+	it('QTY_BREAK: a partir de cierta cantidad aplica el precio unitario a todas las unidades (ej. 15 x promo 10)', () => {
+		const escala10 = {
+			id: 'o-scale-10',
+			name: 'Promo 10x',
+			type: 'QTY_BREAK',
+			discountType: 'FIXED',
+			totalPrice: '10000.00', // $1.000 c/u
+			items: [{ productId: 'cerveza', quantity: 10 }]
+		};
+
+		// Llevando 15 unidades a precio base $1.200 c/u -> todas a $1.000 c/u = $15.000 (ahorro $3.000)
+		const r = applyOffersToCart([line('cerveza', 15, 1200)], [escala10]);
+		assert.equal(r.total, 15000);
+		assert.equal(r.lines.length, 1);
+		assert.equal(r.lines[0].unitPrice, 1000);
+		assert.equal(r.lines[0].quantity, 15);
+		assert.equal(r.applied[0].discount, 3000);
+	});
+
+	it('QTY_BREAK con múltiples escalas: elige la mejor escala alcanzada para todas las unidades', () => {
+		const escala6 = {
+			id: 'o-scale-6',
+			name: 'Promo 6x',
+			type: 'QTY_BREAK',
+			discountType: 'FIXED',
+			totalPrice: '6600.00', // $1.100 c/u
+			items: [{ productId: 'cerveza', quantity: 6 }]
+		};
+		const escala12 = {
+			id: 'o-scale-12',
+			name: 'Promo 12x',
+			type: 'QTY_BREAK',
+			discountType: 'FIXED',
+			totalPrice: '12000.00', // $1.000 c/u
+			items: [{ productId: 'cerveza', quantity: 12 }]
+		};
+
+		// Llevando 15 (supera 12): todas van a $1.000 c/u = $15.000
+		const r15 = applyOffersToCart([line('cerveza', 15, 1200)], [escala6, escala12]);
+		assert.equal(r15.total, 15000);
+		assert.equal(r15.lines[0].unitPrice, 1000);
+
+		// Llevando 8 (supera 6 pero no 12): todas van a $1.100 c/u = $8.800
+		const r8 = applyOffersToCart([line('cerveza', 8, 1200)], [escala6, escala12]);
+		assert.equal(r8.total, 8800);
+		assert.equal(r8.lines[0].unitPrice, 1100);
+
+		// Llevando 5 (no alcanza 6): todas a precio de lista $1.200 c/u = $6.000
+		const r5 = applyOffersToCart([line('cerveza', 5, 1200)], [escala6, escala12]);
+		assert.equal(r5.total, 6000);
+		assert.equal(r5.applied.length, 0);
+	});
 });

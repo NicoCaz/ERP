@@ -14,6 +14,7 @@ export type OfferItemLike = {
 export type OfferLike = {
   id: string;
   name: string;
+  type?: 'QTY_BREAK' | 'COMBO' | string;
   discountType: 'FIXED' | 'PAY_X_GET_Y' | 'PERCENTAGE' | string;
   totalPrice: string | number;
   payQuantity?: number | null;
@@ -99,11 +100,46 @@ export function applyOffersToCart(
   });
   // Un pase por oferta, ordenadas por ahorro unitario descendente.
   const ranked = candidates
-    .map((offer) => ({ offer, saving: normalTotal(offer, basePrice) - offerUnitTargetPrice(offer, basePrice) }))
+    .map((offer) => {
+      const itemsCount = offer.items.reduce((sum, oi) => sum + oi.quantity, 0) || 1;
+      const saving = normalTotal(offer, basePrice) - offerUnitTargetPrice(offer, basePrice);
+      return {
+        offer,
+        saving,
+        unitSaving: saving / itemsCount,
+      };
+    })
     .filter((c) => c.saving > 0)
-    .sort((a, b) => b.saving - a.saving);
+    .sort((a, b) => b.unitSaving - a.unitSaving);
 
   for (const { offer } of ranked) {
+    const isQtyBreak =
+      offer.type === 'QTY_BREAK' &&
+      offer.discountType !== 'PAY_X_GET_Y' &&
+      offer.items.length === 1;
+
+    if (isQtyBreak) {
+      const oi = offer.items[0];
+      const avail = available.get(oi.productId) ?? 0;
+      if (avail < oi.quantity) continue;
+
+      // Escala por volumen: a partir del umbral, aplica el precio unitario de oferta a TODAS las unidades (no solo a múltiplos).
+      const unitTarget = round2(offerUnitTargetPrice(offer, basePrice) / oi.quantity);
+      const target = round2(unitTarget * avail);
+      const normal = round2(basePrice(oi.productId) * avail);
+
+      offerLines.push({
+        productId: oi.productId,
+        quantity: avail,
+        description: `${descriptionFor(cart, oi.productId)} (oferta: ${offer.name})`,
+        unitPrice: unitTarget,
+        offerName: offer.name,
+      });
+      available.set(oi.productId, 0);
+      applied.push({ offerId: offer.id, name: offer.name, times: avail, discount: round2(normal - target) });
+      continue;
+    }
+
     const times = Math.min(
       ...offer.items.map((oi) =>
         oi.quantity > 0 ? Math.floor((available.get(oi.productId) ?? 0) / oi.quantity) : 0,

@@ -29,7 +29,7 @@
 	const MODES = [
 		{ id: "PROMO_PAY_X", icon: SparklesIcon, title: "Promo 3x2 / Lleva X Paga Y", text: "Atada al precio de lista del producto. Se actualiza sola si el precio cambia." },
 		{ id: "COMBO", icon: PackageIcon, title: "Combo de productos", text: "Varios productos distintos juntos. A precio fijo o con % de descuento atado." },
-		{ id: "QTY_BREAK", icon: LayersIcon, title: "Escala de cantidad fija", text: "Mismo producto con precio fijo en pesos por volumen (ej. 6 x $15.000)." }
+		{ id: "QTY_BREAK", icon: LayersIcon, title: "Escala por volumen / cantidad", text: "Precio especial a partir de cierta cantidad (ej. llevando 10 o más, todas a $1.000 c/u)." }
 	] as const;
 	const PRESETS = [[3, 2], [2, 1], [4, 3], [6, 5]] as const;
 
@@ -475,7 +475,7 @@
 						Escalas de cantidad a precio fijo
 					</h3>
 					<p class="text-xs text-muted-foreground mt-1">
-						Mismo producto con precios fijos para distintas cantidades (ej. 3 x $18.000 y 6 x $34.000).
+						Mismo producto con precios por volumen (ej. a partir de 10 unidades, todas van al precio de escala).
 					</p>
 				</div>
 
@@ -525,9 +525,10 @@
 							{#each scales as scale, index (`${scale.product.id}-${scale.quantity}`)}
 								<Table.Row>
 									<Table.Cell class="py-2 font-medium">{scale.product.name}</Table.Cell>
-									<Table.Cell class="py-2 text-right font-bold">x{scale.quantity}</Table.Cell>
+									<Table.Cell class="py-2 text-right font-bold">x{scale.quantity}+</Table.Cell>
 									<Table.Cell class="py-2 text-right font-semibold">
 										{formatMoney(scale.totalPrice)}
+										<span class="text-xs font-normal text-muted-foreground ml-1">({formatMoney(scale.totalPrice / scale.quantity)} c/u)</span>
 									</Table.Cell>
 									<Table.Cell class="w-10 py-2">
 										<Button
