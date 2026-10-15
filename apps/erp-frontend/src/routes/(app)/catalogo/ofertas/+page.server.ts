@@ -11,5 +11,10 @@ export const actions: Actions = {
 		const id = data.get('id') as string;
 		const isActive = data.get('isActive') === 'true';
 		await offersService.setOfferActive(id, !isActive);
+	},
+	delete: async ({ request }) => {
+		const data = await request.formData();
+		const id = data.get('id') as string;
+		await offersService.deleteOffer(id);
 	}
 };

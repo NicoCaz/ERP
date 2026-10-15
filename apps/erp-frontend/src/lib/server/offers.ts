@@ -87,4 +87,67 @@ export const offersService = {
     if (!offer) throw OfferNotFoundError();
     return offer;
   },
+  async getOfferById(id: string) {
+    const offer = await db.query.offers.findFirst({
+      where: eq(schema.offers.id, id),
+      with: {
+        items: {
+          with: {
+            product: {
+              columns: { id: true, name: true, sku: true, barcode: true },
+              with: { prices: { with: { priceTier: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!offer) throw OfferNotFoundError();
+    return offer;
+  },
+
+  async updateOffer(id: string, data: OfferDataInput) {
+    if (!data.items.length) throw OfferNeedsItemsError();
+
+    return db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(schema.offers)
+        .where(eq(schema.offers.id, id));
+      if (!existing) throw OfferNotFoundError();
+
+      const [updated] = await tx
+        .update(schema.offers)
+        .set({
+          name: data.name,
+          type: data.type,
+          totalPrice: String(data.totalPrice ?? 0),
+          discountType: data.discountType ?? "FIXED",
+          payQuantity: data.payQuantity ?? null,
+          discountPercent: data.discountPercent != null ? String(data.discountPercent) : null,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.offers.id, id))
+        .returning();
+
+      await tx.delete(schema.offerItems).where(eq(schema.offerItems.offerId, id));
+      await tx.insert(schema.offerItems).values(
+        data.items.map((item) => ({
+          offerId: id,
+          productId: item.productId,
+          quantity: item.quantity,
+        })),
+      );
+
+      return updated;
+    });
+  },
+
+  async deleteOffer(id: string) {
+    const [deleted] = await db
+      .delete(schema.offers)
+      .where(eq(schema.offers.id, id))
+      .returning();
+    if (!deleted) throw OfferNotFoundError();
+    return deleted;
+  },
 };

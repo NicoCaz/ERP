@@ -3,6 +3,8 @@
 	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
+	import PencilIcon from "@lucide/svelte/icons/pencil";
+	import TrashIcon from "@lucide/svelte/icons/trash-2";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import ActiveBadge from "$lib/components/active-badge.svelte";
 	import { formatMoney } from "$lib/format-price";
@@ -90,13 +92,32 @@
 						<ActiveBadge active={offer.isActive} labels={['Activa', 'Inactiva']} />
 					</Table.Cell>
 					<Table.Cell class="text-right">
-						<form method="POST" action="?/toggleActive" class="inline">
-							<input type="hidden" name="id" value={offer.id} />
-							<input type="hidden" name="isActive" value={offer.isActive} />
-							<Button variant="ghost" size="sm" type="submit">
-								{offer.isActive ? 'Desactivar' : 'Activar'}
+						<div class="flex items-center justify-end gap-1">
+							<Button variant="ghost" size="sm" href={`/catalogo/ofertas/${offer.id}`} title="Editar oferta">
+								<PencilIcon class="h-3.5 w-3.5 mr-1 text-muted-foreground" />
+								Editar
 							</Button>
-						</form>
+							<form method="POST" action="?/toggleActive" class="inline">
+								<input type="hidden" name="id" value={offer.id} />
+								<input type="hidden" name="isActive" value={offer.isActive} />
+								<Button variant="ghost" size="sm" type="submit">
+									{offer.isActive ? "Desactivar" : "Activar"}
+								</Button>
+							</form>
+							<form
+								method="POST"
+								action="?/delete"
+								class="inline"
+								onsubmit={(e) => {
+									if (!confirm("¿Eliminar esta oferta definitivamente?")) e.preventDefault();
+								}}
+							>
+								<input type="hidden" name="id" value={offer.id} />
+								<Button variant="ghost" size="sm" type="submit" class="text-destructive hover:text-destructive" title="Eliminar oferta">
+									<TrashIcon class="h-3.5 w-3.5" />
+								</Button>
+							</form>
+						</div>
 					</Table.Cell>
 				</Table.Row>
 			{:else}
