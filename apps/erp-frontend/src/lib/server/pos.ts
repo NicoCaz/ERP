@@ -1,9 +1,9 @@
-import { and, asc, eq, inArray, lt, gte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, gte, ne, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { arcaService } from './arca';
-import { NoCashSessionOpenError, openSessionWhere } from './cash-session';
+import { NoCashSessionOpenError, openSessionWhere, type SalesChannel } from './cash-session';
 import { PaymentMismatchError, PriceNotFoundError } from './orders';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
@@ -310,6 +310,65 @@ export const posService = {
         // numeric anidado viaja por json_agg y pierde los ceros ("2500.00" → "2500"): se re-formatea.
         price: price ? Number(price.price).toFixed(2) : null,
         wholesalePrice: wholesale ? Number(wholesale.price).toFixed(2) : null,
+      };
+    });
+  },
+  /** Ventas emitidas durante la sesión de caja (para ver/reimprimir tickets en el POS). */
+  async getSessionSales(userId: string, channel: SalesChannel = 'LOCAL', sessionId?: string) {
+    const session = sessionId
+      ? await db.query.cashSessions.findFirst({ where: eq(schema.cashSessions.id, sessionId) })
+      : await db.query.cashSessions.findFirst({ where: openSessionWhere(userId, channel) });
+    if (!session) return [];
+
+    const orders = await db.query.orders.findMany({
+      where: and(
+        eq(schema.orders.cashSessionId, session.id),
+        ne(schema.orders.status, 'CANCELLED'),
+      ),
+      orderBy: desc(schema.orders.createdAt),
+      with: {
+        items: { with: { product: { columns: { name: true, sku: true, barcode: true } } } },
+        payments: true,
+        invoices: true,
+      },
+    });
+
+    return orders.map((o) => {
+      const inv = o.invoices.find((i) => i.status === 'ISSUED') ?? o.invoices[0];
+      return {
+        id: o.id,
+        orderNumber: o.orderNumber,
+        total: o.total,
+        channel: o.channel,
+        status: o.status,
+        createdAt: o.createdAt,
+        items: o.items.map((it) => ({
+          id: it.id,
+          productId: it.productId,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          subtotal: it.subtotal,
+          description: it.description,
+          product: it.product,
+        })),
+        payments: o.payments.map((p) => ({
+          id: p.id,
+          method: p.method,
+          amount: p.amount,
+          surcharge: p.surcharge,
+        })),
+        invoice: inv
+          ? {
+              id: inv.id,
+              status: inv.status,
+              puntoDeVenta: inv.puntoDeVenta,
+              numero: inv.numero,
+              cae: inv.cae,
+              caeVto: inv.caeVto ? inv.caeVto.toISOString() : null,
+              isMock: inv.isMock,
+              arcaErrorMsg: inv.arcaErrorMsg,
+            }
+          : undefined,
       };
     });
   },

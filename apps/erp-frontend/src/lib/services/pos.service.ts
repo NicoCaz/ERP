@@ -112,6 +112,9 @@ export const posService = {
 	getSessionSummary: (channel: Channel) =>
 		cajaApi<SessionSummary | null>(`/cash-sessions/summary?channel=${channel}`),
 
+	getSessionSales: (channel: Channel = 'LOCAL') =>
+		cajaApi<SaleResponse[]>(`/pos/sales?channel=${channel}`),
+
 	createCashMovement: (data: {
 		channel: Channel;
 		type: CashMovementType;

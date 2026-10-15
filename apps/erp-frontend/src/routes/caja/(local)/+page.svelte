@@ -19,7 +19,10 @@
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { docNumber } from '$lib/day-report';
 	import { applyOffersToCart } from '$lib/pos-offers';
-	import { formatMoney } from '$lib/format-price';
+	import { formatMoney, formatDateTime } from '$lib/format-price';
+	import { PAYMENT_LABELS } from '$lib/labels';
+	import ReceiptIcon from '@lucide/svelte/icons/receipt';
+	import PrinterIcon from '@lucide/svelte/icons/printer';
 	import { invalidateAll } from '$app/navigation';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import ImageIcon from '@lucide/svelte/icons/image';
@@ -43,6 +46,43 @@
 
 	// --- Estado ---
 	let consultarPrecio = $state(false);
+	function toggleConsultarPrecio() {
+		consultarPrecio = !consultarPrecio;
+		cart.query = '';
+		cart.results = [];
+		focusSearch();
+	}
+
+	// Tickets de la caja
+	let showTicketsModal = $state(false);
+	let sessionTickets = $state<SaleResponse[]>([]);
+	let isLoadingTickets = $state(false);
+
+	async function openTickets() {
+		showTicketsModal = true;
+		isLoadingTickets = true;
+		try {
+			sessionTickets = await posService.getSessionSales('LOCAL');
+		} catch {
+			sessionTickets = [];
+		} finally {
+			isLoadingTickets = false;
+		}
+	}
+
+	function viewTicket(ticket: SaleResponse) {
+		lastSale = ticket;
+		lastPayMode = (ticket.payments[0]?.method as any) ?? 'CASH';
+		lastCashReceived = 0;
+		showTicketsModal = false;
+		showTicket = true;
+	}
+
+	function printTicketDirectly(ticket: SaleResponse) {
+		viewTicket(ticket);
+		setTimeout(() => window.print(), 100);
+	}
+
 	// Venta mayorista en esta misma caja (el cajón es uno solo). Vuelve a minorista
 	// después de cada venta: olvidarse el modo prendido es vender barato.
 	let wholesale = $state(false);
@@ -52,6 +92,7 @@
 	const cart = new Cart<PosProduct, CartItem>(posService.searchProducts, (results, query) => {
 		// Escáner: un barcode con un único resultado se agrega solo.
 		if (isBarcodeQuery(query) && results.length === 1 && !consultarPrecio) addToCart(results[0]);
+		else if (consultarPrecio) searchInputEl?.select();
 	});
 	let searchInputEl = $state<HTMLInputElement | null>(null);
 
@@ -101,6 +142,7 @@
 		['Cobrar', 'F2'],
 		['Consultar precio', 'F3'],
 		['Producto temporal', 'F4 o 2 + Enter'],
+		['Tickets de la caja', 'F5'],
 		['Retiro / pago', 'F6'],
 		['Resúmenes del día', 'F7'],
 		['Limpiar carrito', 'F8'],
@@ -269,7 +311,7 @@
 		// con preventDefault antes de llegar acá (así no limpia además la búsqueda).
 		if (
 			e.defaultPrevented ||
-			showPayModal || showMontoModal || showReportsModal || showShortcuts || showCloseModal || showMovementModal
+			showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal
 		) return;
 		if (showTicket) {
 			if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') { e.preventDefault(); closeTicketAndReset(); }
@@ -277,7 +319,8 @@
 		}
 		if (e.key === 'F1') { e.preventDefault(); showShortcuts = !showShortcuts; }
 		if (e.key === 'F2') { e.preventDefault(); startPayment(); }
-		if (e.key === 'F3') { e.preventDefault(); consultarPrecio = !consultarPrecio; }
+		if (e.key === 'F3') { e.preventDefault(); toggleConsultarPrecio(); }
+		if (e.key === 'F5') { e.preventDefault(); openTickets(); }
 		if (e.key === 'F4') { e.preventDefault(); showMontoModal = true; }
 		if (e.key === 'F6') { e.preventDefault(); showMovementModal = true; }
 		if (e.key === 'F7') { e.preventDefault(); openReports(); }
@@ -287,9 +330,17 @@
 	}
 
 	function handleSearchKeydown(e: KeyboardEvent) {
+		if (consultarPrecio && cart.results.length > 0 && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+			if (searchInputEl && searchInputEl.selectionStart === searchInputEl.selectionEnd && cart.query.length >= 8) {
+				cart.query = '';
+			}
+		}
 		if (e.key === 'Enter') {
 			e.preventDefault();
-			if (consultarPrecio) return;
+			if (consultarPrecio) {
+				searchInputEl?.select();
+				return;
+			}
 			if (cart.query.trim() === TEMP_PRODUCT_CODE) {
 				// debounceSearch con query vacía cancela la búsqueda de "2" que quedó en vuelo.
 				cart.query = '';
@@ -366,7 +417,7 @@
 				{/if}
 				{#if consultarPrecio}
 					<div class="mb-2 rounded-md bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs font-medium text-amber-700">
-						Modo consultar precio — los productos no se agregan al carrito · <button class="underline" onclick={() => { consultarPrecio = false; }}>Salir (F3)</button>
+						Modo consultar precio — los productos no se agregan al carrito · <button class="underline" onclick={toggleConsultarPrecio}>Salir (F3)</button>
 					</div>
 				{/if}
 				<div class="relative">
@@ -374,13 +425,19 @@
 					<input bind:this={searchInputEl} type="text"
 						placeholder={consultarPrecio ? 'Escaneá o buscá para consultar precio...' : 'Escaneá código de barras o buscá por nombre...'}
 						bind:value={cart.query}
-						oninput={() => cart.debounceSearch(isBarcodeQuery(cart.query.trim()) ? 50 : 200)}
+						oninput={() => {
+							if (consultarPrecio) {
+								const q = cart.query.trim();
+								if (/^\d{16,28}$/.test(q)) cart.query = q.slice(-13);
+							}
+							cart.debounceSearch(isBarcodeQuery(cart.query.trim()) ? 50 : 200);
+						}}
 						onkeydown={handleSearchKeydown}
 						class="w-full rounded-lg border bg-gray-50 py-3 pl-10 pr-4 text-sm focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-200 focus:outline-none {consultarPrecio ? 'border-amber-300' : ''}"
 						autofocus />
 				</div>
 				<p class="mt-1.5 text-[11px] text-gray-400">
-					Enter=agregar · F2=cobrar · F3=consultar precio · F4 o 2+Enter=producto temporal · F6=retiro · F7=resúmenes · F8=limpiar · F9=mayorista · F1=atajos
+					Enter=agregar · F2=cobrar · F3=consultar precio · F4=temporal · F5=tickets · F6=retiro · F7=resúmenes · F8=limpiar · F9=mayorista · F1=atajos
 				</p>
 			</div>
 
@@ -513,7 +570,7 @@
 						class="flex-1 rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 active:bg-green-800 disabled:cursor-not-allowed disabled:opacity-40 transition-colors">
 						Cobrar (F2)
 					</button>
-					<button onclick={() => { consultarPrecio = !consultarPrecio; }}
+					<button onclick={toggleConsultarPrecio}
 						class="rounded-lg border px-3 py-3.5 text-sm font-medium transition-colors {consultarPrecio ? 'bg-amber-100 border-amber-300 text-amber-800' : 'border-gray-300 text-gray-600 hover:bg-gray-50'}"
 						title="Consultar precio (F3)" aria-label="Consultar precio">
 						<TagIcon class="h-5 w-5" />
@@ -522,6 +579,11 @@
 						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50 active:bg-gray-100 transition-colors"
 						title="Retiro / pago (F6)" aria-label="Retiro o pago desde caja">
 						<CircleMinusIcon class="h-5 w-5" />
+					</button>
+					<button onclick={openTickets}
+						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50 active:bg-gray-100 transition-colors"
+						title="Ver tickets de la caja (F5)" aria-label="Ver tickets de la caja">
+						<ReceiptIcon class="h-5 w-5" />
 					</button>
 					<button onclick={openReports}
 						class="rounded-lg border border-gray-300 px-4 py-3.5 text-sm font-medium text-gray-600 hover:bg-gray-50 active:bg-gray-100 transition-colors"
@@ -648,6 +710,11 @@
 			</div>
 
 			<div class="space-y-2">
+				<button type="button" onclick={() => { showReportsModal = false; openTickets(); }}
+					class="flex w-full items-center justify-between rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 transition-colors">
+					<span>Tickets de esta caja</span>
+					<span class="text-[11px] font-normal text-gray-400">ver e imprimir</span>
+				</button>
 				<a href="/caja/resumen?{reportQuery}"
 					class="flex w-full items-center justify-between rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-gray-800 transition-colors">
 					<span>Resumen del día</span>
@@ -660,6 +727,77 @@
 					<span class="text-[11px] font-normal text-gray-400">comprobantes · CSV</span>
 				</a>
 			</div>
+		</Dialog.Content>
+	</Dialog.Root>
+
+	
+	<!-- ===================== MODAL TICKETS ===================== -->
+	<Dialog.Root bind:open={showTicketsModal}>
+		<Dialog.Content class="block p-6 sm:max-w-xl" onCloseAutoFocus={refocusSearch}>
+			<div class="mb-4 flex items-center justify-between">
+				<Dialog.Title class="text-lg font-bold">Tickets de esta caja</Dialog.Title>
+				<button type="button" onclick={openTickets} class="text-xs text-blue-600 hover:underline" disabled={isLoadingTickets}>
+					Actualizar
+				</button>
+			</div>
+			<Dialog.Description class="mb-4 text-xs text-gray-500">
+				Comprobantes emitidos durante la sesión abierta de caja. Podés verlos o reimprimirlos.
+			</Dialog.Description>
+
+			{#if isLoadingTickets}
+				<div class="py-12 text-center text-sm text-gray-400">Cargando tickets...</div>
+			{:else if sessionTickets.length === 0}
+				<div class="py-12 text-center text-sm text-gray-400">
+					No hay tickets emitidos en esta sesión todavía.
+				</div>
+			{:else}
+				<div class="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+					{#each sessionTickets as ticket (ticket.id)}
+						<div class="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-3 hover:bg-gray-50 transition-colors">
+							<div class="min-w-0 flex-1">
+								<div class="flex items-center gap-2">
+									<span class="font-bold text-gray-900">Ticket #{ticket.orderNumber}</span>
+									<span class="text-xs text-gray-400">{formatDateTime(ticket.createdAt)}</span>
+									{#if ticket.invoice?.status === 'ISSUED'}
+										<span class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+											Factura C {docNumber(ticket.invoice)}
+										</span>
+									{/if}
+								</div>
+								<p class="truncate text-xs text-gray-500 mt-0.5">
+									{ticket.items.length} {ticket.items.length === 1 ? 'ítem' : 'ítems'} ·
+									{ticket.items.map((i) => `${i.quantity}x ${i.description || i.product?.name}`).slice(0, 3).join(', ')}{ticket.items.length > 3 ? '...' : ''}
+								</p>
+								<div class="mt-1 flex items-center gap-2 text-[11px] text-gray-500">
+									{#each ticket.payments as pay (pay.id)}
+										<span class="rounded bg-gray-100 px-1.5 py-0.5">{PAYMENT_LABELS[pay.method] ?? pay.method}</span>
+									{/each}
+								</div>
+							</div>
+							<div class="ml-4 flex items-center gap-3">
+								<span class="text-base font-bold text-gray-900 tabular-nums">{formatMoney(ticket.total)}</span>
+								<div class="flex gap-1.5">
+									<button
+										type="button"
+										onclick={() => viewTicket(ticket)}
+										class="rounded-md border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 transition-colors"
+									>
+										Ver
+									</button>
+									<button
+										type="button"
+										onclick={() => printTicketDirectly(ticket)}
+										class="flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700 transition-colors"
+									>
+										<PrinterIcon class="h-3.5 w-3.5" />
+										Imprimir
+									</button>
+								</div>
+							</div>
+						</div>
+					{/each}
+				</div>
+			{/if}
 		</Dialog.Content>
 	</Dialog.Root>
 
