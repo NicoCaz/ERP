@@ -293,7 +293,7 @@ export const orderService = {
 
     const products = await db.query.products.findMany({
       where: and(eq(schema.products.isActive, true), query ? productSearchWhere(query) : undefined),
-      limit: 30,
+      limit: 100,
       orderBy: (p, { asc }) => asc(p.name),
       with: {
         inventory: { columns: { quantity: true } },

@@ -63,12 +63,26 @@ async function findProductBySku(sku: string, excludeId?: string) {
   });
 }
 
-/** Búsqueda de caja (POS y B2B): código de barras exacto si la query lo parece; si no, ILIKE nombre/SKU. */
+/** Búsqueda de productos (POS, B2B y catálogo): código de barras exacto si parece barcode; si no, ILIKE nombre/SKU/código por palabras. */
 export function productSearchWhere(query: string) {
-  const variants = barcodeQueryVariants(query);
-  return variants
-    ? or(inArray(schema.products.barcode, variants), inArray(schema.products.sku, variants))!
-    : or(ilike(schema.products.name, `%${query}%`), ilike(schema.products.sku, `%${query}%`))!;
+  const trimmed = query.trim();
+  const variants = barcodeQueryVariants(trimmed);
+  if (variants) {
+    return or(
+      inArray(schema.products.barcode, variants),
+      inArray(schema.products.sku, variants)
+    )!;
+  }
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return undefined;
+  const wordConditions = words.map((w) =>
+    or(
+      ilike(schema.products.name, `%${w}%`),
+      ilike(schema.products.sku, `%${w}%`),
+      ilike(schema.products.barcode, `%${w}%`)
+    )!
+  );
+  return and(...wordConditions);
 }
 
 export const catalogService = {
@@ -116,12 +130,10 @@ export const catalogService = {
     const { search, page = 1, limit = 50 } = filters;
     const offset = (page - 1) * limit;
 
-    const where = and(
-      eq(schema.products.isActive, true),
-      search
-        ? or(ilike(schema.products.name, `%${search}%`), ilike(schema.products.sku, `%${search}%`))
-        : undefined,
-    );
+    const searchCondition = search ? productSearchWhere(search) : undefined;
+    const where = searchCondition
+      ? and(eq(schema.products.isActive, true), searchCondition)
+      : eq(schema.products.isActive, true);
 
     const data = await db.query.products.findMany({
       where,

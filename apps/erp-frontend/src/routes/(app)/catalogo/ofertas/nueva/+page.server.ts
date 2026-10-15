@@ -37,7 +37,7 @@ const offerSchema = z
 	});
 
 export const load: PageServerLoad = async () => {
-	const { data: products } = await catalogService.getProducts({ limit: 1000 });
+	const { data: products } = await catalogService.getProducts({ limit: 10_000 });
 	return { products };
 };
 
@@ -53,7 +53,7 @@ export const actions: Actions = {
 		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 		const form = parsed.data;
 
-		const { data: products } = await catalogService.getProducts({ limit: 1000 });
+		const { data: products } = await catalogService.getProducts({ limit: 10_000 });
 		const findProduct = (id: string) => products.find((p) => p.id === id);
 
 		try {

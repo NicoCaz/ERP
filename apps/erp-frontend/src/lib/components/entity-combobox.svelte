@@ -13,7 +13,7 @@
 			return {
 				value: product.id,
 				label: sku ? `[${sku}] ${product.name}` : product.name,
-				keywords: `${sku} ${product.name} ${product.barcode ?? ""}`
+				keywords: `${sku} ${product.barcode ?? ""} ${product.name}`
 			};
 		});
 	}
@@ -41,7 +41,7 @@
 	import type { HTMLInputAttributes } from "svelte/elements";
 	import { cn } from "$lib/utils.js";
 
-	const RESULT_LIMIT = 80;
+	const RESULT_LIMIT = 100;
 
 	let {
 		value = $bindable(""),
@@ -75,19 +75,22 @@
 		return text
 			.toLowerCase()
 			.normalize("NFD")
-			.replace(/\p{M}/gu, "");
+			.replace(/\p{M}/gu, "")
+			.replace(/\s+/g, " ")
+			.trim();
 	}
 
 	const visibleItems = $derived.by(() => {
-		const q = fold(query.trim());
+		const q = fold(query);
+		const words = q ? q.split(" ").filter(Boolean) : [];
 		const selected = value ? items.find((item) => item.value === value) : undefined;
 		const out: EntityComboboxItem[] = [];
 		for (const item of items) {
-			if (!q) {
+			if (words.length === 0) {
 				out.push(item);
 			} else {
 				const hay = fold(`${item.label} ${item.keywords ?? ""}`);
-				if (hay.includes(q)) out.push(item);
+				if (words.every((w) => hay.includes(w))) out.push(item);
 			}
 			if (out.length >= RESULT_LIMIT) break;
 		}
@@ -135,6 +138,24 @@
 				oninput={(event) => {
 					query = event.currentTarget.value;
 					open = true;
+				}}
+				onkeydown={(event) => {
+					if (event.key === "Enter") {
+						const trimmed = query.trim();
+						if (!trimmed) return;
+						event.preventDefault();
+						const foldedQ = fold(trimmed);
+						const exact = items.find((i) => {
+							const keywordsList = (i.keywords ?? "").split(/\s+/).filter(Boolean);
+							return keywordsList.includes(trimmed) || fold(i.label) === foldedQ;
+						});
+						const match = exact ?? (visibleItems.length > 0 ? visibleItems[0] : undefined);
+						if (match) {
+							value = match.value;
+							query = "";
+							open = false;
+						}
+					}
 				}}
 				onfocus={() => {
 					open = true;
