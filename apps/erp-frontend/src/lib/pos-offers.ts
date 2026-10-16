@@ -62,6 +62,41 @@ export function offerUnitTargetPrice(offer: OfferLike, basePrice: (productId: st
   return Number(offer.totalPrice);
 }
 
+export type PricedProduct = {
+  prices?: Array<{ price: string | number; priceTier?: { isDefault?: boolean; name?: string } | null }>;
+} | null | undefined;
+
+/** Precio de lista de un producto: el de la lista por defecto, o el primero cargado. */
+export function listPrice(product: PricedProduct): number {
+  const prices = product?.prices ?? [];
+  return Number((prices.find((p) => p.priceTier?.isDefault) ?? prices[0])?.price ?? 0);
+}
+
+/** Precio efectivo de una oferta (para mostrar en catálogo o buscador de caja). */
+export function effectiveOfferPrice(offer: any): number {
+  return offerUnitTargetPrice(offer, (id) => {
+    const it = offer.items?.find((i: any) => (i.productId ?? i.product?.id) === id);
+    return listPrice(it?.product);
+  });
+}
+
+/** Stock máximo de combos/ofertas que se pueden armar según el inventario de sus productos. */
+export function offerAvailableStock(offer: any): number | null {
+  if (!offer.items || offer.items.length === 0) return null;
+  let minCombos: number | null = null;
+  for (const item of offer.items) {
+    const qtyRequired = item.quantity;
+    if (!qtyRequired || qtyRequired <= 0) continue;
+    const stock = item.product?.inventory?.quantity;
+    if (stock == null) continue;
+    const possible = Math.floor(stock / qtyRequired);
+    if (minCombos === null || possible < minCombos) {
+      minCombos = possible;
+    }
+  }
+  return minCombos;
+}
+
 /**
  * Reparte el carrito entre ofertas y precio de lista.
  * Greedy: aplica primero la oferta que más plata le ahorra al cliente por repetición.

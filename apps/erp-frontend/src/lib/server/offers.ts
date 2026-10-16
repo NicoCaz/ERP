@@ -30,8 +30,11 @@ export const offersService = {
         items: {
           with: {
             product: {
-              columns: { id: true, name: true },
-              with: { prices: { with: { priceTier: true } } },
+              columns: { id: true, name: true, sku: true, barcode: true, imageUrl: true, unitLabel: true, minStock: true },
+              with: {
+                prices: { with: { priceTier: true } },
+                inventory: { columns: { quantity: true } },
+              },
             },
           },
         },

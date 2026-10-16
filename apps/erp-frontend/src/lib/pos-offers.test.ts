@@ -2,7 +2,7 @@
 //   node src/lib/pos-offers.test.ts
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOffersToCart } from './pos-offers.ts';
+import { applyOffersToCart, listPrice, effectiveOfferPrice, offerAvailableStock } from './pos-offers.ts';
 
 const p = (id: string) => ({ id });
 const line = (id: string, quantity: number, unitPrice: number) => ({
@@ -170,5 +170,61 @@ describe('applyOffersToCart', () => {
 		const r5 = applyOffersToCart([line('cerveza', 5, 1200)], [escala6, escala12]);
 		assert.equal(r5.total, 6000);
 		assert.equal(r5.applied.length, 0);
+	});
+});
+
+describe('pos-offers helpers', () => {
+	it('listPrice obtiene el precio default o el primero', () => {
+		const prodDefault = { prices: [{ price: '1500', priceTier: { isDefault: false } }, { price: '1200', priceTier: { isDefault: true } }] };
+		assert.equal(listPrice(prodDefault), 1200);
+
+		const prodFirst = { prices: [{ price: '900', priceTier: { isDefault: false } }] };
+		assert.equal(listPrice(prodFirst), 900);
+
+		assert.equal(listPrice(null), 0);
+	});
+
+	it('effectiveOfferPrice calcula el precio unitario de la oferta para combos y 3x2', () => {
+		const combo = {
+			id: 'c1',
+			name: 'Combo Fernet',
+			discountType: 'FIXED',
+			totalPrice: '14500',
+			items: [
+				{ productId: 'f1', quantity: 1, product: { prices: [{ price: '12000', priceTier: { isDefault: true } }] } },
+				{ productId: 'c1', quantity: 2, product: { prices: [{ price: '2500', priceTier: { isDefault: true } }] } }
+			]
+		};
+		assert.equal(effectiveOfferPrice(combo), 14500);
+
+		const promo3x2 = {
+			id: 'p3x2',
+			name: '3x2 Cerveza',
+			discountType: 'PAY_X_GET_Y',
+			totalPrice: '0',
+			payQuantity: 2,
+			items: [
+				{ productId: 'b1', quantity: 3, product: { prices: [{ price: '3000', priceTier: { isDefault: true } }] } }
+			]
+		};
+		assert.equal(effectiveOfferPrice(promo3x2), 6000);
+	});
+
+	it('offerAvailableStock determina cuantos combos se pueden armar segun el inventario', () => {
+		const combo = {
+			items: [
+				{ quantity: 1, product: { inventory: { quantity: 10 } } },
+				{ quantity: 2, product: { inventory: { quantity: 8 } } }
+			]
+		};
+		assert.equal(offerAvailableStock(combo), 4);
+
+		const sinStock = {
+			items: [
+				{ quantity: 1, product: { inventory: { quantity: 5 } } },
+				{ quantity: 2, product: { inventory: { quantity: 0 } } }
+			]
+		};
+		assert.equal(offerAvailableStock(sinStock), 0);
 	});
 });

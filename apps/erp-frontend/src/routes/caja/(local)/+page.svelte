@@ -18,7 +18,7 @@
 	import { isBarcodeQuery } from '$lib/barcode-query';
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { docNumber } from '$lib/day-report';
-	import { applyOffersToCart } from '$lib/pos-offers';
+	import { applyOffersToCart, effectiveOfferPrice, offerAvailableStock, listPrice } from '$lib/pos-offers';
 	import { formatMoney, formatDateTime } from '$lib/format-price';
 	import { PAYMENT_LABELS } from '$lib/labels';
 	import ReceiptIcon from '@lucide/svelte/icons/receipt';
@@ -34,6 +34,8 @@
 	import LockIcon from '@lucide/svelte/icons/lock';
 
 	let { data }: { data: PageData } = $props();
+
+	type Offer = PageData['offers'][number];
 
 	type CartItem = {
 		product: PosProduct | null;
@@ -95,6 +97,46 @@
 		else if (consultarPrecio) searchInputEl?.select();
 	});
 	let searchInputEl = $state<HTMLInputElement | null>(null);
+
+	function normalizeText(text: string): string {
+		return text
+			.toLowerCase()
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.trim();
+	}
+
+	const isPromoQuery = $derived(/^(promo|combo|oferta)/i.test(cart.query.trim()));
+
+	const matchingOffers = $derived.by(() => {
+		const q = cart.query.trim();
+		if (wholesale || q.length < 2 || isBarcodeQuery(q)) return [];
+		const nq = normalizeText(q);
+		const matchesAnyPromoKeyword = /^(promo|promos|combo|combos|oferta|ofertas)$/i.test(q);
+		return (offers as Offer[]).filter((o) => {
+			if (!o.isActive && (o as any).isActive !== undefined) return false;
+			if (matchesAnyPromoKeyword) return true;
+			const name = normalizeText(o.name ?? '');
+			if (name.includes(nq)) return true;
+			return o.items?.some((i) => {
+				const pName = normalizeText(i.product?.name ?? '');
+				return pName.includes(nq);
+			});
+		});
+	});
+
+	const enterTarget = $derived.by(() => {
+		if (matchingOffers.length > 0 && (isPromoQuery || cart.results.length === 0)) {
+			return { type: 'offer' as const, item: matchingOffers[0] };
+		}
+		if (cart.results.length > 0) {
+			return { type: 'product' as const, item: cart.results[0] };
+		}
+		if (matchingOffers.length > 0) {
+			return { type: 'offer' as const, item: matchingOffers[0] };
+		}
+		return null;
+	});
 
 	// Producto temporal (F4 o código 2 + Enter): nombre, cantidad y precio libres, sin catálogo.
 	const TEMP_PRODUCT_CODE = '2';
@@ -218,6 +260,43 @@
 	function addToCart(product: PosProduct) {
 		if (consultarPrecio) return;
 		cart.add(product, { product, quantity: 1, description: product.name, unitPrice: linePrice(product) });
+		focusSearch();
+	}
+
+	function addOfferToCart(offer: Offer) {
+		if (consultarPrecio) return;
+		for (const oi of offer.items ?? []) {
+			if (!oi.product) continue;
+			const p = oi.product as any;
+			const defaultPrice = listPrice(p);
+			const mayoristaPrice = p.prices?.find((pr: any) => pr.priceTier?.name === 'Mayorista')?.price ?? null;
+			const posProduct: PosProduct = {
+				id: p.id,
+				name: p.name,
+				sku: p.sku ?? null,
+				barcode: p.barcode ?? null,
+				imageUrl: p.imageUrl ?? null,
+				unitLabel: p.unitLabel ?? 'u',
+				stock: p.inventory?.quantity ?? 0,
+				minStock: p.minStock ?? 0,
+				isLowStock: false,
+				price: defaultPrice,
+				wholesalePrice: mayoristaPrice
+			};
+			const existing = cart.items.find((it) => it.product?.id === p.id);
+			if (existing) {
+				existing.quantity += oi.quantity;
+			} else {
+				cart.items.push({
+					product: posProduct,
+					quantity: oi.quantity,
+					description: p.name,
+					unitPrice: linePrice(posProduct)
+				});
+			}
+		}
+		cart.query = '';
+		cart.results = [];
 		focusSearch();
 	}
 
@@ -351,7 +430,11 @@
 				// antes: el Enter burbujeaba al handler global, que ya veía el cobro abierto.
 				startPayment();
 				confirmSale();
-			} else if (cart.results.length >= 1) addToCart(cart.results[0]);
+			} else if (enterTarget?.type === 'offer') {
+				addOfferToCart(enterTarget.item);
+			} else if (enterTarget?.type === 'product') {
+				addToCart(enterTarget.item);
+			}
 		}
 	}
 </script>
@@ -423,7 +506,7 @@
 				<div class="relative">
 					<SearchIcon class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
 					<input bind:this={searchInputEl} type="text"
-						placeholder={consultarPrecio ? 'Escaneá o buscá para consultar precio...' : 'Escaneá código de barras o buscá por nombre...'}
+						placeholder={consultarPrecio ? 'Escaneá o buscá para consultar precio...' : 'Escaneá código de barras o buscá producto / promo...'}
 						bind:value={cart.query}
 						oninput={() => {
 							if (consultarPrecio) {
@@ -442,40 +525,114 @@
 			</div>
 
 			<div class="flex-1 overflow-y-auto p-3">
-				{#if cart.isSearching}
+				{#if cart.isSearching && matchingOffers.length === 0}
 					<p class="mt-8 text-center text-sm text-gray-400">Buscando...</p>
-				{:else if cart.results.length > 0}
-					<div class="space-y-1">
-						{#each cart.results as product, pi (product.id)}
-							<button onclick={() => addToCart(product)}
-								class="flex w-full items-center gap-3 rounded-lg bg-white p-3 text-left shadow-sm hover:bg-blue-50 hover:shadow transition-all {pi === 0 ? 'ring-2 ring-blue-200' : ''} {consultarPrecio ? 'cursor-default' : ''}">
-								{#if product.imageUrl}
-									<img src={product.imageUrl} alt={product.name} class="h-10 w-10 rounded-md object-cover flex-shrink-0" />
-								{:else}
-									<div class="flex h-10 w-10 items-center justify-center rounded-md bg-gray-100 flex-shrink-0">
-										<ImageIcon class="h-5 w-5 text-gray-300" />
+				{:else if matchingOffers.length > 0 || cart.results.length > 0}
+					<div class="space-y-3">
+						{#if matchingOffers.length > 0}
+							<div>
+								<div class="mb-1.5 flex items-center justify-between px-1">
+									<span class="text-[11px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
+										<TagIcon class="h-3.5 w-3.5" /> Promociones ({matchingOffers.length})
+									</span>
+									<span class="text-[10px] text-gray-400">Click para agregar combo</span>
+								</div>
+								<div class="space-y-1">
+									{#each matchingOffers as offer, oi (offer.id)}
+										{@const isSelected = enterTarget?.type === 'offer' && enterTarget.item.id === offer.id}
+										{@const stock = offerAvailableStock(offer)}
+										<button
+											onclick={() => addOfferToCart(offer)}
+											class="flex w-full items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 text-left shadow-sm hover:border-emerald-400 hover:bg-emerald-50/80 hover:shadow transition-all {isSelected ? 'ring-2 ring-emerald-500' : ''} {consultarPrecio ? 'cursor-default' : ''}"
+										>
+											<div class="flex h-10 w-10 items-center justify-center rounded-md bg-emerald-100 text-emerald-700 flex-shrink-0">
+												<TagIcon class="h-5 w-5" />
+											</div>
+											<div class="min-w-0 flex-1">
+												<div class="flex items-center gap-1.5 flex-wrap">
+													<span class="inline-flex items-center rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+														PROMO
+													</span>
+													{#if offer.discountType === 'PAY_X_GET_Y'}
+														<span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+															{offer.items?.[0]?.quantity ?? 3}x{offer.payQuantity ?? 2}
+														</span>
+													{:else if offer.discountType === 'PERCENTAGE'}
+														<span class="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">
+															{offer.discountPercent}% OFF
+														</span>
+													{/if}
+													<p class="truncate text-sm font-semibold text-gray-900">{offer.name}</p>
+												</div>
+												<p class="truncate text-xs text-gray-500 mt-0.5">
+													{offer.items?.map((it) => `${it.product?.name ?? 'Producto'} x${it.quantity}`).join(' + ')}
+												</p>
+											</div>
+											<div class="ml-3 text-right flex-shrink-0">
+												<p class="text-sm font-bold text-emerald-700">{formatMoney(effectiveOfferPrice(offer))}</p>
+												{#if stock !== null}
+													<p class="text-[11px] {stock > 0 ? 'text-emerald-600 font-medium' : 'text-red-500'}">
+														{stock > 0 ? `${stock} disp.` : 'Sin stock'}
+													</p>
+												{:else}
+													<p class="text-[11px] text-gray-400">Promo</p>
+												{/if}
+											</div>
+										</button>
+									{/each}
+								</div>
+							</div>
+						{/if}
+
+						{#if cart.results.length > 0}
+							<div>
+								{#if matchingOffers.length > 0}
+									<div class="mb-1.5 px-1">
+										<span class="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+											Productos ({cart.results.length})
+										</span>
 									</div>
 								{/if}
-								<div class="min-w-0 flex-1">
-									<p class="truncate text-sm font-medium text-gray-900">{product.name}</p>
-									<p class="text-xs text-gray-500">
-										{product.sku}
-										{#if product.barcode}<span class="text-gray-400"> · {product.barcode}</span>{/if}
-									</p>
+								<div class="space-y-1">
+									{#each cart.results as product, pi (product.id)}
+										{@const isSelected = enterTarget?.type === 'product' && enterTarget.item.id === product.id}
+										<button
+											onclick={() => addToCart(product)}
+											class="flex w-full items-center gap-3 rounded-lg bg-white p-3 text-left shadow-sm hover:bg-blue-50 hover:shadow transition-all {isSelected ? 'ring-2 ring-blue-200' : ''} {consultarPrecio ? 'cursor-default' : ''}"
+										>
+											{#if product.imageUrl}
+												<img src={product.imageUrl} alt={product.name} class="h-10 w-10 rounded-md object-cover flex-shrink-0" />
+											{:else}
+												<div class="flex h-10 w-10 items-center justify-center rounded-md bg-gray-100 flex-shrink-0">
+													<ImageIcon class="h-5 w-5 text-gray-300" />
+												</div>
+											{/if}
+											<div class="min-w-0 flex-1">
+												<p class="truncate text-sm font-medium text-gray-900">{product.name}</p>
+												<p class="text-xs text-gray-500">
+													{product.sku}
+													{#if product.barcode}<span class="text-gray-400"> · {product.barcode}</span>{/if}
+												</p>
+											</div>
+											<div class="ml-3 text-right flex-shrink-0">
+												<p class="text-sm font-bold {wholesale ? 'text-amber-800' : 'text-gray-900'}">{formatMoney(linePrice(product))}</p>
+												{#if missingWholesale(product)}<p class="text-[11px] font-semibold text-red-600">sin precio mayorista</p>{/if}
+												<p class="text-[11px] {product.isLowStock ? 'text-red-500 font-medium' : product.stock > 0 ? 'text-green-600' : 'text-red-500'}">
+													{product.stock > 0 ? `${product.stock} en stock` : 'Sin stock'}
+													{#if product.isLowStock && product.stock > 0} (bajo){/if}
+												</p>
+											</div>
+										</button>
+									{/each}
 								</div>
-								<div class="ml-3 text-right flex-shrink-0">
-									<p class="text-sm font-bold {wholesale ? 'text-amber-800' : 'text-gray-900'}">{formatMoney(linePrice(product))}</p>
-									{#if missingWholesale(product)}<p class="text-[11px] font-semibold text-red-600">sin precio mayorista</p>{/if}
-									<p class="text-[11px] {product.isLowStock ? 'text-red-500 font-medium' : product.stock > 0 ? 'text-green-600' : 'text-red-500'}">
-										{product.stock > 0 ? `${product.stock} en stock` : 'Sin stock'}
-										{#if product.isLowStock && product.stock > 0} (bajo){/if}
-									</p>
-								</div>
-							</button>
-						{/each}
+							</div>
+						{/if}
+						{#if cart.isSearching}
+							<p class="py-2 text-center text-xs text-gray-400">Buscando más productos...</p>
+						{/if}
 					</div>
 				{:else if cart.query.length >= 2}
-					<p class="mt-8 text-center text-sm text-gray-400">No se encontraron productos</p>
+					<p class="mt-8 text-center text-sm text-gray-400">No se encontraron productos ni promociones</p>
 				{:else}
 					<div class="flex h-full flex-col items-center justify-center text-gray-300">
 						<QrCodeIcon class="mb-3 h-16 w-16" strokeWidth={1.5} />
