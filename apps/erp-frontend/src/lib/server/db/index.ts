@@ -10,7 +10,10 @@ import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { building } from "$app/environment";
 import { env } from "../env";
-import * as schema from "./schema";
+import * as schemaBase from "./schema";
+import { priceSignAlerts } from "./price-sign-table";
+
+const schema = { ...schemaBase, priceSignAlerts };
 
 export type DB = PostgresJsDatabase<typeof schema>;
 export type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
