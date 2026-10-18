@@ -1,8 +1,11 @@
 import { error, json } from '@sveltejs/kit';
-import { ackPriceSign, listPriceSigns } from '$lib/server/price-signs';
+import { ackPriceSign, countPendingPriceSigns, listPriceSigns } from '$lib/server/price-signs';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async () => json(await listPriceSigns());
+export const GET: RequestHandler = async ({ url }) => {
+	if (url.searchParams.has('count')) return json({ n: await countPendingPriceSigns() });
+	return json(await listPriceSigns());
+};
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const body = await request.json().catch(() => null);

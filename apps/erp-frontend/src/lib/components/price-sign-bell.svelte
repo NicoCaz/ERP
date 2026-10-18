@@ -18,7 +18,7 @@
 	let history = $state<Row[]>([]);
 	let dlg = $state<HTMLDialogElement | null>(null);
 
-	async function load() {
+	async function loadList() {
 		const res = await fetch('/caja/api/price-signs');
 		if (!res.ok) return;
 		const data = await res.json();
@@ -27,13 +27,21 @@
 		n = data.pending.length;
 	}
 
+	// Solo el numerito. No toca la página de la caja ni el modal.
+	async function pollCount() {
+		if (dlg?.open) return;
+		const res = await fetch('/caja/api/price-signs?count', { cache: 'no-store' });
+		if (!res.ok) return;
+		n = (await res.json()).n;
+	}
+
 	$effect(() => {
-		const t = setInterval(load, 20000);
+		const t = setInterval(pollCount, 20000);
 		return () => clearInterval(t);
 	});
 
 	async function open() {
-		await load();
+		await loadList();
 		dlg?.showModal();
 	}
 
