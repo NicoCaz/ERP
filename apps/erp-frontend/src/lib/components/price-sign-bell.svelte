@@ -66,7 +66,10 @@
 	{/if}
 </button>
 
-<dialog bind:this={dlg} class="w-[min(32rem,calc(100%-2rem))] rounded-lg p-0 backdrop:bg-black/40">
+<dialog
+	bind:this={dlg}
+	class="fixed top-1/2 left-1/2 m-0 w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white p-0 shadow-xl"
+>
 	<div class="flex items-center justify-between border-b px-4 py-3">
 		<h2 class="text-sm font-bold">Cambiar cartel del local</h2>
 		<button type="button" class="text-xs text-gray-500" onclick={() => dlg?.close()}>Cerrar</button>
@@ -105,3 +108,10 @@
 		{/if}
 	</div>
 </dialog>
+
+<style>
+	dialog::backdrop {
+		background: rgb(0 0 0 / 0.28);
+		backdrop-filter: blur(8px);
+	}
+</style>
