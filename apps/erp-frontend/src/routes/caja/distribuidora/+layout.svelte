@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { LayoutData } from './$types';
 	import { ROLE_LABELS } from '$lib/labels';
+	import PriceSignBell from '$lib/components/price-sign-bell.svelte';
 
 	let { children, data }: { children: import('svelte').Snippet; data: LayoutData } = $props();
 </script>
@@ -9,6 +10,7 @@
 	<header class="flex h-12 items-center justify-between border-b bg-amber-50 px-4">
 		<span class="text-sm font-bold text-amber-900">Caja Distribuidora — Sede de Bebidas</span>
 		<div class="flex items-center gap-4">
+			<PriceSignBell count={data.signAlertCount} />
 			{#if data.user}
 				<span class="text-xs text-amber-800">
 					{data.user?.username ?? 'Usuario'}
