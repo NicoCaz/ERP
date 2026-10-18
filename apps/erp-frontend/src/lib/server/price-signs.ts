@@ -1,11 +1,8 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { db, schema } from './db';
+import { priceChanged } from './price-changed';
 
-/** Prev price missing (alta) → no alerta. Solo cambio de valor. */
-export function priceChanged(prev: string | number | null | undefined, next: string | number) {
-	if (prev == null || prev === '') return false;
-	return Number(prev).toFixed(2) !== Number(next).toFixed(2);
-}
+export { priceChanged };
 
 export async function listPriceSigns() {
 	const rows = await db
