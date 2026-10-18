@@ -4,6 +4,7 @@ import { and, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import { db, schema } from './db';
 import { barcodeQueryVariants } from '$lib/barcode-query';
+import { priceChanged } from './price-changed';
 
 export class BusinessError extends Error {
   constructor(message: string, public status: number, public code: string) {
@@ -86,7 +87,6 @@ export function productSearchWhere(query: string) {
 }
 
 export const catalogService = {
-  // ─── CATEGORIES ───
   async getCategories() {
     return db.query.categories.findMany({
       where: eq(schema.categories.isActive, true),
@@ -125,7 +125,6 @@ export const catalogService = {
       .where(eq(schema.categories.id, id));
   },
 
-  // ─── PRODUCTS ───
   async getProducts(filters: { search?: string; page?: number; limit?: number } = {}) {
     const { search, page = 1, limit = 50 } = filters;
     const offset = (page - 1) * limit;
@@ -218,7 +217,6 @@ export const catalogService = {
     return updated;
   },
 
-  // ─── PRICE TIERS ───
   async getPriceTiers() {
     return db.query.priceTiers.findMany({
       where: eq(schema.priceTiers.isActive, true),
@@ -245,8 +243,24 @@ export const catalogService = {
     });
     if (!tier) throw PriceTierNotFoundError();
 
+    const existing = await db.query.productPrices.findFirst({
+      where: and(
+        eq(schema.productPrices.productId, productId),
+        eq(schema.productPrices.priceTierId, data.priceTierId),
+      ),
+    });
+
     // Unique index "ProductPrice_productId_priceTierId_key" (migración init).
     const price = String(data.price);
+    if (priceChanged(existing?.price, price)) {
+      await db.insert(schema.priceSignAlerts).values({
+        productId,
+        productName: product.name,
+        tierName: tier.isDefault ? 'Minorista' : tier.name,
+        oldPrice: existing!.price,
+        newPrice: price,
+      });
+    }
     const [row] = await db
       .insert(schema.productPrices)
       .values({ productId, priceTierId: data.priceTierId, price })
