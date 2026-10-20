@@ -82,3 +82,11 @@
     @apply bg-background text-foreground;
   }
 }
+
+@media print {
+  #ticket-print,
+  #ticket-print * {
+    color: #000 !important;
+    border-color: #000 !important;
+  }
+}

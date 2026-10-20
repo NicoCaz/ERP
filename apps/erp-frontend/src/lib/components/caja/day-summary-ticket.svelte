@@ -43,14 +43,14 @@
 				{#if settings.phone}<p class="text-xs text-gray-500">Tel: {settings.phone}</p>{/if}
 			</div>
 			<div class="border-t border-dashed pt-3 text-xs">
-				<p class="mb-2 font-bold text-gray-600">Resumen del día {formatDate(data.date, 'UTC')}</p>
-				<div class="flex justify-between text-gray-600">
+				<p class="mb-2 font-bold">Resumen del día {formatDate(data.date, 'UTC')}</p>
+				<div class="flex justify-between">
 					<span>{label}</span><span>{summary.count} ventas</span>
 				</div>
 			</div>
 			<div class="mt-3 border-t border-dashed pt-3">
 				{#each methods as m (m)}
-					<div class="flex justify-between text-xs text-gray-600 mt-1">
+					<div class="flex justify-between text-xs mt-1">
 						<span>{PAYMENT_LABELS[m]}</span><span>{formatMoney(summary.byMethod[m] ?? 0)}</span>
 					</div>
 				{/each}
