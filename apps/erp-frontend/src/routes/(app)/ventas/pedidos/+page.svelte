@@ -22,7 +22,8 @@
 
 	const SOURCES = [
 		{ id: 'ALL', label: 'Todas las cajas' },
-		{ id: 'LOCAL', label: 'Caja Local' },
+		{ id: 'CAJA_1', label: 'Caja 1' },
+		{ id: 'CAJA_2', label: 'Caja 2' },
 		{ id: 'DISTRIBUIDORA', label: 'Caja Distribuidora' },
 		{ id: 'BO', label: 'Backoffice' }
 	] as const;
@@ -50,7 +51,8 @@
 
 	function getOrderSource(order: any): { label: string; class: string } {
 		if (order.channel === 'LOCAL') {
-			return { label: 'Caja Local', class: 'border-blue-300 text-blue-700 bg-blue-50' };
+			const cajaNum = order.cashSession?.cajaNumber ?? 1;
+			return { label: `Caja ${cajaNum}`, class: 'border-blue-300 text-blue-700 bg-blue-50' };
 		}
 		if (order.channel === 'DISTRIBUIDORA' && order.cashSessionId) {
 			return { label: 'Caja Distribuidora', class: 'border-amber-400 text-amber-800 bg-amber-50' };

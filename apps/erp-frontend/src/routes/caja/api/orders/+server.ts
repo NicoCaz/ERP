@@ -8,7 +8,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const body = await request.json();
 	return json(
 		await run(async () => {
-			const session = await cashSessionService.getActive(locals.user!.id, 'DISTRIBUIDORA');
+			const session = await cashSessionService.getActive('DISTRIBUIDORA');
 			if (!session) throw NoCashSessionOpenError();
 			return orderService.createOrder(
 				{ ...body, channel: 'DISTRIBUIDORA', cashSessionId: session.id },

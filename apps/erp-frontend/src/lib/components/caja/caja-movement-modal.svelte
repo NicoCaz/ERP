@@ -9,11 +9,12 @@
 	// El padre lo monta con {#if}: cada apertura arranca limpia y carga los movimientos.
 	type Props = {
 		channel: 'LOCAL' | 'DISTRIBUIDORA';
+		cajaNumber?: number;
 		accent?: 'blue' | 'amber';
 		onclose: () => void;
 	};
 
-	let { channel, accent = 'blue', onclose }: Props = $props();
+	let { channel, cajaNumber = 1, accent = 'blue', onclose }: Props = $props();
 
 	const focusRing = $derived(
 		accent === 'amber'
@@ -43,7 +44,7 @@
 	let movementExpectedCash = $state<number | null>(null);
 
 	async function load() {
-		const summary = await posService.getSessionSummary(channel).catch(() => null);
+		const summary = await posService.getSessionSummary(channel, cajaNumber).catch(() => null);
 		movements = summary?.movements ?? [];
 		movementExpectedCash = summary?.expectedCash ?? null;
 	}
@@ -67,7 +68,8 @@
 				type: movementType,
 				amount,
 				description: movementDescription,
-				payee: movementType === 'SALARY' ? movementPayee : undefined
+				payee: movementType === 'SALARY' ? movementPayee : undefined,
+				cajaNumber
 			});
 			await load();
 			movementAmount = '';

@@ -5,13 +5,24 @@ import { settingsService } from '$lib/server/settings';
 import { offersService } from '$lib/server/offers';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
-	const userId = locals.user!.id;
+export const load: PageServerLoad = async ({ cookies, url }) => {
+	const cajaParam = url.searchParams.get('caja');
+	let cajaNumber = cajaParam ? parseInt(cajaParam, 10) : parseInt(cookies.get('caja_terminal') || '1', 10);
+	if (isNaN(cajaNumber) || cajaNumber < 1) cajaNumber = 1;
+
+	if (cajaParam) {
+		cookies.set('caja_terminal', String(cajaNumber), {
+			path: '/',
+			maxAge: 60 * 60 * 24 * 365,
+			httpOnly: false,
+			sameSite: 'lax'
+		});
+	}
 
 	// Los .catch mantienen la caja en pie si la base parpadea: el POS re-carga en cada foco
 	// de ventana y un error acá tiraría la pantalla de error con el ticket a medio armar.
 	const [session, settings, offers] = await Promise.all([
-		cashSessionService.getActive(userId, 'LOCAL').catch(() => null),
+		cashSessionService.getActive('LOCAL', cajaNumber).catch(() => null),
 		settingsService.getSettings().catch(() => ({
 			businessName: 'Sede de Bebidas',
 			address: null,
@@ -22,15 +33,17 @@ export const load: PageServerLoad = async ({ locals }) => {
 		offersService.getOffers(false).catch(() => [])
 	]);
 
-	return { session, settings, offers };
+	return { session, settings, offers, cajaNumber };
 };
 
 export const actions = {
-	open: async ({ request, locals }) => {
-		const openingCash = parseFloat(String((await request.formData()).get('openingCash')));
+	open: async ({ request, locals, cookies }) => {
+		const form = await request.formData();
+		const openingCash = parseFloat(String(form.get('openingCash')));
+		const cajaNumber = parseInt(String(form.get('cajaNumber') || cookies.get('caja_terminal') || '1'), 10) || 1;
 		if (!Number.isFinite(openingCash) || openingCash < 0) return fail(400, { openError: 'Ingresá un monto válido.' });
 		try {
-			await cashSessionService.open(locals.user!.id, { channel: 'LOCAL', openingCash });
+			await cashSessionService.open(locals.user!.id, { channel: 'LOCAL', openingCash, cajaNumber });
 		} catch (err) {
 			if (err instanceof BusinessError) return fail(err.status, { openError: err.message });
 			throw err;

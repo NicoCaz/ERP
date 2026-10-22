@@ -60,12 +60,15 @@ export const posService = {
       payments: PosPayment[];
       emitInvoice?: boolean;
       wholesale?: boolean;
+      cajaNumber?: number;
     },
   ) {
     assertPosPayments(input.payments);
 
     const order = await db.transaction(async (tx: Tx) => {
-      const session = await tx.query.cashSessions.findFirst({ where: openSessionWhere(userId, 'LOCAL') });
+      const session = await tx.query.cashSessions.findFirst({
+        where: openSessionWhere('LOCAL', input.cajaNumber ?? 1),
+      });
       if (!session) throw NoCashSessionOpenError();
 
       const consumidorFinal = await tx.query.clients.findFirst({
@@ -256,6 +259,7 @@ export const posService = {
       orderBy: asc(schema.orders.orderNumber),
       with: {
         priceTier: { columns: { name: true, isDefault: true } },
+        cashSession: { columns: { cajaNumber: true, channel: true } },
         items: { with: { product: { columns: { name: true, sku: true } } } },
         payments: true,
         invoices: true,
@@ -315,10 +319,10 @@ export const posService = {
     });
   },
   /** Ventas emitidas durante la sesión de caja (para ver/reimprimir tickets en el POS). */
-  async getSessionSales(userId: string, channel: SalesChannel = 'LOCAL', sessionId?: string) {
+  async getSessionSales(channel: SalesChannel = 'LOCAL', sessionId?: string, cajaNumber: number = 1) {
     const session = sessionId
       ? await db.query.cashSessions.findFirst({ where: eq(schema.cashSessions.id, sessionId) })
-      : await db.query.cashSessions.findFirst({ where: openSessionWhere(userId, channel) });
+      : await db.query.cashSessions.findFirst({ where: openSessionWhere(channel, cajaNumber) });
     if (!session) return [];
 
     const orders = await db.query.orders.findMany({

@@ -237,7 +237,7 @@ export const orderService = {
       limit?: number;
       search?: string;
       status?: OrderStatus;
-      source?: 'ALL' | 'LOCAL' | 'DISTRIBUIDORA' | 'BO';
+      source?: 'ALL' | 'LOCAL' | 'CAJA_1' | 'CAJA_2' | 'CAJA_3' | 'DISTRIBUIDORA' | 'BO';
       tier?: 'ALL' | 'MINORISTA' | 'MAYORISTA';
     } = {},
   ) {
@@ -247,8 +247,24 @@ export const orderService = {
     const conditions = [];
     if (status) conditions.push(eq(schema.orders.status, status));
 
-    // Filtro por Caja / Origen: LOCAL (Caja Local), DISTRIBUIDORA (Caja Distribuidora), BO (Backoffice)
-    if (source === 'LOCAL') {
+    // Filtro por Caja / Origen: CAJA_1, CAJA_2, CAJA_3, LOCAL, DISTRIBUIDORA, BO
+    if (source === 'CAJA_1' || source === 'CAJA_2' || source === 'CAJA_3') {
+      const cajaNum = parseInt(source.replace('CAJA_', ''), 10);
+      conditions.push(
+        inArray(
+          schema.orders.cashSessionId,
+          db
+            .select({ id: schema.cashSessions.id })
+            .from(schema.cashSessions)
+            .where(
+              and(
+                eq(schema.cashSessions.channel, 'LOCAL'),
+                eq(schema.cashSessions.cajaNumber, cajaNum),
+              ),
+            ),
+        ),
+      );
+    } else if (source === 'LOCAL') {
       conditions.push(eq(schema.orders.channel, 'LOCAL'));
     } else if (source === 'DISTRIBUIDORA') {
       conditions.push(and(eq(schema.orders.channel, 'DISTRIBUIDORA'), isNotNull(schema.orders.cashSessionId))!);
@@ -297,7 +313,7 @@ export const orderService = {
       orderBy: desc(schema.orders.createdAt),
       limit,
       offset,
-      with: { client: true, payments: true, priceTier: true },
+      with: { client: true, payments: true, priceTier: true, cashSession: { columns: { cajaNumber: true, channel: true } } },
     });
     const total = await db.$count(schema.orders, where);
 

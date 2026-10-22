@@ -64,7 +64,7 @@
 		showTicketsModal = true;
 		isLoadingTickets = true;
 		try {
-			sessionTickets = await posService.getSessionSales('LOCAL');
+			sessionTickets = await posService.getSessionSales('LOCAL', undefined, data.cajaNumber || 1);
 		} catch {
 			sessionTickets = [];
 		} finally {
@@ -177,7 +177,7 @@
 		showReportsModal = true;
 	}
 
-	const reportQuery = $derived(`date=${encodeURIComponent(reportDate)}`);
+	const reportQuery = $derived(`date=${encodeURIComponent(reportDate)}&caja=${data.cajaNumber || 1}`);
 
 	const SHORTCUTS = [
 		['Agregar producto', 'Enter'],
@@ -370,6 +370,7 @@
 				// entra un cobro electrónico.
 				emitInvoice: isPureCash ? emitFactura : undefined,
 				wholesale,
+				cajaNumber: data.cajaNumber || 1,
 			});
 			lastPayMode = payMode;
 			lastCashReceived = payMode === 'CASH' ? (parseFloat(cashReceived) || 0) : 0;
@@ -443,7 +444,7 @@
 <svelte:window onkeydown={handleGlobalKeydown} onfocus={() => invalidateAll()} />
 
 {#if !data.session}
-	<CajaOpenScreen title="Abrir Caja" />
+	<CajaOpenScreen title={`Abrir Caja ${data.cajaNumber || 1}`} cajaNumber={data.cajaNumber || 1} />
 
 {:else if showTicket && lastSale}
 	<!-- ===================== TICKET POST-VENTA ===================== -->
@@ -991,10 +992,10 @@
 	</Dialog.Root>
 
 	{#if showCloseModal}
-		<CajaCloseModal channel="LOCAL" onclose={() => { showCloseModal = false; }} onclosed={onSessionClosed} />
+		<CajaCloseModal channel="LOCAL" cajaNumber={data.cajaNumber || 1} onclose={() => { showCloseModal = false; }} onclosed={onSessionClosed} />
 	{/if}
 	{#if showMovementModal}
-		<CajaMovementModal channel="LOCAL" onclose={() => { showMovementModal = false; }} />
+		<CajaMovementModal channel="LOCAL" cajaNumber={data.cajaNumber || 1} onclose={() => { showMovementModal = false; }} />
 	{/if}
 
 	<!-- ===================== SHORTCUTS ===================== -->

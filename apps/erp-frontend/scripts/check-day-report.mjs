@@ -56,7 +56,8 @@ assert.equal(cell('simple'), 'simple');
 assert.equal(cell(null), '');
 
 // --- origen: cada caja por su canal, sin sesion de caja es backoffice ---
-assert.equal(saleSource({ channel: 'LOCAL', cashSessionId: 's1' }), 'LOCAL');
+assert.equal(saleSource({ channel: 'LOCAL', cashSessionId: 's1' }), 'CAJA_1');
+assert.equal(saleSource({ channel: 'LOCAL', cashSessionId: 's2', cashSession: { cajaNumber: 2 } }), 'CAJA_2');
 assert.equal(saleSource({ channel: 'DISTRIBUIDORA', cashSessionId: 's2' }), 'DISTRIBUIDORA');
 assert.equal(saleSource({ channel: 'DISTRIBUIDORA', cashSessionId: null }), 'BO', 'pedido del backoffice');
 

@@ -7,7 +7,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const [session, settings, clients] = await Promise.all([
-		cashSessionService.getActive(locals.user!.id, 'DISTRIBUIDORA').catch(() => null),
+		cashSessionService.getActive('DISTRIBUIDORA').catch(() => null),
 		settingsService.getSettings().catch(() => ({
 			businessName: 'Sede de Bebidas',
 			address: null,

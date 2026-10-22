@@ -15,7 +15,12 @@ export const GET: RequestHandler = async ({ url }) => {
 		Promise.all([posService.findSalesByDay(date), settingsService.getSettings().catch(() => null)])
 	);
 
-	const local = sales.filter((s) => saleSource(s) === 'LOCAL');
+	const cajaParam = url.searchParams.get('caja');
+	const cajaNumber = cajaParam ? Number(cajaParam) : null;
+	const local = sales.filter((s) => {
+		const src = saleSource(s);
+		return cajaNumber ? src === `CAJA_${cajaNumber}` : src.startsWith('CAJA_');
+	});
 	const body = buildDetailedCsv(local, date, settings?.businessName ?? 'Sede de Bebidas');
 
 	// BOM: sin él, Excel en Windows abre el CSV en latin-1 y rompe los acentos.

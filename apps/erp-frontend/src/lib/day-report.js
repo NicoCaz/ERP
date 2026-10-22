@@ -17,6 +17,7 @@
  * @typedef {{
  *   orderNumber: number; createdAt: Date | string; total: string | number;
  *   channel: string; cashSessionId: string | null;
+ *   cashSession?: { cajaNumber?: number | null; channel?: string | null } | null;
  *   priceTier?: { name?: string | null; isDefault?: boolean | null } | null;
  *   items: ReportItem[]; payments: ReportPayment[]; invoices: ReportDocument[];
  * }} ReportSale
@@ -85,12 +86,18 @@ export function docNumber(inv) {
 }
 
 /**
- * Donde se hizo la venta: cada caja por su canal; sin sesion de caja, el backoffice.
- * @param {Pick<ReportSale, 'channel' | 'cashSessionId'>} sale
- * @returns {SaleSource}
+ * Donde se hizo la venta:
+ * - 'CAJA_1', 'CAJA_2', 'CAJA_3'... para cada caja del local.
+ * - 'DISTRIBUIDORA' para la caja mayorista.
+ * - 'BO' para pedidos del backoffice sin sesión de caja.
+ * @param {Pick<ReportSale, 'channel' | 'cashSessionId'> & { cashSession?: { cajaNumber?: number | null; channel?: string | null } | null }} sale
+ * @returns {string}
  */
 export function saleSource(sale) {
-  return sale.cashSessionId ? /** @type {SaleSource} */ (sale.channel) : 'BO';
+  if (!sale.cashSessionId) return 'BO';
+  if (sale.channel === 'DISTRIBUIDORA' || sale.cashSession?.channel === 'DISTRIBUIDORA') return 'DISTRIBUIDORA';
+  const num = sale.cashSession?.cajaNumber ?? 1;
+  return `CAJA_${num}`;
 }
 
 /**

@@ -4,6 +4,12 @@
 	import PriceSignBell from '$lib/components/price-sign-bell.svelte';
 
 	let { children, data }: { children: import('svelte').Snippet; data: LayoutData } = $props();
+
+	function switchCaja(e: Event) {
+		const target = e.target as HTMLSelectElement;
+		const caja = target.value;
+		window.location.href = `/caja?caja=${caja}`;
+	}
 </script>
 
 <!-- La página marca data-wholesale en modo mayorista; el header se tiñe solo con CSS. -->
@@ -11,6 +17,20 @@
 	<header class="flex h-11 items-center justify-between border-b bg-white px-4 print:hidden group-has-[[data-wholesale]]:border-amber-400 group-has-[[data-wholesale]]:bg-amber-200">
 		<div class="flex items-center gap-3">
 			<span class="text-sm font-bold text-gray-900">Caja Local</span>
+			<div class="flex items-center gap-1.5 rounded-md border border-gray-300 bg-gray-50 px-2 py-0.5 shadow-xs">
+				<span class="text-[11px] font-medium text-gray-500">Terminal:</span>
+				<select
+					value={String(data.cajaNumber ?? 1)}
+					onchange={switchCaja}
+					class="cursor-pointer bg-transparent text-xs font-bold text-blue-700 outline-none"
+					title="Elegir terminal de esta computadora"
+				>
+					<option value="1">Caja 1</option>
+					<option value="2">Caja 2</option>
+					<option value="3">Caja 3</option>
+					<option value="4">Caja 4</option>
+				</select>
+			</div>
 			<span class="hidden rounded bg-amber-500 px-2 py-0.5 text-xs font-bold text-white group-has-[[data-wholesale]]:inline">MAYORISTA</span>
 			<span class="text-xs text-gray-400">Sede de Bebidas</span>
 		</div>

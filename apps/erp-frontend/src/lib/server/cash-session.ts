@@ -12,11 +12,11 @@ export function parseSalesChannel(value: unknown): SalesChannel {
   throw new BusinessError('Indicá la caja: local o mayorista.', 400, 'INVALID_CHANNEL');
 }
 
-export function openSessionWhere(userId: string, channel: SalesChannel) {
+export function openSessionWhere(channel: SalesChannel, cajaNumber: number = 1) {
   return and(
-    eq(schema.cashSessions.userId, userId),
     eq(schema.cashSessions.status, 'OPEN'),
     eq(schema.cashSessions.channel, channel),
+    eq(schema.cashSessions.cajaNumber, cajaNumber),
   );
 }
 
@@ -32,22 +32,24 @@ const EXPENSE_CATEGORY = { SUPPLIER: 'SUPPLIERS', SALARY: 'SALARIES' } as const 
   (typeof schema.expenseCategoryEnum.enumValues)[number]
 >;
 
-async function getActive(userId: string, channel: SalesChannel) {
-  return db.query.cashSessions.findFirst({ where: openSessionWhere(userId, channel) });
+async function getActive(channel: SalesChannel, cajaNumber: number = 1) {
+  return db.query.cashSessions.findFirst({ where: openSessionWhere(channel, cajaNumber) });
 }
 
 export const cashSessionService = {
   getActive,
 
-  async open(userId: string, data: { channel: SalesChannel; openingCash: number }) {
-    const existing = await getActive(userId, data.channel);
-    if (existing) throw new BusinessError('Ya tenés una sesión de caja abierta. Cerrala antes de abrir otra.', 409, 'CASH_SESSION_ALREADY_OPEN');
+  async open(userId: string, data: { channel: SalesChannel; openingCash: number; cajaNumber?: number }) {
+    const cajaNumber = data.cajaNumber ?? 1;
+    const existing = await getActive(data.channel, cajaNumber);
+    if (existing) throw new BusinessError(`Ya hay una sesión de caja abierta en la Caja ${cajaNumber}. Cerrala antes de abrir otra.`, 409, 'CASH_SESSION_ALREADY_OPEN');
 
     const [session] = await db
       .insert(schema.cashSessions)
       .values({
         userId,
         channel: data.channel,
+        cajaNumber,
         openingCash: String(data.openingCash),
         status: 'OPEN',
       })
@@ -55,8 +57,9 @@ export const cashSessionService = {
     return session;
   },
 
-  async close(userId: string, data: { closingCash: number; channel: SalesChannel }) {
-    const session = await getActive(userId, data.channel);
+  async close(userId: string, data: { closingCash: number; channel: SalesChannel; cajaNumber?: number }) {
+    const cajaNumber = data.cajaNumber ?? 1;
+    const session = await getActive(data.channel, cajaNumber);
     if (!session) throw NoCashSessionOpenError();
 
     const [updated] = await db
@@ -75,6 +78,7 @@ export const cashSessionService = {
       amount: number;
       description?: string;
       payee?: string;
+      cajaNumber?: number;
     },
   ) {
     if (!schema.cashMovementTypeEnum.enumValues.includes(data.type)) {
@@ -96,7 +100,7 @@ export const cashSessionService = {
 
     return db.transaction(async (tx: Tx) => {
       const session = await tx.query.cashSessions.findFirst({
-        where: openSessionWhere(userId, data.channel),
+        where: openSessionWhere(data.channel, data.cajaNumber ?? 1),
       });
       if (!session) throw NoCashSessionOpenError();
 
@@ -144,7 +148,6 @@ export const cashSessionService = {
       const session = await tx.query.cashSessions.findFirst({
         where: and(
           eq(schema.cashSessions.id, movement.cashSessionId),
-          eq(schema.cashSessions.userId, userId),
           eq(schema.cashSessions.status, 'OPEN'),
         ),
       });
@@ -194,8 +197,8 @@ export const cashSessionService = {
     };
   },
 
-  async getSessionSummary(userId: string, channel: SalesChannel) {
-    const session = await getActive(userId, channel);
+  async getSessionSummary(channel: SalesChannel, cajaNumber: number = 1) {
+    const session = await getActive(channel, cajaNumber);
     if (!session) return null;
 
     const [salesAgg] = await db

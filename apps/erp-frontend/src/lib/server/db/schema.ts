@@ -332,6 +332,7 @@ export const cashSessions = pgTable("CashSession", {
     .notNull()
     .references(() => users.id),
   channel: salesChannelEnum("channel").notNull(),
+  cajaNumber: integer("cajaNumber").notNull().default(1),
   status: cashSessionStatusEnum("status").notNull().default("OPEN"),
   openingCash: numeric("openingCash", { precision: 12, scale: 2 }).notNull(),
   closingCash: numeric("closingCash", { precision: 12, scale: 2 }),

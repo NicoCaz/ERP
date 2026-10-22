@@ -4,4 +4,4 @@
 	let { data } = $props();
 </script>
 
-<DaySummaryTicket {data} label="Caja Local" back="/caja" />
+<DaySummaryTicket {data} label={data.label} back="/caja" />

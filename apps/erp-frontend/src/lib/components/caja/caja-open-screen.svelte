@@ -4,11 +4,16 @@
 	import BanknoteIcon from '@lucide/svelte/icons/banknote';
 	import MoneyInput from './money-input.svelte';
 
-	type Props = { title: string; accent?: 'blue' | 'amber' };
+	type Props = { title: string; accent?: 'blue' | 'amber'; cajaNumber?: number };
 
-	let { title, accent = 'blue' }: Props = $props();
+	let { title, accent = 'blue', cajaNumber = 1 }: Props = $props();
 
 	const amber = $derived(accent === 'amber');
+
+	function selectCaja(n: number) {
+		document.cookie = `caja_terminal=${n}; path=/; max-age=31536000; SameSite=Lax`;
+		window.location.search = `?caja=${n}`;
+	}
 </script>
 
 <!-- La action `open` de la página abre la sesión con su canal; el load la trae de vuelta. -->
@@ -28,6 +33,23 @@
 				<BanknoteIcon class="h-8 w-8" />
 			</div>
 			<h2 class="text-xl font-bold text-gray-900">{title}</h2>
+			{#if !amber}
+				<div class="mt-2.5 mb-1 flex items-center justify-center gap-2">
+					<span class="text-xs text-gray-400 font-medium mr-1">Esta compu es:</span>
+					{#each [1, 2, 3] as n}
+						<button
+							type="button"
+							onclick={() => selectCaja(n)}
+							class="rounded-lg px-3 py-1 text-xs font-bold transition-all {cajaNumber === n
+								? 'bg-blue-600 text-white shadow'
+								: 'bg-gray-100 text-gray-600 hover:bg-gray-200'}"
+						>
+							Caja {n}
+						</button>
+					{/each}
+				</div>
+			{/if}
+			<input type="hidden" name="cajaNumber" value={cajaNumber} />
 			<p class="mt-1 text-sm text-gray-500">Contá el efectivo inicial para comenzar tu turno.</p>
 		</div>
 		{#if page.form?.openError}

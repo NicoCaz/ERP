@@ -3,8 +3,9 @@ import { cashSessionService, parseSalesChannel } from '$lib/server/cash-session'
 import { run } from '$lib/server/catalog';
 import type { RequestHandler } from './$types';
 
-export const POST: RequestHandler = async ({ request, locals }) => {
+export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 	const body = await request.json();
+	const cajaNumber = Number(body.cajaNumber || cookies.get('caja_terminal')) || 1;
 	return json(
 		await run(() =>
 			cashSessionService.createMovement(locals.user!.id, {
@@ -12,7 +13,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				type: body.type,
 				amount: Number(body.amount),
 				description: body.description,
-				payee: body.payee
+				payee: body.payee,
+				cajaNumber
 			})
 		)
 	);

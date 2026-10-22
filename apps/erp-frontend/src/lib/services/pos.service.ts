@@ -112,13 +112,13 @@ export interface SaleResponse {
 export const posService = {
 	searchProducts: (query: string) => cajaApi<PosProduct[]>(`/pos/products?q=${encodeURIComponent(query)}`),
 
-	closeCashSession: (data: { closingCash: number; channel: Channel }) => cajaApi('/cash-sessions/close', data),
+	closeCashSession: (data: { closingCash: number; channel: Channel; cajaNumber?: number }) => cajaApi('/cash-sessions/close', data),
 
-	getSessionSummary: (channel: Channel) =>
-		cajaApi<SessionSummary | null>(`/cash-sessions/summary?channel=${channel}`),
+	getSessionSummary: (channel: Channel, cajaNumber: number = 1) =>
+		cajaApi<SessionSummary | null>(`/cash-sessions/summary?channel=${channel}&caja=${cajaNumber}`),
 
-	getSessionSales: (channel: Channel = 'LOCAL') =>
-		cajaApi<SaleResponse[]>(`/pos/sales?channel=${channel}`),
+	getSessionSales: (channel: Channel = 'LOCAL', sessionId?: string, cajaNumber: number = 1) =>
+		cajaApi<SaleResponse[]>(`/pos/sales?channel=${channel}&caja=${cajaNumber}`),
 
 	createCashMovement: (data: {
 		channel: Channel;
@@ -126,10 +126,11 @@ export const posService = {
 		amount: number;
 		description?: string;
 		payee?: string;
+		cajaNumber?: number;
 	}) => cajaApi<CashMovement>('/cash-sessions/movements', data),
 
 	cancelCashMovement: (id: string) => cajaApi<CashMovement>(`/cash-sessions/movements/${id}/cancel`, {}),
 
-	createSale: (data: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean; wholesale?: boolean }) =>
+	createSale: (data: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean; wholesale?: boolean; cajaNumber?: number }) =>
 		cajaApi<SaleResponse>('/pos/sales', data)
 };

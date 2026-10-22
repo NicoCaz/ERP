@@ -8,11 +8,12 @@
 	// El padre lo monta con {#if}: cada apertura arranca limpia y carga el resumen.
 	type Props = {
 		channel: 'LOCAL' | 'DISTRIBUIDORA';
+		cajaNumber?: number;
 		onclose: () => void;
 		onclosed: () => void;
 	};
 
-	let { channel, onclose, onclosed }: Props = $props();
+	let { channel, cajaNumber = 1, onclose, onclosed }: Props = $props();
 
 	let closeSummary = $state<SessionSummary | null>(null);
 	let closingCashInput = $state('');
@@ -20,7 +21,7 @@
 	let isLoadingSummary = $state(true);
 
 	async function loadSummary() {
-		closeSummary = await posService.getSessionSummary(channel).catch(() => null);
+		closeSummary = await posService.getSessionSummary(channel, cajaNumber).catch(() => null);
 		isLoadingSummary = false;
 	}
 	void loadSummary();
@@ -33,7 +34,7 @@
 		}
 		closeError = '';
 		try {
-			await posService.closeCashSession({ closingCash: amount, channel });
+			await posService.closeCashSession({ closingCash: amount, channel, cajaNumber });
 			onclosed();
 		} catch (err) {
 			closeError = err instanceof Error ? err.message : 'Error al cerrar la caja.';
