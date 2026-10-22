@@ -63,6 +63,7 @@ export interface SaleResponseItem {
 	id: string;
 	productId: string;
 	quantity: number;
+	listPrice?: string | number;
 	unitPrice: string | number;
 	subtotal: string | number;
 	description: string | null;

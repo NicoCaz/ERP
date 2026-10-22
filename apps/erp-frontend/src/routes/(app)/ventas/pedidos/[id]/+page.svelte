@@ -132,7 +132,12 @@
 								<Table.Cell>{item.product.name}</Table.Cell>
 								<Table.Cell class="text-right font-medium">{item.quantity}</Table.Cell>
 								<Table.Cell class="text-right">
-									{formatMoney(item.unitPrice)}
+									{#if item.listPrice && Number(item.listPrice) - Number(item.unitPrice) > 0.01}
+										<span class="line-through text-xs text-muted-foreground mr-1.5">{formatMoney(item.listPrice)}</span>
+										<span class="font-semibold text-emerald-700">{formatMoney(item.unitPrice)}</span>
+									{:else}
+										{formatMoney(item.unitPrice)}
+									{/if}
 								</Table.Cell>
 								<Table.Cell class="text-right font-semibold">
 									{formatMoney(Number(item.unitPrice) * item.quantity)}

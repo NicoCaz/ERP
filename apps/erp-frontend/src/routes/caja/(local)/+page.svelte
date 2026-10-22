@@ -350,7 +350,7 @@
 		// se pierde entre la pantalla y la venta.
 		const items: PosSaleItem[] = priced.lines.map((line) =>
 			line.productId
-				? { productId: line.productId, quantity: line.quantity, unitPrice: line.unitPrice }
+				? { productId: line.productId, quantity: line.quantity, unitPrice: line.unitPrice, description: line.description }
 				: { quantity: line.quantity, description: line.description, unitPrice: line.unitPrice }
 		);
 

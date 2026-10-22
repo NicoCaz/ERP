@@ -14,6 +14,7 @@
 			items: {
 				id: string;
 				quantity: number;
+				listPrice?: string | number | null;
 				unitPrice: string | number;
 				subtotal: string | number;
 				description?: string | null;
@@ -51,10 +52,17 @@
 			</thead>
 			<tbody>
 				{#each doc.items as item (item.id)}
-					<tr class="border-b border-dotted">
+					<tr class="border-b border-dotted align-top">
 						<td class="py-1">{item.description || item.product?.name}</td>
 						<td class="py-1 text-center">{item.quantity}</td>
-						<td class="py-1 text-right">{formatMoney(item.unitPrice)}</td>
+						<td class="py-1 text-right">
+							{#if item.listPrice && Number(item.listPrice) - Number(item.unitPrice) > 0.01}
+								<span class="block text-[10px] text-gray-500 line-through print:text-black">{formatMoney(item.listPrice)}</span>
+								<span class="block font-semibold">{formatMoney(item.unitPrice)}</span>
+							{:else}
+								<span>{formatMoney(item.unitPrice)}</span>
+							{/if}
+						</td>
 						<td class="py-1 text-right">{formatMoney(item.subtotal)}</td>
 					</tr>
 				{/each}

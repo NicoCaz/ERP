@@ -26,6 +26,7 @@ export interface OrderResponseItem {
 	id: string;
 	productId: string;
 	quantity: number;
+	listPrice?: string | number;
 	unitPrice: string | number;
 	subtotal: string | number;
 	product?: { name: string; sku: string | null };

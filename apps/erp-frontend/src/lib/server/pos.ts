@@ -346,6 +346,7 @@ export const posService = {
           id: it.id,
           productId: it.productId,
           quantity: it.quantity,
+          listPrice: it.listPrice,
           unitPrice: it.unitPrice,
           subtotal: it.subtotal,
           description: it.description,
