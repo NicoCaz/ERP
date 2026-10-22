@@ -1,7 +1,7 @@
 // Autochequeo del armado de los resumenes diarios. Sin framework, sin base:
 //   node scripts/check-day-report.mjs
 import assert from 'node:assert/strict';
-import { buildDetailedCsv, cell, docNumber, issuedDoc, saleSource, summarizeDay } from '../src/lib/day-report.js';
+import { buildDetailedCsv, cell, docNumber, issuedDoc, saleSource, saleTier, summarizeDay } from '../src/lib/day-report.js';
 
 /** Ventas del 30/08 en hora argentina (los timestamps van naive-UTC, +3h). */
 const sales = [
@@ -60,15 +60,32 @@ assert.equal(saleSource({ channel: 'LOCAL', cashSessionId: 's1' }), 'LOCAL');
 assert.equal(saleSource({ channel: 'DISTRIBUIDORA', cashSessionId: 's2' }), 'DISTRIBUIDORA');
 assert.equal(saleSource({ channel: 'DISTRIBUIDORA', cashSessionId: null }), 'BO', 'pedido del backoffice');
 
+// --- lista de precios: minorista (default) o mayorista ---
+assert.equal(saleTier({ priceTier: { name: 'Local', isDefault: true } }), 'MINORISTA');
+assert.equal(saleTier({ priceTier: { name: 'Mayorista', isDefault: false } }), 'MAYORISTA');
+assert.equal(saleTier({}), 'MINORISTA');
+
 // --- resumen del dia (ticket) ---
 // Cobro en transferencia (distribuidora/BO): suma al total igual que el resto.
-const withB2b = [...sales, { ...sales[0], orderNumber: 14, payments: [{ method: 'TRANSFER', amount: '0.10', surcharge: '0.00' }] }];
+const withB2b = [
+  ...sales,
+  {
+    ...sales[0],
+    orderNumber: 14,
+    priceTier: { name: 'Mayorista', isDefault: false },
+    payments: [{ method: 'TRANSFER', amount: '0.10', surcharge: '0.00' }]
+  }
+];
 const day = summarizeDay(withB2b);
 assert.equal(day.count, 4);
 // 1000 efectivo, 2200 tarjeta (cobrado, con recargo), 500.50 QR, 0.10 transferencia.
 assert.deepEqual(day.byMethod, { CASH: 1000, CARD: 2200, QR: 500.5, TRANSFER: 0.1 });
 assert.equal(day.surcharge, 200);
 assert.equal(day.charged, 3700.6, `sin redondeo a centavos da ${day.charged}`);
+// Desglose por lista minorista / mayorista dentro de la caja
+assert.equal(day.byTier.minorista.count, 3);
+assert.equal(day.byTier.mayorista.count, 1);
+assert.equal(day.byTier.mayorista.charged, 0.10);
 
 // --- resumen detallado (solo comprobantes emitidos) ---
 const detailed = buildDetailedCsv(sales, '2026-08-30', 'Sede de Bebidas');
@@ -93,7 +110,16 @@ assert.ok(!realDetailed.includes('SIMULADOS'), 'sin mocks no va el aviso');
 assert.ok(realDetailed.includes(',REAL'), 'origen REAL');
 
 // Dia sin ventas: no explota y da totales en cero.
-assert.deepEqual(summarizeDay([]), { count: 0, byMethod: {}, surcharge: 0, charged: 0 });
+assert.deepEqual(summarizeDay([]), {
+  count: 0,
+  byMethod: {},
+  surcharge: 0,
+  charged: 0,
+  byTier: {
+    minorista: { count: 0, byMethod: {}, surcharge: 0, charged: 0 },
+    mayorista: { count: 0, byMethod: {}, surcharge: 0, charged: 0 }
+  }
+});
 assert.ok(buildDetailedCsv([], '2026-08-30', 'Sede de Bebidas').includes('Comprobantes,0'));
 
 console.log('ok — resumen del dia y resumen detallado');

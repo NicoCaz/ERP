@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, ne, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { endOfDay } from './date';
@@ -201,13 +201,34 @@ export const cashSessionService = {
     const [salesAgg] = await db
       .select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${schema.orders.total}), 0)` })
       .from(schema.orders)
-      .where(eq(schema.orders.cashSessionId, session.id));
+      .where(and(eq(schema.orders.cashSessionId, session.id), ne(schema.orders.status, 'CANCELLED')));
+
+    const sessionOrders = await db.query.orders.findMany({
+      where: and(eq(schema.orders.cashSessionId, session.id), ne(schema.orders.status, 'CANCELLED')),
+      with: { priceTier: { columns: { name: true, isDefault: true } } },
+    });
+
+    let minoristaCount = 0;
+    let minoristaTotal = 0;
+    let mayoristaCount = 0;
+    let mayoristaTotal = 0;
+
+    for (const o of sessionOrders) {
+      const tot = Number(o.total);
+      if (o.priceTier?.name === 'Mayorista' || o.priceTier?.isDefault === false) {
+        mayoristaCount++;
+        mayoristaTotal += tot;
+      } else {
+        minoristaCount++;
+        minoristaTotal += tot;
+      }
+    }
 
     const paid = await db
       .select({ method: schema.payments.method, total: sql<string>`sum(${schema.payments.amount})` })
       .from(schema.payments)
       .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
-      .where(eq(schema.orders.cashSessionId, session.id))
+      .where(and(eq(schema.orders.cashSessionId, session.id), ne(schema.orders.status, 'CANCELLED')))
       .groupBy(schema.payments.method);
     const byMethod = Object.fromEntries(paid.map((p) => [p.method, Number(p.total)]));
 
@@ -233,6 +254,10 @@ export const cashSessionService = {
       openingCash,
       salesCount: salesAgg?.count ?? 0,
       salesTotal: Number(salesAgg?.total ?? 0),
+      minoristaCount,
+      minoristaTotal,
+      mayoristaCount,
+      mayoristaTotal,
       totalCash,
       totalCard,
       totalQr,

@@ -37,6 +37,10 @@ export interface SessionSummary {
 	openingCash: number;
 	salesCount: number;
 	salesTotal: number;
+	minoristaCount?: number;
+	minoristaTotal?: number;
+	mayoristaCount?: number;
+	mayoristaTotal?: number;
 	totalCash: number;
 	totalCard: number;
 	totalQr: number;

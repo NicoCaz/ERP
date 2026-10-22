@@ -17,6 +17,7 @@
  * @typedef {{
  *   orderNumber: number; createdAt: Date | string; total: string | number;
  *   channel: string; cashSessionId: string | null;
+ *   priceTier?: { name?: string | null; isDefault?: boolean | null } | null;
  *   items: ReportItem[]; payments: ReportPayment[]; invoices: ReportDocument[];
  * }} ReportSale
  * @typedef {'LOCAL' | 'DISTRIBUIDORA' | 'BO'} SaleSource
@@ -92,12 +93,26 @@ export function saleSource(sale) {
   return sale.cashSessionId ? /** @type {SaleSource} */ (sale.channel) : 'BO';
 }
 
+/**
+ * Lista de precios de la venta: Minorista (default) o Mayorista.
+ * @param {ReportSale | { priceTier?: { name?: string | null; isDefault?: boolean | null } | null }} sale
+ * @returns {'MINORISTA' | 'MAYORISTA'}
+ */
+export function saleTier(sale) {
+  if (sale.priceTier) {
+    return sale.priceTier.name === 'Mayorista' || sale.priceTier.isDefault === false
+      ? 'MAYORISTA'
+      : 'MINORISTA';
+  }
+  return 'MINORISTA';
+}
+
 /** @param {number} n */
 const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
- * Totales del dia por medio de pago. `amount` ya trae el
- * recargo de tarjeta, asi que `charged` es la suma de los medios.
+ * Totales del dia por medio de pago y desglose por lista de precios (Minorista / Mayorista).
+ * `amount` ya trae el recargo de tarjeta, asi que `charged` es la suma de los medios.
  * @param {ReportSale[]} sales
  */
 export function summarizeDay(sales) {
@@ -108,11 +123,36 @@ export function summarizeDay(sales) {
     byMethod[p.method] = round2((byMethod[p.method] ?? 0) + Number(p.amount));
     surcharge += Number(p.surcharge);
   }
+
+  /** @param {ReportSale[]} groupSales */
+  const summarizeGroup = (groupSales) => {
+    /** @type {Record<string, number>} */
+    const groupByMethod = {};
+    let groupSurcharge = 0;
+    for (const p of groupSales.flatMap((s) => s.payments)) {
+      groupByMethod[p.method] = round2((groupByMethod[p.method] ?? 0) + Number(p.amount));
+      groupSurcharge += Number(p.surcharge);
+    }
+    return {
+      count: groupSales.length,
+      byMethod: groupByMethod,
+      surcharge: round2(groupSurcharge),
+      charged: round2(Object.values(groupByMethod).reduce((a, b) => a + b, 0)),
+    };
+  };
+
+  const minoristaSales = sales.filter((s) => saleTier(s) === 'MINORISTA');
+  const mayoristaSales = sales.filter((s) => saleTier(s) === 'MAYORISTA');
+
   return {
     count: sales.length,
     byMethod,
     surcharge: round2(surcharge),
     charged: round2(Object.values(byMethod).reduce((a, b) => a + b, 0)),
+    byTier: {
+      minorista: summarizeGroup(minoristaSales),
+      mayorista: summarizeGroup(mayoristaSales),
+    },
   };
 }
 

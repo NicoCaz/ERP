@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
@@ -231,12 +231,45 @@ export const orderService = {
     return updated;
   },
 
-  async findAll(filters: { page?: number; limit?: number; search?: string; status?: OrderStatus } = {}) {
-    const { page = 1, limit = 50, search, status } = filters;
+  async findAll(
+    filters: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      status?: OrderStatus;
+      source?: 'ALL' | 'LOCAL' | 'DISTRIBUIDORA' | 'BO';
+      tier?: 'ALL' | 'MINORISTA' | 'MAYORISTA';
+    } = {},
+  ) {
+    const { page = 1, limit = 50, search, status, source, tier } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
     if (status) conditions.push(eq(schema.orders.status, status));
+
+    // Filtro por Caja / Origen: LOCAL (Caja Local), DISTRIBUIDORA (Caja Distribuidora), BO (Backoffice)
+    if (source === 'LOCAL') {
+      conditions.push(eq(schema.orders.channel, 'LOCAL'));
+    } else if (source === 'DISTRIBUIDORA') {
+      conditions.push(and(eq(schema.orders.channel, 'DISTRIBUIDORA'), isNotNull(schema.orders.cashSessionId))!);
+    } else if (source === 'BO') {
+      conditions.push(isNull(schema.orders.cashSessionId));
+    }
+
+    // Filtro por Lista de precios: Minorista (default) o Mayorista
+    if (tier === 'MAYORISTA' || tier === 'MINORISTA') {
+      const mayoristaTier = await db.query.priceTiers.findFirst({
+        where: eq(schema.priceTiers.name, 'Mayorista'),
+      });
+      if (mayoristaTier) {
+        if (tier === 'MAYORISTA') {
+          conditions.push(eq(schema.orders.priceTierId, mayoristaTier.id));
+        } else {
+          conditions.push(ne(schema.orders.priceTierId, mayoristaTier.id));
+        }
+      }
+    }
+
     if (search) {
       // Se busca por nombre de cliente (tabla de al lado, via subselect) o por id de pedido.
       conditions.push(
@@ -264,7 +297,7 @@ export const orderService = {
       orderBy: desc(schema.orders.createdAt),
       limit,
       offset,
-      with: { client: true, payments: true },
+      with: { client: true, payments: true, priceTier: true },
     });
     const total = await db.$count(schema.orders, where);
 

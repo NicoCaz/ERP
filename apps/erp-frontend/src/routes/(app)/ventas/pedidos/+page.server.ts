@@ -4,6 +4,15 @@ import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
 	const { q, page, limit } = listParams(url);
-	const { data: orders, total } = await orderService.findAll({ search: q || undefined, page, limit });
-	return { orders, total, limit };
+	const source = (url.searchParams.get('source') ?? 'ALL') as 'ALL' | 'LOCAL' | 'DISTRIBUIDORA' | 'BO';
+	const tier = (url.searchParams.get('tier') ?? 'ALL') as 'ALL' | 'MINORISTA' | 'MAYORISTA';
+
+	const { data: orders, total } = await orderService.findAll({
+		search: q || undefined,
+		page,
+		limit,
+		source,
+		tier
+	});
+	return { orders, total, limit, source, tier };
 };

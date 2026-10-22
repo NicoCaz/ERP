@@ -255,6 +255,7 @@ export const posService = {
       ),
       orderBy: asc(schema.orders.orderNumber),
       with: {
+        priceTier: { columns: { name: true, isDefault: true } },
         items: { with: { product: { columns: { name: true, sku: true } } } },
         payments: true,
         invoices: true,

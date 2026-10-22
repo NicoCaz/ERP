@@ -48,6 +48,18 @@
 					<span>{label}</span><span>{summary.count} ventas</span>
 				</div>
 			</div>
+			{#if summary.byTier}
+				<div class="mt-3 border-t border-dashed pt-3 text-xs space-y-1">
+					<div class="flex justify-between">
+						<span class="text-gray-600">Minorista ({summary.byTier.minorista.count})</span>
+						<span class="font-medium">{formatMoney(summary.byTier.minorista.charged)}</span>
+					</div>
+					<div class="flex justify-between">
+						<span class="text-gray-600">Mayorista ({summary.byTier.mayorista.count})</span>
+						<span class="font-medium">{formatMoney(summary.byTier.mayorista.charged)}</span>
+					</div>
+				</div>
+			{/if}
 			<div class="mt-3 border-t border-dashed pt-3">
 				{#each methods as m (m)}
 					<div class="flex justify-between text-xs mt-1">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge, type BadgeVariant } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
@@ -18,6 +19,51 @@
 		DELIVERED: { label: 'Entregado', variant: 'default', class: 'bg-green-600 hover:bg-green-700' },
 		CANCELLED: { label: 'Cancelado', variant: 'destructive' }
 	};
+
+	const SOURCES = [
+		{ id: 'ALL', label: 'Todas las cajas' },
+		{ id: 'LOCAL', label: 'Caja Local' },
+		{ id: 'DISTRIBUIDORA', label: 'Caja Distribuidora' },
+		{ id: 'BO', label: 'Backoffice' }
+	] as const;
+
+	const TIERS = [
+		{ id: 'ALL', label: 'Todas las listas' },
+		{ id: 'MINORISTA', label: 'Minorista' },
+		{ id: 'MAYORISTA', label: 'Mayorista' }
+	] as const;
+
+	function filterHref(newSource?: string, newTier?: string) {
+		const p = new URLSearchParams(page.url.searchParams);
+		p.delete('page');
+		if (newSource !== undefined) {
+			if (newSource === 'ALL') p.delete('source');
+			else p.set('source', newSource);
+		}
+		if (newTier !== undefined) {
+			if (newTier === 'ALL') p.delete('tier');
+			else p.set('tier', newTier);
+		}
+		const str = p.toString();
+		return `${page.url.pathname}${str ? '?' + str : ''}`;
+	}
+
+	function getOrderSource(order: any): { label: string; class: string } {
+		if (order.channel === 'LOCAL') {
+			return { label: 'Caja Local', class: 'border-blue-300 text-blue-700 bg-blue-50' };
+		}
+		if (order.channel === 'DISTRIBUIDORA' && order.cashSessionId) {
+			return { label: 'Caja Distribuidora', class: 'border-amber-400 text-amber-800 bg-amber-50' };
+		}
+		return { label: 'Backoffice', class: 'border-gray-300 text-gray-700 bg-gray-50' };
+	}
+
+	function getOrderTier(order: any): { label: string; class: string } {
+		if (order.priceTier?.name === 'Mayorista' || order.priceTier?.isDefault === false) {
+			return { label: 'Mayorista', class: 'border-purple-300 text-purple-700 bg-purple-50' };
+		}
+		return { label: 'Minorista', class: 'border-emerald-300 text-emerald-700 bg-emerald-50' };
+	}
 </script>
 
 <PageHeader title="Pedidos" description="Historial de órdenes de venta." class="mb-4">
@@ -33,13 +79,45 @@
 	{/if}
 </PageHeader>
 
-<SearchForm placeholder="Buscar por cliente o Nro..." total={data.total} noun="pedido" />
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3 mb-2">
+	<div class="flex flex-wrap items-center gap-1.5">
+		<span class="text-xs font-semibold text-muted-foreground mr-1">Caja:</span>
+		{#each SOURCES as s}
+			<a
+				href={filterHref(s.id, undefined)}
+				class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors {data.source === s.id
+					? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+					: 'bg-muted text-muted-foreground hover:bg-muted/80'}"
+			>
+				{s.label}
+			</a>
+		{/each}
+	</div>
+
+	<div class="flex flex-wrap items-center gap-1.5">
+		<span class="text-xs font-semibold text-muted-foreground mr-1">Lista:</span>
+		{#each TIERS as t}
+			<a
+				href={filterHref(undefined, t.id)}
+				class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors {data.tier === t.id
+					? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+					: 'bg-muted text-muted-foreground hover:bg-muted/80'}"
+			>
+				{t.label}
+			</a>
+		{/each}
+	</div>
+</div>
+
+<SearchForm placeholder="Buscar por cliente o Nro..." total={data.total} noun="pedido" preserveParams={["source", "tier"]} />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
 				<Table.Head>Nro Orden (ID)</Table.Head>
+				<Table.Head>Caja / Origen</Table.Head>
+				<Table.Head>Lista</Table.Head>
 				<Table.Head>Cliente</Table.Head>
 				<Table.Head>Fecha</Table.Head>
 				<Table.Head class="text-right">Total ($)</Table.Head>
@@ -51,6 +129,18 @@
 			{#each data.orders as order}
 				<Table.Row>
 					<Table.Cell class="font-medium font-mono text-xs">{order.id.split('-')[0].toUpperCase()}</Table.Cell>
+					<Table.Cell>
+						{@const src = getOrderSource(order)}
+						<span class="inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium {src.class}">
+							{src.label}
+						</span>
+					</Table.Cell>
+					<Table.Cell>
+						{@const t = getOrderTier(order)}
+						<span class="inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium {t.class}">
+							{t.label}
+						</span>
+					</Table.Cell>
 					<Table.Cell>
 						{order.client.businessName || order.client.name}
 					</Table.Cell>
@@ -70,7 +160,7 @@
 				</Table.Row>
 			{:else}
 				<Table.Row>
-					<Table.Cell colspan={6} class="h-24 text-center">
+					<Table.Cell colspan={8} class="h-24 text-center">
 						No se encontraron pedidos.
 					</Table.Cell>
 				</Table.Row>

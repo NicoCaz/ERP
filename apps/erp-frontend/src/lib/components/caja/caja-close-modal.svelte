@@ -56,6 +56,18 @@
 			<div class="mb-4 space-y-2 rounded-lg bg-gray-50 p-4 text-sm">
 				{@render row('Apertura', formatTime(closeSummary.openedAt))}
 				{@render row('Ventas realizadas', closeSummary.salesCount, 'font-medium')}
+				{#if (closeSummary.minoristaCount ?? 0) > 0 || (closeSummary.mayoristaCount ?? 0) > 0}
+					<div class="rounded bg-white/80 px-2.5 py-1.5 text-xs text-gray-600 space-y-1 border border-gray-200">
+						<div class="flex justify-between">
+							<span>· Minorista ({closeSummary.minoristaCount ?? 0})</span>
+							<span class="font-medium text-gray-900">{formatMoney(closeSummary.minoristaTotal ?? 0)}</span>
+						</div>
+						<div class="flex justify-between">
+							<span>· Mayorista ({closeSummary.mayoristaCount ?? 0})</span>
+							<span class="font-medium text-gray-900">{formatMoney(closeSummary.mayoristaTotal ?? 0)}</span>
+						</div>
+					</div>
+				{/if}
 				{@render row('Total vendido', formatMoney(closeSummary.salesTotal), 'font-medium')}
 				<div class="border-t pt-2"></div>
 				{@render row('Efectivo inicial', formatMoney(closeSummary.openingCash))}
