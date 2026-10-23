@@ -195,8 +195,8 @@
 
 	// --- Derivados ---
 	// --- Ofertas (se aplican solas; el cajero solo las ve) ---
-	// Las ofertas son del minorista: en mayorista se cobra la lista mayorista pelada.
-	const offers = $derived(wholesale ? [] : (data.offers ?? []));
+	// Aplican a ambos públicos (minorista y mayorista).
+	const offers = $derived(data.offers ?? []);
 
 	// ponytail: por defecto las ofertas solo aplican en efectivo (CASH). Al abrir
 	// el modal de cobro, el medio seleccionado recalcula las ofertas aplicables.

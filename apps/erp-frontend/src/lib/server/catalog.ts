@@ -5,6 +5,7 @@ import { error } from '@sveltejs/kit';
 import { db, schema } from './db';
 import { barcodeQueryVariants } from '$lib/barcode-query';
 import { priceChanged } from './price-changed';
+import { offersService } from './offers';
 
 export class BusinessError extends Error {
   constructor(message: string, public status: number, public code: string) {
@@ -272,7 +273,7 @@ export const catalogService = {
     return row;
   },
   async getWholesalePriceList() {
-    const [mayoristaTier, rawProducts, settings] = await Promise.all([
+    const [mayoristaTier, rawProducts, rawOffers, settings] = await Promise.all([
       db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.name, "Mayorista") }),
       db.query.products.findMany({
         where: eq(schema.products.isActive, true),
@@ -282,6 +283,7 @@ export const catalogService = {
         },
         orderBy: (p, { asc }) => asc(p.name),
       }),
+      offersService.getOffers().catch(() => []),
       db.query.settings.findFirst(),
     ]);
 
@@ -306,7 +308,21 @@ export const catalogService = {
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
 
-    return { items, settings };
+    const offers = (rawOffers || []).map((o) => ({
+      id: o.id,
+      name: o.name || "Promo",
+      type: o.type,
+      totalPrice: o.totalPrice && Number(o.totalPrice) > 0 ? Number(o.totalPrice) : null,
+      discountType: o.discountType,
+      discountPercent: o.discountPercent ? Number(o.discountPercent) : null,
+      payQuantity: o.payQuantity,
+      items: (o.items || []).map((it) => ({
+        productName: it.product?.name || "Producto",
+        quantity: it.quantity || 1,
+      })),
+    }));
+
+    return { items, offers, settings };
   },
 };
 

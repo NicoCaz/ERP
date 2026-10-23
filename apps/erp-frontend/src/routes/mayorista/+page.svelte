@@ -9,14 +9,28 @@
 	let selectedCategory = $state("TODAS");
 	let copied = $state(false);
 
-	const validItems = $derived(data.items);
+	const validItems = $derived(data.items ?? []);
+	const validOffers = $derived(data.offers ?? []);
+
+	const filteredOffers = $derived.by(() => {
+		const q = search.trim().toLowerCase();
+		if (!q) return validOffers;
+		return validOffers.filter((o) => {
+			if (o.name.toLowerCase().includes(q)) return true;
+			return o.items.some((it) => it.productName.toLowerCase().includes(q));
+		});
+	});
 
 	const categories = $derived.by(() => {
 		const set = new Set<string>();
 		for (const item of validItems) {
 			if (item.category) set.add(item.category);
 		}
-		return ["TODAS", ...Array.from(set).sort()];
+		const cats = Array.from(set).sort();
+		if (validOffers.length > 0) {
+			return ["TODAS", "OFERTAS", ...cats];
+		}
+		return ["TODAS", ...cats];
 	});
 
 	const filteredItems = $derived.by(() => {
@@ -136,7 +150,51 @@
 		</div>
 
 		<!-- Products list grouped by Category -->
-		{#if Object.keys(groupedItems).length === 0}
+		{#if (selectedCategory === "TODAS" || selectedCategory === "OFERTAS") && filteredOffers.length > 0}
+			<section class="mb-8 overflow-hidden rounded-xl border border-amber-200 bg-white shadow-sm print:border-none print:shadow-none">
+				<div class="flex items-center justify-between border-b border-amber-200 bg-amber-50/80 px-4 py-3 print:bg-white print:border-b-2 print:px-0">
+					<div class="flex items-center gap-2">
+						<span class="rounded bg-amber-500 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-white">Promos</span>
+						<h2 class="text-base font-bold uppercase tracking-wide text-amber-950">Ofertas y Combos</h2>
+					</div>
+					<span class="text-xs font-medium text-amber-800">Solo en efectivo</span>
+				</div>
+
+				<div class="divide-y divide-amber-100 print:divide-slate-200">
+					{#each filteredOffers as offer}
+						<div class="flex items-center justify-between px-4 py-3 hover:bg-amber-50/30 print:px-0 print:py-2">
+							<div class="min-w-0 pr-4">
+								<p class="font-semibold text-slate-900">{offer.name}</p>
+								<div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+									{#if offer.discountType === 'PAY_X_GET_Y'}
+										<span class="rounded bg-amber-100 px-1.5 py-0.5 font-bold text-amber-900">
+											Llevá {offer.items?.[0]?.quantity ?? '?'} Pagá {offer.payQuantity}
+										</span>
+									{:else if offer.discountType === 'PERCENTAGE'}
+										<span class="rounded bg-purple-100 px-1.5 py-0.5 font-bold text-purple-900">
+											{offer.discountPercent}% OFF
+										</span>
+									{/if}
+									<span>
+										({offer.items.map((it) => `${it.quantity}x ${it.productName}`).join(' + ')})
+									</span>
+								</div>
+							</div>
+
+							{#if offer.totalPrice != null}
+								<div class="shrink-0 text-right">
+									<span class="text-base font-black text-amber-600 sm:text-lg">
+										{formatMoney(offer.totalPrice)}
+									</span>
+								</div>
+							{/if}
+						</div>
+					{/each}
+				</div>
+			</section>
+		{/if}
+
+		{#if Object.keys(groupedItems).length === 0 && (selectedCategory !== "TODAS" || filteredOffers.length === 0)}
 			<div class="rounded-xl border border-dashed border-slate-300 p-12 text-center text-slate-500">
 				No se encontraron productos que coincidan con la búsqueda.
 			</div>

@@ -14,6 +14,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const data = await catalogService.getWholesalePriceList();
 	return {
 		items: data.items,
+		offers: data.offers,
 		settings: {
 			businessName: data.settings?.businessName ?? 'Sede de Bebidas',
 			phone: data.settings?.phone ?? '',
