@@ -110,7 +110,7 @@
 
 	const matchingOffers = $derived.by(() => {
 		const q = cart.query.trim();
-		if (wholesale || q.length < 2 || isBarcodeQuery(q)) return [];
+		if (q.length < 2 || isBarcodeQuery(q)) return [];
 		const nq = normalizeText(q);
 		const matchesAnyPromoKeyword = /^(promo|promos|combo|combos|oferta|ofertas)$/i.test(q);
 		return (offers as Offer[]).filter((o) => {
