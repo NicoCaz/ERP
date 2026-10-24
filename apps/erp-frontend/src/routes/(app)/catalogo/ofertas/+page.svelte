@@ -2,9 +2,11 @@
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
+	import { Input } from "$lib/components/ui/input/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import PencilIcon from "@lucide/svelte/icons/pencil";
 	import TrashIcon from "@lucide/svelte/icons/trash-2";
+	import SearchIcon from "@lucide/svelte/icons/search";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import ActiveBadge from "$lib/components/active-badge.svelte";
 	import { formatMoney } from "$lib/format-price";
@@ -19,6 +21,22 @@
 	// El mismo cálculo que hace la caja, con el precio de lista actual de cada producto.
 	const effectivePrice = (offer: Offer) =>
 		offerUnitTargetPrice(offer, (id) => listPrice(offer.items.find((i) => i.productId === id)?.product));
+
+	let search = $state("");
+
+	const sortedOffers = $derived(
+		[...data.offers].sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" }))
+	);
+
+	const filteredOffers = $derived.by(() => {
+		const q = search.trim().toLowerCase();
+		if (!q) return sortedOffers;
+		return sortedOffers.filter(
+			(offer) =>
+				offer.name.toLowerCase().includes(q) ||
+				offer.items.some((item) => item.product?.name?.toLowerCase().includes(q))
+		);
+	});
 </script>
 
 <PageHeader
@@ -31,6 +49,24 @@
 		Nueva Oferta
 	</Button>
 </PageHeader>
+
+<div class="flex items-center gap-2 mb-4">
+	<div class="relative flex-1 max-w-sm">
+		<SearchIcon class="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+		<Input
+			type="search"
+			placeholder="Buscar por nombre o producto..."
+			bind:value={search}
+			class="pl-8"
+		/>
+	</div>
+	{#if search}
+		<Button variant="ghost" size="sm" onclick={() => (search = "")}>Limpiar</Button>
+	{/if}
+	<span class="ml-auto text-sm text-muted-foreground">
+		{filteredOffers.length} {filteredOffers.length === 1 ? "oferta" : "ofertas"}
+	</span>
+</div>
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
@@ -45,7 +81,7 @@
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each data.offers as offer}
+			{#each filteredOffers as offer}
 				<Table.Row>
 					<Table.Cell class="font-medium">{offer.name}</Table.Cell>
 					<Table.Cell>
@@ -123,7 +159,7 @@
 			{:else}
 				<Table.Row>
 					<Table.Cell colspan={6} class="h-24 text-center">
-						No hay ofertas creadas.
+						{search ? "No se encontraron ofertas que coincidan con la búsqueda." : "No hay ofertas creadas."}
 					</Table.Cell>
 				</Table.Row>
 			{/each}

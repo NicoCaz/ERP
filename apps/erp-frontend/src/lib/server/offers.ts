@@ -39,7 +39,7 @@ export const offersService = {
           },
         },
       },
-      orderBy: (o, { desc }) => desc(o.createdAt),
+      orderBy: (o, { asc }) => asc(o.name),
     });
   },
 
