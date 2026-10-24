@@ -25,8 +25,8 @@
 </script>
 
 <!-- Mismo molde que el ticket de venta (caja-ticket): sale por la misma impresora. -->
-<div class="flex flex-1 items-center justify-center bg-gray-100 py-6 print:block print:bg-white print:py-0">
-	<div class="w-full max-w-sm">
+<div class="flex flex-1 justify-center bg-gray-100 overflow-y-auto py-6 px-4 print:block print:bg-white print:py-0">
+	<div class="w-full max-w-sm my-auto pb-4">
 		<form class="mb-3 print:hidden">
 			<label for="summary-date" class="mb-1 block text-xs font-medium text-gray-500">Día</label>
 			<input id="summary-date" type="date" name="date" value={data.date}
@@ -76,10 +76,10 @@
 				{/if}
 			</div>
 		</div>
-		<div class="mt-4 flex gap-2 print:hidden">
-			<a href={back} class="flex-1 rounded-lg bg-gray-200 py-3 text-center text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors">Volver</a>
+		<div class="sticky bottom-2 z-10 mt-4 flex gap-2 print:hidden bg-gray-100/95 backdrop-blur p-1 rounded-lg">
+			<a href={back} class="flex-1 rounded-lg bg-gray-200 py-3 text-center text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs">Volver</a>
 			<!-- svelte-ignore a11y_autofocus -->
-			<button autofocus onclick={() => window.print()} class="flex-1 rounded-lg bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 transition-colors">Imprimir (Enter)</button>
+			<button autofocus onclick={() => window.print()} class="flex-1 rounded-lg bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">Imprimir (Enter)</button>
 		</div>
 	</div>
 </div>

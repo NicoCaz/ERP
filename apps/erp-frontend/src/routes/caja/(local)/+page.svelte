@@ -448,8 +448,17 @@
 
 {:else if showTicket && lastSale}
 	<!-- ===================== TICKET POST-VENTA ===================== -->
-	<div class="flex flex-1 items-center justify-center bg-gray-100">
-		<div class="w-full max-w-sm">
+	<div class="flex flex-1 justify-center bg-gray-100 overflow-y-auto p-4 md:py-8">
+		<div class="w-full max-w-sm my-auto pb-4">
+			<div class="mb-3 flex gap-2 print:hidden">
+				<button onclick={() => window.print()} class="flex items-center justify-center gap-1.5 flex-1 rounded-lg bg-gray-200 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs">
+					<PrinterIcon class="h-4 w-4" />
+					Imprimir
+				</button>
+				<button onclick={closeTicketAndReset} class="flex-1 rounded-lg bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">
+					Siguiente (Enter)
+				</button>
+			</div>
 			<CajaTicket {settings} label="Ticket" doc={lastSale}>
 				{#if lastSale.payments.some((p) => Number(p.surcharge) > 0)}
 					<div class="flex justify-between text-sm font-bold mt-1">
@@ -480,9 +489,14 @@
 				{/if}
 				{#if settings.ticketFooter}<p class="text-center text-[10px] text-gray-400 mt-1">{settings.ticketFooter}</p>{/if}
 			</CajaTicket>
-			<div class="mt-4 flex gap-2 print:hidden">
-				<button onclick={() => window.print()} class="flex-1 rounded-lg bg-gray-200 py-3 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors">Imprimir</button>
-				<button onclick={closeTicketAndReset} class="flex-1 rounded-lg bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 transition-colors">Siguiente (Enter)</button>
+			<div class="sticky bottom-2 z-10 mt-4 flex gap-2 print:hidden bg-gray-100/95 backdrop-blur p-1 rounded-lg">
+				<button onclick={() => window.print()} class="flex items-center justify-center gap-1.5 flex-1 rounded-lg bg-gray-200 py-3 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs">
+					<PrinterIcon class="h-4 w-4" />
+					Imprimir
+				</button>
+				<button onclick={closeTicketAndReset} class="flex-1 rounded-lg bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">
+					Siguiente (Enter)
+				</button>
 			</div>
 		</div>
 	</div>

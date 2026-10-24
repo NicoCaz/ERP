@@ -138,15 +138,37 @@
 {#if !data.session}
 	<CajaOpenScreen title="Abrir Caja Mayorista" accent="amber" />
 {:else if showTicket && lastOrder}
-	<div class="flex flex-1 items-center justify-center bg-gray-100">
-		<div class="w-full max-w-sm">
+	<div class="flex flex-1 justify-center bg-gray-100 overflow-y-auto p-4 md:py-8">
+		<div class="w-full max-w-sm my-auto pb-4">
+			<div class="mb-3 flex gap-2 print:hidden">
+				<button
+					onclick={() => window.print()}
+					class="flex-1 rounded-lg bg-gray-200 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs"
+				>
+					Imprimir
+				</button>
+				<button
+					onclick={closeTicket}
+					class="flex-1 rounded-lg bg-amber-700 py-2.5 text-sm font-semibold text-white hover:bg-amber-800 transition-colors shadow-xs"
+				>
+					Nuevo Pedido
+				</button>
+			</div>
 			<CajaTicket settings={data.settings} label="Pedido" doc={lastOrder} />
-			<button
-				onclick={closeTicket}
-				class="mt-4 w-full rounded-lg bg-amber-700 py-3 text-sm font-semibold text-white hover:bg-amber-800"
-			>
-				Nuevo Pedido
-			</button>
+			<div class="sticky bottom-2 z-10 mt-4 flex gap-2 print:hidden bg-gray-100/95 backdrop-blur p-1 rounded-lg">
+				<button
+					onclick={() => window.print()}
+					class="flex-1 rounded-lg bg-gray-200 py-3 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs"
+				>
+					Imprimir
+				</button>
+				<button
+					onclick={closeTicket}
+					class="flex-1 rounded-lg bg-amber-700 py-3 text-sm font-semibold text-white hover:bg-amber-800 transition-colors shadow-xs"
+				>
+					Nuevo Pedido
+				</button>
+			</div>
 		</div>
 	</div>
 {:else}
