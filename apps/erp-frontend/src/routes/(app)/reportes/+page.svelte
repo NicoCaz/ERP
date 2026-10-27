@@ -4,6 +4,13 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import DownloadIcon from "@lucide/svelte/icons/download";
+	import StoreIcon from "@lucide/svelte/icons/store";
+	import BanknoteIcon from "@lucide/svelte/icons/banknote";
+	import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
+	import ChevronUpIcon from "@lucide/svelte/icons/chevron-up";
+	import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
+	import CircleCheckBigIcon from "@lucide/svelte/icons/circle-check-big";
+	import CalendarIcon from "@lucide/svelte/icons/calendar";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import { formatMoney } from "$lib/format-price";
 	import { PAYMENT_LABELS } from "$lib/labels";
@@ -12,31 +19,77 @@
 
 	const translateMethod = (method: string) => PAYMENT_LABELS[method] || method;
 
-	const kpis = $derived([
-		{ label: 'Ingresos', value: formatMoney(data.report.totalRevenue) },
-		{ label: 'Ganancia', value: formatMoney(data.report.totalProfit) },
+	let expandedProducts = $state<Record<string, boolean>>({});
+
+	function toggleProducts(cajaKey: string) {
+		expandedProducts[cajaKey] = !expandedProducts[cajaKey];
+	}
+
+	const dayKpis = $derived([
+		{ label: 'Facturación del Día', value: formatMoney(data.dailyBreakdown.totalRevenue), sub: `${data.dailyBreakdown.salesCount} operaciones` },
+		{ label: 'Margen Bruto Est.', value: `${data.dailyBreakdown.marginPercent.toFixed(1)}%`, sub: formatMoney(data.dailyBreakdown.grossProfit) },
+		{ label: 'Ticket Promedio', value: formatMoney(data.dailyBreakdown.averageTicket), sub: 'promedio por ticket' },
+		{ label: 'Cobranza Inmediata', value: formatMoney(data.dailyBreakdown.totalCashIn), sub: 'Efectivo, QR, Tarjeta, Transf.' },
+		{ label: 'Cuenta Corriente', value: formatMoney(data.dailyBreakdown.totalCredit), sub: 'Ventas a cobrar (fiado)' }
+	]);
+
+	const periodKpis = $derived([
+		{ label: 'Ingresos Período', value: formatMoney(data.report.totalRevenue) },
+		{ label: 'Ganancia Período', value: formatMoney(data.report.totalProfit) },
 		{ label: 'Margen %', value: `${data.report.marginPercent.toFixed(1)}%` },
 		{ label: 'Ticket Promedio', value: formatMoney(data.report.averageTicket) },
 		{ label: 'Cantidad de Ventas', value: data.report.totalSales }
 	]);
 
-	function translateSegment(segment: string): string {
-		const map: Record<string, string> = {
-			GOBIERNO: 'Facturado (Gobierno)',
-			MAYORISTA: 'Mayorista',
-			EFECTIVO: 'Efectivo',
-			POSNET: 'Posnet (QR/Tarjeta)'
-		};
-		return map[segment] || segment;
-	}
-
 	function exportCSV() {
 		const rows: string[] = [];
-		rows.push('Reporte de Ventas');
-		rows.push(`Periodo: ${data.from} a ${data.to}`);
+		rows.push('Reporte de Ventas y Análisis');
+		rows.push(`Día analizado: ${data.dailyBreakdown.date}`);
+		rows.push(`Período acumulado: ${data.from} a ${data.to}`);
 		rows.push('');
 
-		rows.push('Resumen');
+		rows.push('--- RESUMEN DEL DÍA POR CAJA ---');
+		rows.push('Caja,Total Facturado,Operaciones,Ticket Promedio,Margen %,Margen $,Minorista $,Mayorista $,Efectivo $,Tarjeta $,QR $,Transferencia $,Cta Cte $,Diferencia Arqueo $');
+		for (const c of data.dailyBreakdown.cajas) {
+			const diff = c.session?.difference != null ? c.session.difference : '';
+			rows.push([
+				`"${c.label}"`,
+				c.totalRevenue,
+				c.salesCount,
+				c.averageTicket,
+				c.marginPercent,
+				c.grossProfit,
+				c.minorista.total,
+				c.mayorista.total,
+				c.byMethod.CASH?.total ?? 0,
+				c.byMethod.CARD?.total ?? 0,
+				c.byMethod.QR?.total ?? 0,
+				c.byMethod.TRANSFER?.total ?? 0,
+				c.byMethod.ACCOUNT?.total ?? 0,
+				diff
+			].join(','));
+		}
+		rows.push('');
+
+		rows.push('--- PRODUCTOS FACTURADOS POR CAJA (DÍA) ---');
+		rows.push('Caja,Producto,SKU,Unidades,Facturado,Costo Est.,Margen %,Margen $');
+		for (const c of data.dailyBreakdown.cajas) {
+			for (const p of c.products) {
+				rows.push([
+					`"${c.label}"`,
+					`"${p.name.replace(/"/g, '""')}"`,
+					`"${p.sku ?? ''}"`,
+					p.unitsSold,
+					p.revenue,
+					p.cost,
+					p.marginPercent,
+					p.grossProfit
+				].join(','));
+			}
+		}
+		rows.push('');
+
+		rows.push('--- RESUMEN HISTÓRICO DEL PERÍODO ---');
 		rows.push(`Ingresos,${data.report.totalRevenue}`);
 		rows.push(`Ganancia,${data.report.totalProfit}`);
 		rows.push(`Margen %,${data.report.marginPercent}`);
@@ -44,168 +97,352 @@
 		rows.push(`Cantidad de Ventas,${data.report.totalSales}`);
 		rows.push('');
 
-		rows.push(`Resumen del Día,${data.dailyBreakdown.date}`);
-		for (const s of data.dailyBreakdown.segments) {
-			rows.push(`${translateSegment(s.segment)},${s.total},${s.count}`);
-		}
-		rows.push('');
-
-		rows.push('Método de Pago,Total,Cantidad');
+		rows.push('Método de Pago (Período),Total,Cantidad');
 		for (const pm of data.report.byPaymentMethod) {
 			rows.push(`${translateMethod(pm.method)},${pm.total},${pm.count}`);
 		}
 		rows.push('');
 
-		rows.push('Producto,Unidades,Ingresos,Costo,Margen');
+		rows.push('Top Productos (Período),Unidades,Ingresos,Costo,Margen');
 		for (const p of data.report.topProducts) {
-			rows.push(`"${p.name}",${p.units},${p.revenue},${p.cost},${p.margin}`);
+			rows.push(`"${p.name.replace(/"/g, '""')}",${p.units},${p.revenue},${p.cost},${p.margin}`);
 		}
 
 		const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
 		a.href = url;
-		a.download = `reporte-ventas-${new Date().toISOString().split('T')[0]}.csv`;
+		a.download = `analisis-ventas-${data.dailyBreakdown.date}.csv`;
 		a.click();
 		URL.revokeObjectURL(url);
 	}
 </script>
 
-<PageHeader title="Reportes" description="Resumen de ventas y métricas del negocio." class="mb-4">
+<PageHeader title="Análisis y Reportes" description="Desglose por caja, tipo de venta, medios de cobro y arqueo diario." class="mb-4">
 	<Button onclick={exportCSV} variant="outline">
 		<DownloadIcon class="mr-2 h-4 w-4" />
-		Exportar Excel
+		Exportar Excel (CSV)
 	</Button>
 </PageHeader>
 
-<form method="GET" class="flex items-end gap-4 mb-6">
-	<div class="space-y-1">
-		<label for="from-date" class="text-sm font-medium">Desde</label>
-		<Input id="from-date" name="from" type="date" value={data.from} />
-	</div>
-	<div class="space-y-1">
-		<label for="to-date" class="text-sm font-medium">Hasta</label>
-		<Input id="to-date" name="to" type="date" value={data.to} />
-	</div>
-	<Button type="submit">Aplicar</Button>
-</form>
+<!-- SECCIÓN 1: CONTROL DIARIO CAJA POR CAJA -->
+<div class="space-y-6 mb-10">
+	<!-- Selector de fecha para el día analizado -->
+	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border bg-card shadow-xs">
+		<div class="flex items-center gap-2.5">
+			<CalendarIcon class="size-5 text-primary" />
+			<div>
+				<h2 class="text-base font-bold">Análisis Diario por Caja</h2>
+				<p class="text-xs text-muted-foreground">Auditoría detallada por puesto de cobro, lista de precios y productos.</p>
+			</div>
+		</div>
 
-<div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-6">
-	{#each kpis as kpi (kpi.label)}
-		<Card.Root>
-			<Card.Header class="pb-2">
-				<Card.Description>{kpi.label}</Card.Description>
-			</Card.Header>
-			<Card.Content>
-				<p class="text-2xl font-bold">{kpi.value}</p>
-			</Card.Content>
-		</Card.Root>
-	{/each}
-</div>
-
-<div class="mb-6">
-	<div class="flex items-end justify-between mb-3">
-		<h3 class="text-lg font-semibold">Resumen del Día por Tipo de Venta</h3>
-		<!-- Conserva el rango: solo cambia el día -->
-		<form method="GET" class="flex items-end gap-4">
+		<form method="GET" class="flex items-center gap-2">
 			<input type="hidden" name="from" value={data.from} />
 			<input type="hidden" name="to" value={data.to} />
-			<div class="space-y-1">
-				<label for="day-date" class="text-sm font-medium">Día</label>
-				<Input id="day-date" name="day" type="date" value={data.dailyBreakdown.date} />
+			<div class="flex items-center gap-2">
+				<label for="day-date" class="text-xs font-semibold uppercase text-muted-foreground">Fecha:</label>
+				<Input id="day-date" name="day" type="date" value={data.dailyBreakdown.date} class="h-9 w-auto text-sm" />
 			</div>
-			<Button type="submit" size="sm">Ver día</Button>
+			<Button type="submit" size="sm">Ver Día</Button>
 		</form>
 	</div>
-	<div class="rounded-md border bg-card">
-		<Table.Root>
-			<Table.Header>
-				<Table.Row>
-					<Table.Head>Tipo de Venta</Table.Head>
-					<Table.Head class="text-right">Total</Table.Head>
-					<Table.Head class="text-right">Operaciones</Table.Head>
-				</Table.Row>
-			</Table.Header>
-			<Table.Body>
-				{#each data.dailyBreakdown.segments as s}
-					<Table.Row>
-						<Table.Cell class="font-medium">{translateSegment(s.segment)}</Table.Cell>
-						<Table.Cell class="text-right">{formatMoney(s.total)}</Table.Cell>
-						<Table.Cell class="text-right">{s.count}</Table.Cell>
-					</Table.Row>
-				{:else}
-					<Table.Row>
-						<Table.Cell colspan={3} class="h-16 text-center">Sin datos</Table.Cell>
-					</Table.Row>
-				{/each}
-				<Table.Row class="font-semibold border-t-2">
-					<Table.Cell>Total del día</Table.Cell>
-					<Table.Cell class="text-right">{formatMoney(data.dailyBreakdown.totalRevenue)}</Table.Cell>
-					<Table.Cell class="text-right">{data.dailyBreakdown.salesCount}</Table.Cell>
-				</Table.Row>
-			</Table.Body>
-		</Table.Root>
+
+	<!-- KPIs globales del día seleccionado -->
+	<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+		{#each dayKpis as kpi (kpi.label)}
+			<Card.Root class="p-4 flex flex-col justify-between">
+				<span class="text-xs font-medium text-muted-foreground">{kpi.label}</span>
+				<div class="my-1">
+					<p class="text-2xl font-extrabold tracking-tight">{kpi.value}</p>
+				</div>
+				<span class="text-[11px] text-muted-foreground">{kpi.sub}</span>
+			</Card.Root>
+		{/each}
+	</div>
+
+	<!-- Desglose por Caja -->
+	<div class="space-y-6">
+		{#each data.dailyBreakdown.cajas as caja (caja.key)}
+			{@const isExpanded = expandedProducts[caja.key] ?? false}
+			{@const displayedProducts = isExpanded ? caja.products : caja.products.slice(0, 5)}
+			<div class="rounded-xl border bg-card text-card-foreground shadow-xs overflow-hidden">
+				<!-- Header de la caja -->
+				<div class="border-b bg-muted/30 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+					<div class="flex items-center gap-3">
+						<div class="p-2.5 rounded-lg bg-primary/10 text-primary">
+							<StoreIcon class="size-5" />
+						</div>
+						<div>
+							<div class="flex items-center gap-2">
+								<h3 class="text-lg font-bold">{caja.label}</h3>
+								{#if caja.session}
+									<span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {caja.session.status === 'OPEN' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300'}">
+										{caja.session.status === 'OPEN' ? 'Sesión Abierta' : 'Sesión Cerrada'}
+									</span>
+								{/if}
+							</div>
+							<p class="text-xs text-muted-foreground mt-0.5">
+								{#if caja.session?.cajeroName}
+									Cajero: <span class="font-medium text-foreground">{caja.session.cajeroName}</span> • 
+								{/if}
+								{caja.salesCount} {caja.salesCount === 1 ? 'operación' : 'operaciones'}
+							</p>
+						</div>
+					</div>
+
+					<!-- Métricas clave de la caja -->
+					<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-left md:text-right">
+						<div class="bg-background/80 rounded-lg p-2 md:p-0 md:bg-transparent border md:border-0">
+							<span class="text-[11px] uppercase tracking-wider text-muted-foreground block">Total Facturado</span>
+							<span class="text-lg font-extrabold text-primary block">{formatMoney(caja.totalRevenue)}</span>
+						</div>
+						<div class="bg-background/80 rounded-lg p-2 md:p-0 md:bg-transparent border md:border-0">
+							<span class="text-[11px] uppercase tracking-wider text-muted-foreground block">Ticket Promedio</span>
+							<span class="text-base font-semibold block">{formatMoney(caja.averageTicket)}</span>
+						</div>
+						<div class="bg-background/80 rounded-lg p-2 md:p-0 md:bg-transparent border md:border-0">
+							<span class="text-[11px] uppercase tracking-wider text-muted-foreground block">Margen Bruto</span>
+							<span class="text-base font-semibold text-emerald-600 block">
+								{caja.marginPercent.toFixed(1)}% <span class="text-xs font-normal">({formatMoney(caja.grossProfit)})</span>
+							</span>
+						</div>
+						<div class="bg-background/80 rounded-lg p-2 md:p-0 md:bg-transparent border md:border-0">
+							<span class="text-[11px] uppercase tracking-wider text-muted-foreground block">Cobrado en Mano</span>
+							<span class="text-base font-semibold block">{formatMoney(caja.cashInTotal)}</span>
+						</div>
+					</div>
+				</div>
+
+				<!-- Cuerpo de la caja: Desglose por tipo, cobros y arqueo -->
+				<div class="p-4 sm:p-5 space-y-5">
+					<!-- Fila 1: Minorista vs Mayorista y Medios de Pago -->
+					<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+						<!-- Segmentos Minorista / Mayorista -->
+						<div class="rounded-lg border bg-muted/15 p-3.5 space-y-2">
+							<h4 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">Desglose por Tipo de Venta</h4>
+							<div class="grid grid-cols-2 gap-2 text-sm">
+								<div class="p-2.5 rounded-md bg-background border flex flex-col justify-between">
+									<span class="text-xs text-muted-foreground">Minorista</span>
+									<span class="text-base font-bold mt-1">{formatMoney(caja.minorista.total)}</span>
+									<span class="text-[11px] text-muted-foreground">{caja.minorista.count} ventas • {caja.minorista.percent}%</span>
+								</div>
+								<div class="p-2.5 rounded-md bg-background border flex flex-col justify-between">
+									<span class="text-xs text-muted-foreground">Mayorista</span>
+									<span class="text-base font-bold mt-1">{formatMoney(caja.mayorista.total)}</span>
+									<span class="text-[11px] text-muted-foreground">{caja.mayorista.count} ventas • {caja.mayorista.percent}%</span>
+								</div>
+							</div>
+						</div>
+
+						<!-- Medios de Pago -->
+						<div class="rounded-lg border bg-muted/15 p-3.5 space-y-2">
+							<h4 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">Cobranza por Medio de Pago</h4>
+							<div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-xs">
+								{#each Object.entries(caja.byMethod) as [method, mdata] (method)}
+									{@const m = mdata as { total: number; count: number }}
+									<div class="p-2 rounded bg-background border flex flex-col justify-between {method === 'ACCOUNT' && m.total > 0 ? 'border-amber-400 bg-amber-50/30' : ''}">
+										<span class="text-[11px] text-muted-foreground truncate">{translateMethod(method)}</span>
+										<span class="font-bold text-sm mt-0.5">{formatMoney(m.total)}</span>
+										<span class="text-[10px] text-muted-foreground">{m.count} pagos</span>
+									</div>
+								{/each}
+							</div>
+						</div>
+					</div>
+
+					<!-- Control de Arqueo (si hubo sesión de caja) -->
+					{#if caja.session}
+						<div class="rounded-lg border p-3.5 bg-amber-500/5 border-amber-500/20 text-xs">
+							<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
+								<div class="flex items-center gap-1.5 font-bold text-foreground">
+									<BanknoteIcon class="size-4 text-amber-600" />
+									<span>Control de Arqueo de Efectivo</span>
+								</div>
+								{#if caja.session.difference !== null}
+									{#if Math.abs(caja.session.difference) < 0.01}
+										<span class="inline-flex items-center gap-1 text-emerald-700 bg-emerald-100 font-bold px-2.5 py-0.5 rounded-full">
+											<CircleCheckBigIcon class="size-3.5" /> Caja Cuadrada
+										</span>
+									{:else if caja.session.difference < 0}
+										<span class="inline-flex items-center gap-1 text-rose-700 bg-rose-100 font-bold px-2.5 py-0.5 rounded-full">
+											<TriangleAlertIcon class="size-3.5" /> Faltante de Efectivo: {formatMoney(Math.abs(caja.session.difference))}
+										</span>
+									{:else}
+										<span class="inline-flex items-center gap-1 text-blue-700 bg-blue-100 font-bold px-2.5 py-0.5 rounded-full">
+											<CircleCheckBigIcon class="size-3.5" /> Sobrante de Efectivo: {formatMoney(caja.session.difference)}
+										</span>
+									{/if}
+								{:else}
+									<span class="text-muted-foreground italic">Sesión abierta (arqueo al cierre)</span>
+								{/if}
+							</div>
+
+							<div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-muted-foreground pt-1 border-t border-border/40">
+								<div>Apertura: <span class="font-semibold text-foreground">{formatMoney(caja.session.openingCash)}</span></div>
+								<div>Efectivo Cobrado: <span class="font-semibold text-foreground">+{formatMoney(caja.byMethod.CASH?.total ?? 0)}</span></div>
+								<div>Retiros/Gastos: <span class="font-semibold text-foreground">-{formatMoney(caja.session.totalWithdrawn)}</span></div>
+								<div>Teórico Esperado: <span class="font-semibold text-foreground">{formatMoney(caja.session.expectedCash)}</span></div>
+								{#if caja.session.closingCash !== null}
+									<div>Declarado al Cierre: <span class="font-bold text-foreground">{formatMoney(caja.session.closingCash)}</span></div>
+								{/if}
+							</div>
+						</div>
+					{/if}
+
+					<!-- Productos vendidos en esta caja -->
+					<div>
+						<div class="flex items-center justify-between mb-2">
+							<h4 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+								Productos Facturados en esta Caja ({caja.products.length})
+							</h4>
+							{#if caja.products.length > 5}
+								<Button variant="ghost" size="sm" class="h-7 text-xs font-medium cursor-pointer" onclick={() => toggleProducts(caja.key)}>
+									{#if isExpanded}
+										<ChevronUpIcon class="mr-1 size-3.5" /> Ver menos (Top 5)
+									{:else}
+										<ChevronDownIcon class="mr-1 size-3.5" /> Ver todos ({caja.products.length})
+									{/if}
+								</Button>
+							{/if}
+						</div>
+
+						<div class="rounded-lg border bg-card overflow-hidden">
+							<Table.Root>
+								<Table.Header>
+									<Table.Row class="text-xs bg-muted/40">
+										<Table.Head>Producto</Table.Head>
+										<Table.Head class="text-right">Unidades</Table.Head>
+										<Table.Head class="text-right">Total Facturado</Table.Head>
+										<Table.Head class="text-right">Costo Est.</Table.Head>
+										<Table.Head class="text-right">Margen</Table.Head>
+									</Table.Row>
+								</Table.Header>
+								<Table.Body>
+									{#each displayedProducts as p (p.productId)}
+										<Table.Row class="text-xs">
+											<Table.Cell class="font-medium">
+												{p.name}
+												{#if p.sku}
+													<span class="text-[10px] text-muted-foreground ml-1 font-mono">({p.sku})</span>
+												{/if}
+											</Table.Cell>
+											<Table.Cell class="text-right font-medium">{p.unitsSold}</Table.Cell>
+											<Table.Cell class="text-right font-bold">{formatMoney(p.revenue)}</Table.Cell>
+											<Table.Cell class="text-right text-muted-foreground">{formatMoney(p.cost)}</Table.Cell>
+											<Table.Cell class="text-right font-semibold text-emerald-600">
+												{p.marginPercent.toFixed(1)}%
+											</Table.Cell>
+										</Table.Row>
+									{:else}
+										<Table.Row>
+											<Table.Cell colspan={5} class="h-12 text-center text-muted-foreground text-xs">
+												No se registraron ventas de productos en esta caja para este día.
+											</Table.Cell>
+										</Table.Row>
+									{/each}
+								</Table.Body>
+							</Table.Root>
+						</div>
+					</div>
+				</div>
+			</div>
+		{:else}
+			<div class="rounded-xl border border-dashed p-8 text-center bg-card text-muted-foreground">
+				No se registraron ventas ni sesiones en ninguna caja para la fecha seleccionada ({data.dailyBreakdown.date}).
+			</div>
+		{/each}
 	</div>
 </div>
 
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-	<div>
-		<h3 class="text-lg font-semibold mb-3">Métodos de Pago</h3>
-		<div class="rounded-md border bg-card">
-			<Table.Root>
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>Método</Table.Head>
-						<Table.Head class="text-right">Total</Table.Head>
-						<Table.Head class="text-right">Operaciones</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each data.report.byPaymentMethod as pm}
-						<Table.Row>
-							<Table.Cell class="font-medium">{translateMethod(pm.method)}</Table.Cell>
-							<Table.Cell class="text-right">{formatMoney(pm.total)}</Table.Cell>
-							<Table.Cell class="text-right">{pm.count}</Table.Cell>
-						</Table.Row>
-					{:else}
-						<Table.Row>
-							<Table.Cell colspan={3} class="h-16 text-center">Sin datos</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+<!-- SECCIÓN 2: RESUMEN HISTÓRICO Y ACUMULADO DEL PERÍODO -->
+<div class="pt-6 border-t space-y-6">
+	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+		<div>
+			<h2 class="text-lg font-bold">Resumen Acumulado del Período</h2>
+			<p class="text-xs text-muted-foreground">Consolidado general para análisis de tendencias y métricas globales.</p>
 		</div>
-	</div>
-</div>
 
-<div>
-	<h3 class="text-lg font-semibold mb-3">Productos Más Vendidos</h3>
-	<div class="rounded-md border bg-card">
-		<Table.Root>
-			<Table.Header>
-				<Table.Row>
-					<Table.Head>Producto</Table.Head>
-					<Table.Head class="text-right">Unidades</Table.Head>
-					<Table.Head class="text-right">Ingresos</Table.Head>
-					<Table.Head class="text-right">Costo</Table.Head>
-					<Table.Head class="text-right">Margen</Table.Head>
-				</Table.Row>
-			</Table.Header>
-			<Table.Body>
-				{#each data.report.topProducts as product}
-					<Table.Row>
-						<Table.Cell class="font-medium">{product.name}</Table.Cell>
-						<Table.Cell class="text-right">{product.units}</Table.Cell>
-						<Table.Cell class="text-right">{formatMoney(product.revenue)}</Table.Cell>
-						<Table.Cell class="text-right">{formatMoney(product.cost)}</Table.Cell>
-						<Table.Cell class="text-right">{product.margin.toFixed(1)}%</Table.Cell>
-					</Table.Row>
-				{:else}
-					<Table.Row>
-						<Table.Cell colspan={5} class="h-16 text-center">Sin datos</Table.Cell>
-					</Table.Row>
-				{/each}
-			</Table.Body>
-		</Table.Root>
+		<form method="GET" class="flex flex-wrap items-end gap-3">
+			<input type="hidden" name="day" value={data.dailyBreakdown.date} />
+			<div class="space-y-1">
+				<label for="from-date" class="text-xs font-medium">Desde</label>
+				<Input id="from-date" name="from" type="date" value={data.from} class="h-9 w-auto text-sm" />
+			</div>
+			<div class="space-y-1">
+				<label for="to-date" class="text-xs font-medium">Hasta</label>
+				<Input id="to-date" name="to" type="date" value={data.to} class="h-9 w-auto text-sm" />
+			</div>
+			<Button type="submit" size="sm">Filtrar Período</Button>
+		</form>
+	</div>
+
+	<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+		{#each periodKpis as kpi (kpi.label)}
+			<Card.Root class="p-4 flex flex-col justify-between">
+				<Card.Description class="text-xs">{kpi.label}</Card.Description>
+				<p class="text-xl font-bold mt-1">{kpi.value}</p>
+			</Card.Root>
+		{/each}
+	</div>
+
+	<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+		<div>
+			<h3 class="text-sm font-semibold mb-3">Cobranzas por Método de Pago (Período)</h3>
+			<div class="rounded-lg border bg-card overflow-hidden">
+				<Table.Root>
+					<Table.Header>
+						<Table.Row class="text-xs bg-muted/30">
+							<Table.Head>Método</Table.Head>
+							<Table.Head class="text-right">Total</Table.Head>
+							<Table.Head class="text-right">Operaciones</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each data.report.byPaymentMethod as pm}
+							<Table.Row class="text-xs">
+								<Table.Cell class="font-medium">{translateMethod(pm.method)}</Table.Cell>
+								<Table.Cell class="text-right font-bold">{formatMoney(pm.total)}</Table.Cell>
+								<Table.Cell class="text-right text-muted-foreground">{pm.count}</Table.Cell>
+							</Table.Row>
+						{:else}
+							<Table.Row>
+								<Table.Cell colspan={3} class="h-12 text-center text-muted-foreground">Sin datos</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+			</div>
+		</div>
+
+		<div>
+			<h3 class="text-sm font-semibold mb-3">Top Productos Más Vendidos (Período)</h3>
+			<div class="rounded-lg border bg-card overflow-hidden">
+				<Table.Root>
+					<Table.Header>
+						<Table.Row class="text-xs bg-muted/30">
+							<Table.Head>Producto</Table.Head>
+							<Table.Head class="text-right">Unidades</Table.Head>
+							<Table.Head class="text-right">Ingresos</Table.Head>
+							<Table.Head class="text-right">Margen</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each data.report.topProducts as product}
+							<Table.Row class="text-xs">
+								<Table.Cell class="font-medium">{product.name}</Table.Cell>
+								<Table.Cell class="text-right">{product.units}</Table.Cell>
+								<Table.Cell class="text-right font-bold">{formatMoney(product.revenue)}</Table.Cell>
+								<Table.Cell class="text-right font-medium text-emerald-600">{product.margin.toFixed(1)}%</Table.Cell>
+							</Table.Row>
+						{:else}
+							<Table.Row>
+								<Table.Cell colspan={4} class="h-12 text-center text-muted-foreground">Sin datos</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+			</div>
+		</div>
 	</div>
 </div>

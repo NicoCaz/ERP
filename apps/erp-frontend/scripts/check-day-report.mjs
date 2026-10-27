@@ -1,7 +1,7 @@
 // Autochequeo del armado de los resumenes diarios. Sin framework, sin base:
 //   node scripts/check-day-report.mjs
 import assert from 'node:assert/strict';
-import { buildDetailedCsv, cell, docNumber, issuedDoc, saleSource, saleTier, summarizeDay } from '../src/lib/day-report.js';
+import { buildDetailedCsv, cell, docNumber, issuedDoc, saleSource, saleTier, sessionSource, sourceLabel, summarizeCajas, summarizeDay } from '../src/lib/day-report.js';
 
 /** Ventas del 30/08 en hora argentina (los timestamps van naive-UTC, +3h). */
 const sales = [
@@ -122,5 +122,93 @@ assert.deepEqual(summarizeDay([]), {
   }
 });
 assert.ok(buildDetailedCsv([], '2026-08-30', 'Sede de Bebidas').includes('Comprobantes,0'));
+
+// --- resumen por cajas ---
+assert.equal(sessionSource({ channel: 'LOCAL', cajaNumber: 1 }), 'CAJA_1');
+assert.equal(sessionSource({ channel: 'DISTRIBUIDORA' }), 'DISTRIBUIDORA');
+assert.equal(sourceLabel('CAJA_1'), 'Caja 1 (Local)');
+assert.equal(sourceLabel('DISTRIBUIDORA'), 'Caja Distribuidora / Mayorista');
+
+const multiCajaSales = [
+  {
+    orderNumber: 101,
+    channel: 'LOCAL',
+    cashSessionId: 'sess-1',
+    cashSession: { cajaNumber: 1 },
+    total: 1500,
+    priceTier: { name: 'Minorista', isDefault: true },
+    items: [
+      { quantity: 2, subtotal: 1000, unitPrice: 500, unitCost: 300, product: { id: 'p1', name: 'Fernet', sku: 'FER' } },
+      { quantity: 1, subtotal: 500, unitPrice: 500, unitCost: 350, product: { id: 'p2', name: 'Coca', sku: 'COC' } },
+    ],
+    payments: [{ method: 'CASH', amount: 1500, surcharge: 0 }],
+  },
+  {
+    orderNumber: 102,
+    channel: 'LOCAL',
+    cashSessionId: 'sess-2',
+    cashSession: { cajaNumber: 2 },
+    total: 3000,
+    priceTier: { name: 'Minorista', isDefault: true },
+    items: [
+      { quantity: 3, subtotal: 3000, unitPrice: 1000, unitCost: 700, product: { id: 'p3', name: 'Gin', sku: 'GIN' } },
+    ],
+    payments: [{ method: 'QR', amount: 3000, surcharge: 0 }],
+  },
+  {
+    orderNumber: 103,
+    channel: 'DISTRIBUIDORA',
+    cashSessionId: 'sess-3',
+    cashSession: { channel: 'DISTRIBUIDORA' },
+    total: 10000,
+    priceTier: { name: 'Mayorista', isDefault: false },
+    items: [
+      { quantity: 10, subtotal: 10000, unitPrice: 1000, unitCost: 800, product: { id: 'p4', name: 'Cerveza Pack', sku: 'CER' } },
+    ],
+    payments: [
+      { method: 'TRANSFER', amount: 6000, surcharge: 0 },
+      { method: 'ACCOUNT', amount: 4000, surcharge: 0 },
+    ],
+  },
+];
+
+const sessions = [
+  {
+    channel: 'LOCAL',
+    cajaNumber: 1,
+    status: 'CLOSED',
+    openingCash: 500,
+    closingCash: 2000,
+    user: { name: 'Maxi' },
+    movements: [],
+  },
+];
+
+const cajasReport = summarizeCajas(multiCajaSales, sessions);
+assert.equal(cajasReport.cajas.length, 3);
+assert.equal(cajasReport.cajas[0].key, 'CAJA_1');
+assert.equal(cajasReport.cajas[0].totalRevenue, 1500);
+assert.equal(cajasReport.cajas[0].grossProfit, 550); // 1500 - (2*300 + 1*350 = 950) = 550
+assert.equal(cajasReport.cajas[0].products.length, 2);
+assert.equal(cajasReport.cajas[0].products[0].name, 'Fernet');
+assert.equal(cajasReport.cajas[0].session.status, 'CLOSED');
+assert.equal(cajasReport.cajas[0].session.expectedCash, 2000); // 500 apertura + 1500 efectivo
+assert.equal(cajasReport.cajas[0].session.difference, 0); // 2000 - 2000 = 0
+
+// Caja 2
+assert.equal(cajasReport.cajas[1].key, 'CAJA_2');
+assert.equal(cajasReport.cajas[1].byMethod.QR.total, 3000);
+
+// Distribuidora
+assert.equal(cajasReport.cajas[2].key, 'DISTRIBUIDORA');
+assert.equal(cajasReport.cajas[2].mayorista.total, 10000);
+assert.equal(cajasReport.cajas[2].creditTotal, 4000); // Cuenta corriente
+assert.equal(cajasReport.cajas[2].cashInTotal, 6000); // Transferencia
+
+// Totales generales
+assert.equal(cajasReport.totalRevenue, 14500);
+assert.equal(cajasReport.salesCount, 3);
+assert.equal(cajasReport.totalCredit, 4000);
+assert.equal(cajasReport.totalCashIn, 10500);
 
 console.log('ok — resumen del dia y resumen detallado');

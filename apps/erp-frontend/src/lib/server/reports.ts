@@ -1,8 +1,9 @@
-import { and, count, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
 import { db, schema } from './db';
-import { hasElectronicPayment } from '$lib/pos-invoicing';
+import { argentineDayRangeUtc, hasElectronicPayment } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
 import { endOfDay } from './date';
+import { summarizeCajas } from '$lib/day-report';
 
 const PAYMENT_METHODS = schema.paymentMethodEnum.enumValues;
 const SEGMENTS = ['GOBIERNO', 'MAYORISTA', 'EFECTIVO', 'POSNET'] as const;
@@ -79,36 +80,83 @@ export const reportsService = {
     };
   },
 
-  // Clasifica cada venta del día en UN segmento excluyente, en orden de prioridad:
-  // 1) facturada a gobierno (tiene Invoice) 2) mayorista (tier no-default) 3) efectivo 4) posnet (resto)
+  // Desglose diario completo caja por caja + resumen por segmentos
   async getDailySalesBreakdown(date: string) {
-    const fromDate = new Date(date);
-    const toDate = endOfDay(date);
+    const { from, to } = argentineDayRangeUtc(date);
 
-    const orders = await db.query.orders.findMany({
-      where: and(
-        inArray(schema.orders.status, ['CONFIRMED', 'DELIVERED']),
-        gte(schema.orders.createdAt, fromDate),
-        lte(schema.orders.createdAt, toDate),
-      ),
-      with: {
-        priceTier: true,
-        invoices: { columns: { status: true } },
-        payments: { columns: { method: true, amount: true } },
-      },
-    });
+    const [orders, daySessions] = await Promise.all([
+      db.query.orders.findMany({
+        where: and(
+          ne(schema.orders.status, 'CANCELLED'),
+          gte(schema.orders.createdAt, from),
+          lt(schema.orders.createdAt, to),
+        ),
+        orderBy: asc(schema.orders.orderNumber),
+        with: {
+          priceTier: { columns: { name: true, isDefault: true } },
+          cashSession: {
+            columns: {
+              id: true,
+              cajaNumber: true,
+              channel: true,
+              status: true,
+              openingCash: true,
+              closingCash: true,
+              openedAt: true,
+              closedAt: true,
+            },
+            with: {
+              user: { columns: { username: true } },
+              movements: true,
+            },
+          },
+          items: {
+            columns: {
+              productId: true,
+              quantity: true,
+              unitPrice: true,
+              unitCost: true,
+              subtotal: true,
+              description: true,
+            },
+            with: { product: { columns: { id: true, name: true, sku: true } } },
+          },
+          payments: true,
+          invoices: { columns: { status: true } },
+        },
+      }),
+      db.query.cashSessions.findMany({
+        where: and(
+          gte(schema.cashSessions.openedAt, from),
+          lt(schema.cashSessions.openedAt, to),
+        ),
+        with: {
+          user: { columns: { username: true } },
+          movements: true,
+        },
+      }),
+    ]);
 
+    // Unificar sesiones activas en el rango + sesiones referenciadas por las órdenes
+    const sessionMap = new Map<string, (typeof daySessions)[number]>();
+    for (const s of daySessions) {
+      sessionMap.set(s.id, s);
+    }
+    for (const o of orders) {
+      const sess = (o as any).cashSession;
+      if (sess && !sessionMap.has(sess.id)) {
+        sessionMap.set(sess.id, sess as (typeof daySessions)[number]);
+      }
+    }
+    const allSessions = Array.from(sessionMap.values());
+
+    // Resumen caja por caja
+    const summary = summarizeCajas(orders as any, allSessions);
+
+    // Segmentos tradicionales (por compatibilidad)
     const totals = new Map<DailySalesSegment, { total: number; count: number }>();
-    let totalRevenue = 0;
-
     for (const order of orders) {
       const amount = Number(order.total);
-      totalRevenue += amount;
-
-      // "Facturado (Gobierno)" identifica la venta que se facturó PORQUE el cliente
-      // lo pidió. Desde que la caja local factura sola todo cobro electrónico, la
-      // sola presencia de un comprobante ya no alcanza: sin esta salvedad, cada
-      // venta con tarjeta o QR caería acá y POSNET quedaría en cero.
       const autoInvoiced = order.channel === 'LOCAL' && hasElectronicPayment(order.payments);
       const issuedInvoice = order.invoices.some((i) => i.status === 'ISSUED');
 
@@ -135,8 +183,7 @@ export const reportsService = {
     return {
       date,
       segments,
-      totalRevenue: totalRevenue.toFixed(2),
-      salesCount: orders.length,
+      ...summary,
     };
   },
 };

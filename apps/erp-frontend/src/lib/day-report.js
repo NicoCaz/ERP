@@ -6,8 +6,12 @@
  * JS + JSDoc por lo mismo que pos-invoicing.js: checkJs lo tipa igual que .ts y
  * node lo ejecuta sin loader.
  *
- * @typedef {{ name?: string | null }} ReportProduct
- * @typedef {{ quantity: number; description?: string | null; product?: ReportProduct | null }} ReportItem
+ * @typedef {{ id?: string; name?: string | null; sku?: string | null }} ReportProduct
+ * @typedef {{
+ *   quantity: number; description?: string | null; subtotal?: string | number;
+ *   unitCost?: string | number; unitPrice?: string | number; productId?: string;
+ *   product?: ReportProduct | null;
+ * }} ReportItem
  * @typedef {{ method: string; amount: string | number; surcharge: string | number }} ReportPayment
  * @typedef {{
  *   status: string; type: string; puntoDeVenta: number; numero: number | null;
@@ -17,7 +21,12 @@
  * @typedef {{
  *   orderNumber: number; createdAt: Date | string; total: string | number;
  *   channel: string; cashSessionId: string | null;
- *   cashSession?: { cajaNumber?: number | null; channel?: string | null } | null;
+ *   cashSession?: {
+ *     id?: string; cajaNumber?: number | null; channel?: string | null; status?: string;
+ *     openingCash?: string | number; closingCash?: string | number | null;
+ *     user?: { username?: string | null; name?: string | null } | null;
+ *     movements?: Array<{ type: string; amount: string | number; status: string }>;
+ *   } | null;
  *   priceTier?: { name?: string | null; isDefault?: boolean | null } | null;
  *   items: ReportItem[]; payments: ReportPayment[]; invoices: ReportDocument[];
  * }} ReportSale
@@ -101,6 +110,39 @@ export function saleSource(sale) {
 }
 
 /**
+ * Origen de una sesion de caja:
+ * - 'CAJA_1', 'CAJA_2'... para cajas locales.
+ * - 'DISTRIBUIDORA' para canal distribuidora.
+ * - 'BO' para otras.
+ * @param {{ channel?: string | null; cajaNumber?: number | null } | null | undefined} session
+ * @returns {string}
+ */
+export function sessionSource(session) {
+  if (!session) return 'BO';
+  if (session.channel === 'DISTRIBUIDORA') return 'DISTRIBUIDORA';
+  const num = session.cajaNumber ?? 1;
+  return `CAJA_${num}`;
+}
+
+/**
+ * Nombre legible para la fuente/caja.
+ * @param {string} sourceKey
+ * @returns {string}
+ */
+export function sourceLabel(sourceKey) {
+  if (sourceKey.startsWith('CAJA_')) {
+    return `Caja ${sourceKey.replace('CAJA_', '')} (Local)`;
+  }
+  if (sourceKey === 'DISTRIBUIDORA') {
+    return 'Caja Distribuidora / Mayorista';
+  }
+  if (sourceKey === 'BO') {
+    return 'Backoffice / Venta Directa';
+  }
+  return sourceKey;
+}
+
+/**
  * Lista de precios de la venta: Minorista (default) o Mayorista.
  * @param {ReportSale | { priceTier?: { name?: string | null; isDefault?: boolean | null } | null }} sale
  * @returns {'MINORISTA' | 'MAYORISTA'}
@@ -160,6 +202,256 @@ export function summarizeDay(sales) {
       minorista: summarizeGroup(minoristaSales),
       mayorista: summarizeGroup(mayoristaSales),
     },
+  };
+}
+
+/**
+ * Totales y desglose completo caja por caja:
+ * - Facturación, tickets, ticket promedio, margen bruto.
+ * - Desglose minorista vs mayorista.
+ * - Desglose por medio de pago (CASH, CARD, QR, TRANSFER, ACCOUNT).
+ * - Productos vendidos en cada caja (unidades, facturación, margen).
+ * - Arqueo y diferencia de caja si hubo sesión.
+ *
+ * @param {ReportSale[]} sales
+ * @param {Array<any>} [sessions]
+ */
+export function summarizeCajas(sales, sessions = []) {
+  /** @type {Set<string>} */
+  const cajaKeysSet = new Set();
+
+  for (const session of sessions) {
+    cajaKeysSet.add(sessionSource(session));
+  }
+  for (const sale of sales) {
+    cajaKeysSet.add(saleSource(sale));
+  }
+
+  // Orden: CAJA_1, CAJA_2... DISTRIBUIDORA, BO
+  const sortedKeys = Array.from(cajaKeysSet).sort((a, b) => {
+    const isCajaA = a.startsWith('CAJA_');
+    const isCajaB = b.startsWith('CAJA_');
+    if (isCajaA && isCajaB) {
+      const numA = Number(a.replace('CAJA_', '')) || 0;
+      const numB = Number(b.replace('CAJA_', '')) || 0;
+      return numA - numB;
+    }
+    if (isCajaA) return -1;
+    if (isCajaB) return 1;
+    if (a === 'DISTRIBUIDORA') return -1;
+    if (b === 'DISTRIBUIDORA') return 1;
+    return a.localeCompare(b);
+  });
+
+  const cajas = sortedKeys.map((key) => {
+    const cajaSales = sales.filter((s) => saleSource(s) === key);
+    const cajaSessions = sessions.filter((s) => sessionSource(s) === key);
+
+    let totalRevenue = 0;
+    let totalCost = 0;
+    /** @type {Record<string, { total: number; count: number }>} */
+    const byMethod = {
+      CASH: { total: 0, count: 0 },
+      CARD: { total: 0, count: 0 },
+      QR: { total: 0, count: 0 },
+      TRANSFER: { total: 0, count: 0 },
+      ACCOUNT: { total: 0, count: 0 },
+    };
+
+    let minoristaCount = 0;
+    let minoristaTotal = 0;
+    let mayoristaCount = 0;
+    let mayoristaTotal = 0;
+
+    /** @type {Map<string, { productId: string; name: string; sku: string | null; unitsSold: number; revenue: number; cost: number }>} */
+    const productsMap = new Map();
+
+    for (const sale of cajaSales) {
+      const orderTotal = Number(sale.total ?? 0);
+      totalRevenue += orderTotal;
+
+      const tier = saleTier(sale);
+      if (tier === 'MAYORISTA') {
+        mayoristaCount++;
+        mayoristaTotal += orderTotal;
+      } else {
+        minoristaCount++;
+        minoristaTotal += orderTotal;
+      }
+
+      for (const p of sale.payments ?? []) {
+        const method = p.method;
+        const amount = Number(p.amount ?? 0);
+        if (!byMethod[method]) {
+          byMethod[method] = { total: 0, count: 0 };
+        }
+        byMethod[method].total = round2(byMethod[method].total + amount);
+        byMethod[method].count += 1;
+      }
+
+      for (const item of sale.items ?? []) {
+        const qty = Number(item.quantity ?? 0);
+        const subtotal = Number(item.subtotal ?? (qty * Number(item.unitPrice ?? 0)));
+        const unitCost = Number(item.unitCost ?? 0);
+        const itemCost = qty * unitCost;
+        totalCost += itemCost;
+
+        const prodId = item.product?.id ?? item.productId ?? item.description ?? 'item';
+        const prodName = item.product?.name ?? item.description ?? 'Producto';
+        const prodSku = item.product?.sku ?? null;
+
+        const existing = productsMap.get(prodId) ?? {
+          productId: prodId,
+          name: prodName,
+          sku: prodSku,
+          unitsSold: 0,
+          revenue: 0,
+          cost: 0,
+        };
+        existing.unitsSold += qty;
+        existing.revenue = round2(existing.revenue + subtotal);
+        existing.cost = round2(existing.cost + itemCost);
+        productsMap.set(prodId, existing);
+      }
+    }
+
+    totalRevenue = round2(totalRevenue);
+    totalCost = round2(totalCost);
+    const grossProfit = round2(totalRevenue - totalCost);
+    const marginPercent = totalRevenue > 0 ? round2((grossProfit / totalRevenue) * 100) : 0;
+    const averageTicket = cajaSales.length > 0 ? round2(totalRevenue / cajaSales.length) : 0;
+
+    // Arqueo y sesion
+    const hasSession = cajaSessions.length > 0;
+    let openingCash = 0;
+    let closingCash = null;
+    let totalWithdrawn = 0;
+    let sessionStatus = null;
+    let cajeroName = null;
+    let allClosed = hasSession;
+
+    if (hasSession) {
+      openingCash = cajaSessions.reduce((acc, s) => acc + Number(s.openingCash ?? 0), 0);
+      cajeroName = cajaSessions.map((s) => s.user?.name ?? s.user?.username).filter(Boolean).join(', ') || null;
+
+      for (const s of cajaSessions) {
+        if (s.status === 'OPEN') allClosed = false;
+        for (const m of s.movements ?? []) {
+          if (m.status === 'ACTIVE') {
+            totalWithdrawn += Number(m.amount ?? 0);
+          }
+        }
+      }
+
+      sessionStatus = allClosed ? 'CLOSED' : 'OPEN';
+      if (allClosed) {
+        closingCash = cajaSessions.reduce((acc, s) => acc + Number(s.closingCash ?? 0), 0);
+      }
+    }
+
+    const cashRevenue = byMethod.CASH?.total ?? 0;
+    const expectedCash = hasSession ? round2(openingCash + cashRevenue - totalWithdrawn) : null;
+    const difference = (hasSession && allClosed && closingCash !== null && expectedCash !== null)
+      ? round2(closingCash - expectedCash)
+      : null;
+
+    const products = Array.from(productsMap.values())
+      .map((p) => {
+        const profit = round2(p.revenue - p.cost);
+        const margin = p.revenue > 0 ? round2((profit / p.revenue) * 100) : 0;
+        return {
+          ...p,
+          grossProfit: profit,
+          marginPercent: margin,
+        };
+      })
+      .sort((a, b) => b.revenue - a.revenue);
+
+    const cashInTotal = round2(
+      (byMethod.CASH?.total ?? 0) +
+      (byMethod.CARD?.total ?? 0) +
+      (byMethod.QR?.total ?? 0) +
+      (byMethod.TRANSFER?.total ?? 0)
+    );
+    const creditTotal = round2(byMethod.ACCOUNT?.total ?? 0);
+
+    return {
+      key,
+      label: sourceLabel(key),
+      salesCount: cajaSales.length,
+      totalRevenue,
+      grossProfit,
+      marginPercent,
+      averageTicket,
+      minorista: {
+        count: minoristaCount,
+        total: round2(minoristaTotal),
+        percent: totalRevenue > 0 ? round2((minoristaTotal / totalRevenue) * 100) : 0,
+      },
+      mayorista: {
+        count: mayoristaCount,
+        total: round2(mayoristaTotal),
+        percent: totalRevenue > 0 ? round2((mayoristaTotal / totalRevenue) * 100) : 0,
+      },
+      byMethod,
+      cashInTotal,
+      creditTotal,
+      session: hasSession
+        ? {
+            status: sessionStatus,
+            cajeroName,
+            openingCash: round2(openingCash),
+            closingCash: closingCash !== null ? round2(closingCash) : null,
+            totalWithdrawn: round2(totalWithdrawn),
+            expectedCash,
+            difference,
+          }
+        : null,
+      products,
+    };
+  });
+
+  const totalRevenue = round2(cajas.reduce((acc, c) => acc + c.totalRevenue, 0));
+  const totalCost = round2(cajas.reduce((acc, c) => acc + (c.totalRevenue - c.grossProfit), 0));
+  const grossProfit = round2(totalRevenue - totalCost);
+  const salesCount = cajas.reduce((acc, c) => acc + c.salesCount, 0);
+  const averageTicket = salesCount > 0 ? round2(totalRevenue / salesCount) : 0;
+  const marginPercent = totalRevenue > 0 ? round2((grossProfit / totalRevenue) * 100) : 0;
+
+  const totalMinorista = round2(cajas.reduce((acc, c) => acc + c.minorista.total, 0));
+  const totalMayorista = round2(cajas.reduce((acc, c) => acc + c.mayorista.total, 0));
+  const totalCashIn = round2(cajas.reduce((acc, c) => acc + c.cashInTotal, 0));
+  const totalCredit = round2(cajas.reduce((acc, c) => acc + c.creditTotal, 0));
+
+  /** @type {Record<string, { total: number; count: number }>} */
+  const totalByMethod = {
+    CASH: { total: 0, count: 0 },
+    CARD: { total: 0, count: 0 },
+    QR: { total: 0, count: 0 },
+    TRANSFER: { total: 0, count: 0 },
+    ACCOUNT: { total: 0, count: 0 },
+  };
+
+  for (const c of cajas) {
+    for (const [m, data] of Object.entries(c.byMethod)) {
+      if (!totalByMethod[m]) totalByMethod[m] = { total: 0, count: 0 };
+      totalByMethod[m].total = round2(totalByMethod[m].total + data.total);
+      totalByMethod[m].count += data.count;
+    }
+  }
+
+  return {
+    cajas,
+    totalRevenue,
+    grossProfit,
+    marginPercent,
+    salesCount,
+    averageTicket,
+    totalMinorista,
+    totalMayorista,
+    totalCashIn,
+    totalCredit,
+    totalByMethod,
   };
 }
 
