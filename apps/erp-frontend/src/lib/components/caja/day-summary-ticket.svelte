@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { formatDate, formatMoney } from '$lib/format-price';
-	import { PAYMENT_LABELS } from '$lib/labels';
+	import { MOVEMENT_LABELS, PAYMENT_LABELS } from '$lib/labels';
 	import type { summarizeDay } from '$lib/day-report';
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { page } from '$app/state';
@@ -11,6 +11,13 @@
 			to: string;
 			source: string;
 			withdrawn: number;
+			withdrawals: {
+				createdAt: Date;
+				type: keyof typeof MOVEMENT_LABELS;
+				description: string;
+				payee: string | null;
+				amount: number;
+			}[];
 			byDay: { date: string; count: number; charged: number }[];
 			summary: ReturnType<typeof summarizeDay>;
 			settings: { businessName: string; address?: string | null; phone?: string | null };
@@ -56,6 +63,18 @@
 	}
 
 	const isRange = $derived(data.from !== data.to);
+
+	// ponytail: el createdAt de CashMovement sale del DEFAULT now() de la DB, que en prod
+	// corre en hora AR: el valor naive ya es hora argentina, se muestra tal cual (UTC = sin
+	// correr). Si se aplica fix/utc-timestamp-defaults, pasar a timeZone AR.
+	const wallClock = (d: Date) =>
+		d.toLocaleString('es-AR', {
+			...(isRange ? { day: '2-digit', month: '2-digit' } : {}),
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23',
+			timeZone: 'UTC',
+		});
 	// Caja local sin selector: el submit del form no debe perder ?caja=.
 	const cajaParam = $derived(data.source.startsWith('CAJA_') ? data.source.slice(5) : null);
 </script>
@@ -141,8 +160,18 @@
 					<p class="text-right text-[10px] text-gray-500">incluye recargo tarjeta {formatMoney(summary.surcharge)}</p>
 				{/if}
 			</div>
-			<div class="mt-3 border-t border-dashed pt-3 flex justify-between text-xs">
-				<span>Retiros de efectivo</span><span>{formatMoney(data.withdrawn)}</span>
+			<div class="mt-3 border-t border-dashed pt-3 text-xs">
+				<div class="flex justify-between">
+					<span>Retiros de efectivo</span><span>{formatMoney(data.withdrawn)}</span>
+				</div>
+				{#each data.withdrawals as m, i (i)}
+					<div class="flex justify-between gap-2 text-[11px] text-gray-600">
+						<span class="min-w-0 break-words">
+							{wallClock(m.createdAt)} · {MOVEMENT_LABELS[m.type]} · {m.description}{m.payee ? ` (${m.payee})` : ''}
+						</span>
+						<span class="shrink-0">{formatMoney(m.amount)}</span>
+					</div>
+				{/each}
 			</div>
 			{#if isRange && data.byDay.length}
 				<div class="mt-3 border-t border-dashed pt-3 text-xs">
