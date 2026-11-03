@@ -28,16 +28,23 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 					lt(schema.cashSessions.openedAt, argentineDayRangeUtc(to).to)
 				),
 				columns: { channel: true, cajaNumber: true },
-				with: { movements: { columns: { amount: true, status: true } } },
+				with: {
+					movements: {
+						columns: { type: true, amount: true, description: true, payee: true, status: true, createdAt: true },
+					},
+				},
 			}),
 		])
 	);
 
-	const withdrawn = sessions
+	// Anulados afuera: el total y el detalle salen de la misma lista.
+	const withdrawals = sessions
 		.filter((s) => sessionSource(s) === source)
 		.flatMap((s) => s.movements)
 		.filter((m) => m.status === 'ACTIVE')
-		.reduce((sum, m) => sum + Number(m.amount), 0);
+		.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+		.map(({ status, ...m }) => ({ ...m, amount: Number(m.amount) }));
+	const withdrawn = withdrawals.reduce((sum, m) => sum + m.amount, 0);
 
 	const computedLabel =
 		label ??
@@ -58,6 +65,7 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 		summary: summarizeDay(sourceSales),
 		byDay: summarizeByDay(sourceSales),
 		withdrawn: Math.round(withdrawn * 100) / 100,
+		withdrawals,
 		settings: settings ?? { businessName: 'Sede de Bebidas', address: null, phone: null },
 	};
 }
