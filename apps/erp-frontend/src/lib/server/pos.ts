@@ -247,8 +247,10 @@ export const posService = {
    * incluido para poder separar las declaradas de las que no, sin una segunda
    * consulta. `argentineDayRangeUtc` valida la fecha.
    */
-  async findSalesByDay(date: string) {
-    const { from, to } = argentineDayRangeUtc(date);
+  /** Ventas de un día, o de `date` a `toDate` inclusive (resumen del mes). */
+  async findSalesByDay(date: string, toDate = date) {
+    const { from } = argentineDayRangeUtc(date);
+    const { to } = argentineDayRangeUtc(toDate);
 
     return db.query.orders.findMany({
       where: and(
