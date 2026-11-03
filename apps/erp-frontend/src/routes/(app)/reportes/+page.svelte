@@ -186,7 +186,8 @@
 								{#if caja.session?.cajeroName}
 									Cajero: <span class="font-medium text-foreground">{caja.session.cajeroName}</span> • 
 								{/if}
-								{caja.salesCount} {caja.salesCount === 1 ? 'operación' : 'operaciones'}
+								{caja.salesCount} {caja.salesCount === 1 ? 'operación' : 'operaciones'} •
+								<a href="/ventas/resumen?caja={caja.key}&from={data.dailyBreakdown.date}&to={data.dailyBreakdown.date}" class="underline">Imprimir resumen</a>
 							</p>
 						</div>
 					</div>
@@ -359,8 +360,8 @@
 <div class="pt-6 border-t space-y-6">
 	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 		<div>
-			<h2 class="text-lg font-bold">Resumen Acumulado del Período</h2>
-			<p class="text-xs text-muted-foreground">Consolidado general para análisis de tendencias y métricas globales.</p>
+			<h2 class="text-lg font-bold">Todas las cajas juntas</h2>
+			<p class="text-xs text-muted-foreground">Para ver una sola caja: <a href="/ventas/resumen" class="underline">Ventas → Resumen por caja</a>.</p>
 		</div>
 
 		<form method="GET" class="flex flex-wrap items-end gap-3">

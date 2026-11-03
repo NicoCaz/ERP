@@ -206,6 +206,26 @@ export function summarizeDay(sales) {
 }
 
 /**
+ * Ventas y total cobrado por dia argentino, para el detalle del resumen de un rango.
+ * Solo los dias con ventas, en orden.
+ * @param {ReportSale[]} sales
+ * @returns {{ date: string; count: number; charged: number }[]}
+ */
+export function summarizeByDay(sales) {
+  /** @type {Map<string, { date: string; count: number; charged: number }>} */
+  const days = new Map();
+  for (const s of sales) {
+    // sv-SE formatea YYYY-MM-DD.
+    const date = new Date(s.createdAt).toLocaleDateString('sv-SE', { timeZone: AR_TZ });
+    const day = days.get(date) ?? { date, count: 0, charged: 0 };
+    day.count += 1;
+    day.charged = round2(day.charged + s.payments.reduce((a, p) => a + Number(p.amount), 0));
+    days.set(date, day);
+  }
+  return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
  * Totales y desglose completo caja por caja:
  * - Facturación, tickets, ticket promedio, margen bruto.
  * - Desglose minorista vs mayorista.

@@ -2,19 +2,27 @@
 	import { formatDate, formatMoney } from '$lib/format-price';
 	import { PAYMENT_LABELS } from '$lib/labels';
 	import type { summarizeDay } from '$lib/day-report';
+	import { todayInArgentina } from '$lib/pos-invoicing';
+	import { page } from '$app/state';
 
 	type Props = {
 		data: {
-			date: string;
+			from: string;
+			to: string;
+			source: string;
+			withdrawn: number;
+			byDay: { date: string; count: number; charged: number }[];
 			summary: ReturnType<typeof summarizeDay>;
 			settings: { businessName: string; address?: string | null; phone?: string | null };
 		};
 		/** "Caja Local", "Caja Distribuidora", "Backoffice". */
 		label: string;
 		back: string;
+		/** Selector de caja (solo backoffice); las cajas fijan la suya. */
+		sources?: { value: string; label: string }[];
 	};
 
-	let { data, label, back }: Props = $props();
+	let { data, label, back, sources }: Props = $props();
 	const { settings, summary } = $derived(data);
 
 	// Efectivo, tarjeta y QR van siempre; transferencia y cuenta corriente solo si hubo.
@@ -22,16 +30,70 @@
 	const methods = $derived(
 		Object.keys(PAYMENT_LABELS).filter((m) => ALWAYS.includes(m) || summary.byMethod[m] > 0)
 	);
+
+	// Atajos de rango en hora argentina; conservan la caja elegida.
+	const today = todayInArgentina();
+	const shift = (iso: string, days: number) =>
+		new Date(Date.parse(iso) + days * 864e5).toISOString().slice(0, 10);
+	const monthEnd = (iso: string) => {
+		const [y, m] = iso.split('-').map(Number);
+		return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+	};
+	const thisMonth = today.slice(0, 8) + '01';
+	const lastMonth = shift(thisMonth, -1).slice(0, 8) + '01';
+	const presets = [
+		{ label: 'Hoy', from: today, to: today },
+		{ label: 'Ayer', from: shift(today, -1), to: shift(today, -1) },
+		{ label: 'Este mes', from: thisMonth, to: today },
+		{ label: 'Mes pasado', from: lastMonth, to: monthEnd(lastMonth) },
+	];
+	function rangeHref(from: string, to: string) {
+		const q = new URLSearchParams(page.url.searchParams);
+		q.delete('date');
+		q.set('from', from);
+		q.set('to', to);
+		return `?${q}`;
+	}
+
+	const isRange = $derived(data.from !== data.to);
+	// Caja local sin selector: el submit del form no debe perder ?caja=.
+	const cajaParam = $derived(data.source.startsWith('CAJA_') ? data.source.slice(5) : null);
 </script>
 
 <!-- Mismo molde que el ticket de venta (caja-ticket): sale por la misma impresora. -->
 <div class="flex flex-1 justify-center bg-gray-100 overflow-y-auto py-6 px-4 print:block print:bg-white print:py-0">
 	<div class="w-full max-w-sm my-auto pb-4">
-		<form class="mb-3 print:hidden">
-			<label for="summary-date" class="mb-1 block text-xs font-medium text-gray-500">Día</label>
-			<input id="summary-date" type="date" name="date" value={data.date}
-				onchange={(e) => e.currentTarget.form?.requestSubmit()}
-				class="w-full rounded-lg border bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+		<form class="mb-3 space-y-2 print:hidden">
+			{#if sources}
+				<label for="summary-caja" class="block text-xs font-medium text-gray-500">Caja</label>
+				<select id="summary-caja" name="caja" value={data.source}
+					onchange={(e) => e.currentTarget.form?.requestSubmit()}
+					class="w-full rounded-lg border bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+					{#each sources as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
+				</select>
+			{:else if cajaParam}
+				<input type="hidden" name="caja" value={cajaParam} />
+			{/if}
+			<div class="grid grid-cols-2 gap-2">
+				<div>
+					<label for="summary-from" class="mb-1 block text-xs font-medium text-gray-500">Desde</label>
+					<input id="summary-from" type="date" name="from" value={data.from} max={today}
+						onchange={(e) => e.currentTarget.form?.requestSubmit()}
+						class="w-full rounded-lg border bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+				</div>
+				<div>
+					<label for="summary-to" class="mb-1 block text-xs font-medium text-gray-500">Hasta</label>
+					<input id="summary-to" type="date" name="to" value={data.to} min={data.from} max={today}
+						onchange={(e) => e.currentTarget.form?.requestSubmit()}
+						class="w-full rounded-lg border bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+				</div>
+			</div>
+			<div class="flex flex-wrap gap-1">
+				{#each presets as p (p.label)}
+					<a href={rangeHref(p.from, p.to)}
+						class="rounded-md border px-2 py-1 text-xs {data.from === p.from && data.to === p.to ? 'border-blue-600 bg-blue-50 text-blue-700' : 'bg-white text-gray-600 hover:bg-gray-50'}">{p.label}</a>
+				{/each}
+			</div>
 		</form>
 		<div
 			id="ticket-print"
@@ -43,7 +105,11 @@
 				{#if settings.phone}<p class="text-xs text-gray-500">Tel: {settings.phone}</p>{/if}
 			</div>
 			<div class="border-t border-dashed pt-3 text-xs">
-				<p class="mb-2 font-bold">Resumen del día {formatDate(data.date, 'UTC')}</p>
+				{#if isRange}
+					<p class="mb-2 font-bold">Resumen del {formatDate(data.from, 'UTC')} al {formatDate(data.to, 'UTC')}</p>
+				{:else}
+					<p class="mb-2 font-bold">Resumen del día {formatDate(data.from, 'UTC')}</p>
+				{/if}
 				<div class="flex justify-between">
 					<span>{label}</span><span>{summary.count} ventas</span>
 				</div>
@@ -51,7 +117,7 @@
 			{#if summary.byTier}
 				<div class="mt-3 border-t border-dashed pt-3 text-xs space-y-1">
 					<div class="flex justify-between">
-						<span class="text-gray-600">Minorista ({summary.byTier.minorista.count})</span>
+						<span class="text-gray-600">Público ({summary.byTier.minorista.count})</span>
 						<span class="font-medium">{formatMoney(summary.byTier.minorista.charged)}</span>
 					</div>
 					<div class="flex justify-between">
@@ -75,6 +141,19 @@
 					<p class="text-right text-[10px] text-gray-500">incluye recargo tarjeta {formatMoney(summary.surcharge)}</p>
 				{/if}
 			</div>
+			<div class="mt-3 border-t border-dashed pt-3 flex justify-between text-xs">
+				<span>Retiros de efectivo</span><span>{formatMoney(data.withdrawn)}</span>
+			</div>
+			{#if isRange && data.byDay.length}
+				<div class="mt-3 border-t border-dashed pt-3 text-xs">
+					<p class="mb-1 font-bold">Detalle por día</p>
+					{#each data.byDay as d (d.date)}
+						<div class="flex justify-between">
+							<span>{formatDate(d.date, 'UTC').slice(0, 5)} · {d.count}</span><span>{formatMoney(d.charged)}</span>
+						</div>
+					{/each}
+				</div>
+			{/if}
 		</div>
 		<div class="sticky bottom-2 z-10 mt-4 flex gap-2 print:hidden bg-gray-100/95 backdrop-blur p-1 rounded-lg">
 			<a href={back} class="flex-1 rounded-lg bg-gray-200 py-3 text-center text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs">Volver</a>
