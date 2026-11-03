@@ -4,7 +4,7 @@
 	let { data } = $props();
 
 	const sources = [
-		{ value: 'BO', label: 'Backoffice' },
+		{ value: 'BO', label: 'Pedidos (backoffice)' },
 		{ value: 'CAJA_1', label: 'Caja 1' },
 		{ value: 'CAJA_2', label: 'Caja 2' },
 		{ value: 'DISTRIBUIDORA', label: 'Caja Distribuidora' },

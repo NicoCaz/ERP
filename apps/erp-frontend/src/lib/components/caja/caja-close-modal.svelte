@@ -60,7 +60,7 @@
 				{#if (closeSummary.minoristaCount ?? 0) > 0 || (closeSummary.mayoristaCount ?? 0) > 0}
 					<div class="rounded bg-white/80 px-2.5 py-1.5 text-xs text-gray-600 space-y-1 border border-gray-200">
 						<div class="flex justify-between">
-							<span>· Minorista ({closeSummary.minoristaCount ?? 0})</span>
+							<span>· Público ({closeSummary.minoristaCount ?? 0})</span>
 							<span class="font-medium text-gray-900">{formatMoney(closeSummary.minoristaTotal ?? 0)}</span>
 						</div>
 						<div class="flex justify-between">

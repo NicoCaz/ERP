@@ -5,7 +5,7 @@ import { posService } from '$lib/server/pos';
 import { run } from '$lib/server/catalog';
 import { settingsService } from '$lib/server/settings';
 import { argentineDayRangeUtc, isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
-import { saleSource, sessionSource, summarizeDay } from '$lib/day-report';
+import { saleSource, sessionSource, summarizeByDay, summarizeDay } from '$lib/day-report';
 
 /**
  * Load compartido de los resumenes: cada caja y el backoffice ven solo lo suyo.
@@ -47,13 +47,16 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 				? 'Caja Distribuidora'
 				: 'Backoffice');
 
+	const sourceSales = sales.filter((s) => saleSource(s) === source);
+
 	return {
 		date: from,
 		from,
 		to,
 		source,
 		label: computedLabel,
-		summary: summarizeDay(sales.filter((s) => saleSource(s) === source)),
+		summary: summarizeDay(sourceSales),
+		byDay: summarizeByDay(sourceSales),
 		withdrawn: Math.round(withdrawn * 100) / 100,
 		settings: settings ?? { businessName: 'Sede de Bebidas', address: null, phone: null },
 	};

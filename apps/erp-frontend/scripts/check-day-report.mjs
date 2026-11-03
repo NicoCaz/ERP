@@ -1,7 +1,7 @@
 // Autochequeo del armado de los resumenes diarios. Sin framework, sin base:
 //   node scripts/check-day-report.mjs
 import assert from 'node:assert/strict';
-import { buildDetailedCsv, cell, docNumber, issuedDoc, saleSource, saleTier, sessionSource, sourceLabel, summarizeCajas, summarizeDay } from '../src/lib/day-report.js';
+import { buildDetailedCsv, cell, docNumber, issuedDoc, saleSource, saleTier, sessionSource, sourceLabel, summarizeByDay, summarizeCajas, summarizeDay } from '../src/lib/day-report.js';
 
 /** Ventas del 30/08 en hora argentina (los timestamps van naive-UTC, +3h). */
 const sales = [
@@ -210,5 +210,19 @@ assert.equal(cajasReport.totalRevenue, 14500);
 assert.equal(cajasReport.salesCount, 3);
 assert.equal(cajasReport.totalCredit, 4000);
 assert.equal(cajasReport.totalCashIn, 10500);
+
+// Detalle por dia: 01:10 UTC del 31 sigue siendo el 30 en Argentina.
+const pay = (amount) => [{ method: 'CASH', amount, surcharge: '0' }];
+assert.deepEqual(
+  summarizeByDay([
+    { createdAt: '2026-08-31T01:10:00.000Z', payments: pay('500.50') },
+    { createdAt: '2026-08-30T22:04:00.000Z', payments: pay('1000') },
+    { createdAt: '2026-08-31T15:00:00.000Z', payments: pay('200') },
+  ]),
+  [
+    { date: '2026-08-30', count: 2, charged: 1500.5 },
+    { date: '2026-08-31', count: 1, charged: 200 },
+  ]
+);
 
 console.log('ok — resumen del dia y resumen detallado');

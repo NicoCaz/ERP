@@ -11,6 +11,7 @@
 			to: string;
 			source: string;
 			withdrawn: number;
+			byDay: { date: string; count: number; charged: number }[];
 			summary: ReturnType<typeof summarizeDay>;
 			settings: { businessName: string; address?: string | null; phone?: string | null };
 		};
@@ -116,7 +117,7 @@
 			{#if summary.byTier}
 				<div class="mt-3 border-t border-dashed pt-3 text-xs space-y-1">
 					<div class="flex justify-between">
-						<span class="text-gray-600">Minorista ({summary.byTier.minorista.count})</span>
+						<span class="text-gray-600">Público ({summary.byTier.minorista.count})</span>
 						<span class="font-medium">{formatMoney(summary.byTier.minorista.charged)}</span>
 					</div>
 					<div class="flex justify-between">
@@ -140,9 +141,17 @@
 					<p class="text-right text-[10px] text-gray-500">incluye recargo tarjeta {formatMoney(summary.surcharge)}</p>
 				{/if}
 			</div>
-			{#if data.withdrawn > 0}
-				<div class="mt-3 border-t border-dashed pt-3 flex justify-between text-xs">
-					<span>Retiros de caja</span><span>{formatMoney(data.withdrawn)}</span>
+			<div class="mt-3 border-t border-dashed pt-3 flex justify-between text-xs">
+				<span>Retiros de efectivo</span><span>{formatMoney(data.withdrawn)}</span>
+			</div>
+			{#if isRange && data.byDay.length}
+				<div class="mt-3 border-t border-dashed pt-3 text-xs">
+					<p class="mb-1 font-bold">Detalle por día</p>
+					{#each data.byDay as d (d.date)}
+						<div class="flex justify-between">
+							<span>{formatDate(d.date, 'UTC').slice(0, 5)} · {d.count}</span><span>{formatMoney(d.charged)}</span>
+						</div>
+					{/each}
 				</div>
 			{/if}
 		</div>
