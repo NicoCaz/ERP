@@ -457,8 +457,10 @@
 												type="number"
 												min="1"
 												step="1"
+												placeholder="1"
 												class="text-right h-8"
 												bind:value={item.quantity}
+												onfocus={(e) => e.currentTarget.select()}
 											/>
 										</Table.Cell>
 
@@ -468,8 +470,10 @@
 												type="number"
 												min="0"
 												step="0.01"
+												placeholder="0.00"
 												class="text-right h-8 font-mono"
 												bind:value={item.unitCost}
+												onfocus={(e) => e.currentTarget.select()}
 											/>
 										</Table.Cell>
 

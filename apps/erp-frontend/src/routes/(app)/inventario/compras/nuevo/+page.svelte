@@ -25,10 +25,10 @@
 	// Estado de la compra manual
 	let items = $state<Array<{
 		productId: string;
-		quantity: number;
-		unitCost: number;
+		quantity: number | string;
+		unitCost: number | string;
 	}>>([
-		{ productId: '', quantity: 1, unitCost: 0 }
+		{ productId: '', quantity: 1, unitCost: '' }
 	]);
 
 	// Modal de escaneo inteligente
@@ -39,14 +39,30 @@
 		items.reduce((acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitCost) || 0), 0)
 	);
 
+	// Seguimiento de producto previo por renglón para auto-completar costo de compra
+	let lastProductIds = $state<string[]>([]);
+	$effect(() => {
+		items.forEach((item, index) => {
+			const prev = lastProductIds[index];
+			if (item.productId && item.productId !== prev) {
+				const prod = productsList.find((p) => p.id === item.productId);
+				const currentAvgCost = Number(prod?.inventory?.avgCost ?? 0);
+				if ((item.unitCost === '' || item.unitCost === 0 || item.unitCost === '0') && currentAvgCost > 0) {
+					item.unitCost = currentAvgCost;
+				}
+			}
+		});
+		lastProductIds = items.map((i) => i.productId);
+	});
+
 	function addItem() {
-		items = [...items, { productId: '', quantity: 1, unitCost: 0 }];
+		items = [...items, { productId: '', quantity: 1, unitCost: '' }];
 	}
 
 	function removeItem(index: number) {
 		items = items.filter((_, i) => i !== index);
 		if (items.length === 0) {
-			items = [{ productId: '', quantity: 1, unitCost: 0 }];
+			items = [{ productId: '', quantity: 1, unitCost: '' }];
 		}
 	}
 
@@ -209,8 +225,10 @@
 											type="number" 
 											min="1" 
 											step="1"
+											placeholder="1"
 											class="text-right h-8"
 											bind:value={item.quantity}
+											onfocus={(e) => e.currentTarget.select()}
 											required
 										/>
 									</Table.Cell>
@@ -220,8 +238,10 @@
 											type="number" 
 											min="0" 
 											step="0.01" 
+											placeholder="0.00"
 											class="text-right h-8 font-mono"
 											bind:value={item.unitCost}
+											onfocus={(e) => e.currentTarget.select()}
 											required
 										/>
 									</Table.Cell>
