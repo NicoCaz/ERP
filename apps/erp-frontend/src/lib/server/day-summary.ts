@@ -1,11 +1,11 @@
 import { error } from '@sveltejs/kit';
-import { and, gte, lt } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
 import { posService } from '$lib/server/pos';
 import { run } from '$lib/server/catalog';
 import { settingsService } from '$lib/server/settings';
 import { argentineDayRangeUtc, isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
-import { saleSource, sessionSource, summarizeByDay, summarizeDay } from '$lib/day-report';
+import { saleSource, sessionSource, summarizeByDay, summarizeClosings, summarizeDay } from '$lib/day-report';
 
 /**
  * Load compartido de los resumenes: cada caja y el backoffice ven solo lo suyo.
@@ -27,8 +27,9 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 					gte(schema.cashSessions.openedAt, argentineDayRangeUtc(from).from),
 					lt(schema.cashSessions.openedAt, argentineDayRangeUtc(to).to)
 				),
-				columns: { channel: true, cajaNumber: true },
+				columns: { id: true, channel: true, cajaNumber: true, status: true, openingCash: true, closingCash: true, closedAt: true },
 				with: {
+					user: { columns: { username: true } },
 					movements: {
 						columns: { type: true, amount: true, description: true, payee: true, status: true, createdAt: true },
 					},
@@ -37,9 +38,33 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 		])
 	);
 
+	const sourceSessions = sessions.filter((s) => sessionSource(s) === source);
+
+	// Efectivo cobrado por sesion, mismo filtro que getSessionSummary (lo que vio el cajero al cerrar).
+	const ids = sourceSessions.map((s) => s.id);
+	const cashRows = ids.length
+		? await run(() =>
+				db
+					.select({ id: schema.orders.cashSessionId, cash: sql<string>`sum(${schema.payments.amount})` })
+					.from(schema.payments)
+					.innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
+					.where(
+						and(
+							inArray(schema.orders.cashSessionId, ids),
+							ne(schema.orders.status, 'CANCELLED'),
+							eq(schema.payments.method, 'CASH')
+						)
+					)
+					.groupBy(schema.orders.cashSessionId)
+			)
+		: [];
+	const closings = summarizeClosings(
+		sourceSessions,
+		Object.fromEntries(cashRows.map((r) => [r.id, Number(r.cash)]))
+	);
+
 	// Anulados afuera: el total y el detalle salen de la misma lista.
-	const withdrawals = sessions
-		.filter((s) => sessionSource(s) === source)
+	const withdrawals = sourceSessions
 		.flatMap((s) => s.movements)
 		.filter((m) => m.status === 'ACTIVE')
 		.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
@@ -66,6 +91,7 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 		byDay: summarizeByDay(sourceSales),
 		withdrawn: Math.round(withdrawn * 100) / 100,
 		withdrawals,
+		closings,
 		settings: settings ?? { businessName: 'Sede de Bebidas', address: null, phone: null },
 	};
 }

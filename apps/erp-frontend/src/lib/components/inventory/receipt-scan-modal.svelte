@@ -47,8 +47,8 @@
 		rawName: string;
 		packNote?: string;
 		productId: string;
-		quantity: number;
-		unitCost: number;
+		quantity: number | string | null;
+		unitCost: number | string | null;
 	}>>([]);
 
 	// Total acumulado
@@ -59,7 +59,8 @@
 	// Validación para confirmar
 	const hasUnmatchedOrInvalid = $derived(
 		items.length === 0 ||
-		items.some((i) => !i.productId || Number(i.quantity) <= 0 || Number(i.unitCost) < 0)
+		// Costo vacío ≠ $0: guardarlo como 0 rompe el costo promedio.
+		items.some((i) => !i.productId || !(Number(i.quantity) > 0) || i.unitCost === '' || i.unitCost == null || Number(i.unitCost) < 0)
 	);
 
 	// Compresión en canvas a JPEG (evita enviar imágenes pesadas al backend)
@@ -122,8 +123,9 @@
 					rawName: i.rawName || '',
 					packNote: i.packNote || undefined,
 					productId: i.productId || '',
-					quantity: Number(i.quantity) || 1,
-					unitCost: Number(i.unitCost) || 0
+					// Lo que la IA no leyó queda vacío para completar, no en 1 / $0.
+					quantity: Number(i.quantity) || '',
+					unitCost: i.unitCost == null || i.unitCost === '' ? '' : Number(i.unitCost)
 				}));
 			} else {
 				errorMsg = 'No se detectaron líneas de productos en la foto ingresada.';
@@ -145,7 +147,7 @@
 	}
 
 	function addItem() {
-		items = [...items, { rawName: '', productId: '', quantity: 1, unitCost: 0 }];
+		items = [...items, { rawName: '', productId: '', quantity: '', unitCost: '' }];
 	}
 
 	function removeItem(index: number) {
@@ -153,7 +155,7 @@
 	}
 
 	// Cálculo reactivo de WAC para mostrar en la fila
-	function getWacProjection(productId: string, quantity: number, unitCost: number) {
+	function getWacProjection(productId: string, quantity: unknown, unitCost: unknown) {
 		if (!productId) return null;
 		const prod = productsList.find((p) => p.id === productId);
 		if (!prod) return null;
@@ -457,10 +459,9 @@
 												type="number"
 												min="1"
 												step="1"
-												placeholder="1"
+												placeholder="Cant."
 												class="text-right h-8"
 												bind:value={item.quantity}
-												onfocus={(e) => e.currentTarget.select()}
 											/>
 										</Table.Cell>
 
@@ -470,10 +471,9 @@
 												type="number"
 												min="0"
 												step="0.01"
-												placeholder="0.00"
+												placeholder="Costo"
 												class="text-right h-8 font-mono"
 												bind:value={item.unitCost}
-												onfocus={(e) => e.currentTarget.select()}
 											/>
 										</Table.Cell>
 

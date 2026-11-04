@@ -28,7 +28,7 @@
 		quantity: number | string;
 		unitCost: number | string;
 	}>>([
-		{ productId: '', quantity: 1, unitCost: '' }
+		{ productId: '', quantity: '', unitCost: '' }
 	]);
 
 	// Modal de escaneo inteligente
@@ -40,7 +40,8 @@
 	);
 
 	// Seguimiento de producto previo por renglón para auto-completar costo de compra
-	let lastProductIds = $state<string[]>([]);
+	// Sin $state: el effect lo lee y lo escribe, reactivo = loop infinito.
+	let lastProductIds: string[] = [];
 	$effect(() => {
 		items.forEach((item, index) => {
 			const prev = lastProductIds[index];
@@ -56,13 +57,13 @@
 	});
 
 	function addItem() {
-		items = [...items, { productId: '', quantity: 1, unitCost: '' }];
+		items = [...items, { productId: '', quantity: '', unitCost: '' }];
 	}
 
 	function removeItem(index: number) {
 		items = items.filter((_, i) => i !== index);
 		if (items.length === 0) {
-			items = [{ productId: '', quantity: 1, unitCost: '' }];
+			items = [{ productId: '', quantity: '', unitCost: '' }];
 		}
 	}
 
@@ -225,10 +226,9 @@
 											type="number" 
 											min="1" 
 											step="1"
-											placeholder="1"
+											placeholder="Cant."
 											class="text-right h-8"
 											bind:value={item.quantity}
-											onfocus={(e) => e.currentTarget.select()}
 											required
 										/>
 									</Table.Cell>
@@ -238,10 +238,9 @@
 											type="number" 
 											min="0" 
 											step="0.01" 
-											placeholder="0.00"
+											placeholder="Costo"
 											class="text-right h-8 font-mono"
 											bind:value={item.unitCost}
-											onfocus={(e) => e.currentTarget.select()}
 											required
 										/>
 									</Table.Cell>

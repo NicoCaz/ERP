@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { formatDate, formatMoney } from '$lib/format-price';
 	import { MOVEMENT_LABELS, PAYMENT_LABELS } from '$lib/labels';
-	import type { summarizeDay } from '$lib/day-report';
+	import type { summarizeClosings, summarizeDay } from '$lib/day-report';
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { page } from '$app/state';
 
@@ -19,6 +19,7 @@
 				amount: number;
 			}[];
 			byDay: { date: string; count: number; charged: number }[];
+			closings: ReturnType<typeof summarizeClosings>;
 			summary: ReturnType<typeof summarizeDay>;
 			settings: { businessName: string; address?: string | null; phone?: string | null };
 		};
@@ -63,6 +64,17 @@
 	}
 
 	const isRange = $derived(data.from !== data.to);
+
+	// closedAt lo escribe la app (UTC real): se muestra en hora argentina.
+	const closedLabel = (d: Date | string) =>
+		new Date(d).toLocaleString('es-AR', {
+			day: '2-digit',
+			month: '2-digit',
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23',
+			timeZone: 'America/Argentina/Buenos_Aires',
+		});
 
 	// ponytail: el createdAt de CashMovement sale del DEFAULT now() de la DB, que en prod
 	// corre en hora AR: el valor naive ya es hora argentina, se muestra tal cual (UTC = sin
@@ -173,6 +185,32 @@
 					</div>
 				{/each}
 			</div>
+			{#if data.closings.rows.length}
+				<div class="mt-3 border-t border-dashed pt-3 text-xs">
+					<p class="mb-1 font-bold">Cierres de caja</p>
+					{#each data.closings.rows as c, i (i)}
+						<div class="mt-1 text-[11px]">
+							<p>{c.closedAt ? closedLabel(c.closedAt) : 'Caja abierta'}{c.cashier ? ` · ${c.cashier}` : ''}</p>
+							{#if c.diff === null}
+								<p class="text-gray-600">Abierta, sin contar</p>
+							{:else}
+								<p class="text-gray-600">
+									Esperado {formatMoney(c.expected)} · Contó {formatMoney(c.counted ?? 0)} ·
+									<span class="font-bold">
+										{c.diff < 0 ? `Faltó ${formatMoney(-c.diff)}` : c.diff > 0 ? `Sobró ${formatMoney(c.diff)}` : 'Justo'}
+									</span>
+								</p>
+							{/if}
+						</div>
+					{/each}
+					<div class="mt-2 flex justify-between font-bold">
+						<span>Faltó en total ({data.closings.short.count})</span><span>{formatMoney(data.closings.short.total)}</span>
+					</div>
+					<div class="flex justify-between font-bold">
+						<span>Sobró en total ({data.closings.over.count})</span><span>{formatMoney(data.closings.over.total)}</span>
+					</div>
+				</div>
+			{/if}
 			{#if isRange && data.byDay.length}
 				<div class="mt-3 border-t border-dashed pt-3 text-xs">
 					<p class="mb-1 font-bold">Detalle por día</p>

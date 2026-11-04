@@ -206,6 +206,36 @@ export function summarizeDay(sales) {
 }
 
 /**
+ * Cierres de caja, uno por sesion, con la misma cuenta que el modal de cierre:
+ * esperado = apertura + efectivo cobrado en la sesion - movimientos activos.
+ * Faltantes y sobrantes van por separado: un neto esconde los faltantes.
+ * @param {Array<{ id: string; status: string; openingCash: string | number; closingCash: string | number | null;
+ *   closedAt: Date | string | null; user?: { username?: string | null } | null;
+ *   movements: Array<{ amount: string | number; status: string }> }>} sessions
+ * @param {Record<string, number>} cashBySession efectivo cobrado por id de sesion
+ */
+export function summarizeClosings(sessions, cashBySession) {
+  const rows = sessions.map((s) => {
+    const withdrawn = s.movements.filter((m) => m.status === 'ACTIVE').reduce((a, m) => a + Number(m.amount), 0);
+    const expected = round2(Number(s.openingCash) + (cashBySession[s.id] ?? 0) - withdrawn);
+    const closed = s.status === 'CLOSED' && s.closingCash != null;
+    const counted = closed ? round2(Number(s.closingCash)) : null;
+    let diff = counted === null ? null : round2(counted - expected);
+    if (diff !== null && Math.abs(diff) < 0.01) diff = 0;
+    return { closedAt: s.closedAt, cashier: s.user?.username ?? null, expected, counted, diff };
+  });
+  // Abiertas al final.
+  rows.sort((a, b) => (a.closedAt ? new Date(a.closedAt).getTime() : Infinity) - (b.closedAt ? new Date(b.closedAt).getTime() : Infinity));
+  const short = rows.filter((r) => r.diff !== null && r.diff < 0);
+  const over = rows.filter((r) => r.diff !== null && r.diff > 0);
+  return {
+    rows,
+    short: { count: short.length, total: round2(short.reduce((a, r) => a - (r.diff ?? 0), 0)) },
+    over: { count: over.length, total: round2(over.reduce((a, r) => a + (r.diff ?? 0), 0)) },
+  };
+}
+
+/**
  * Ventas y total cobrado por dia argentino, para el detalle del resumen de un rango.
  * Solo los dias con ventas, en orden.
  * @param {ReportSale[]} sales
