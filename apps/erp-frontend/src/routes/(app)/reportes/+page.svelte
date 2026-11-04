@@ -259,6 +259,7 @@
 								<div class="flex items-center gap-1.5 font-bold text-foreground">
 									<BanknoteIcon class="size-4 text-amber-600" />
 									<span>Control de Arqueo de Efectivo</span>
+									<a href="/ventas/resumen?caja={caja.key}&from={data.dailyBreakdown.date.slice(0, 8)}01&to={data.dailyBreakdown.date}" class="font-normal underline">Ver historial de cierres</a>
 								</div>
 								{#if caja.session.difference !== null}
 									{#if Math.abs(caja.session.difference) < 0.01}

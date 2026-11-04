@@ -52,6 +52,8 @@ export const cashSessionService = {
         cajaNumber,
         openingCash: String(data.openingCash),
         status: 'OPEN',
+        // Igual que closedAt: el DEFAULT now() de la DB de prod escribe hora AR, no UTC.
+        openedAt: new Date(),
       })
       .returning();
     return session;

@@ -1,7 +1,7 @@
 // Autochequeo del armado de los resumenes diarios. Sin framework, sin base:
 //   node scripts/check-day-report.mjs
 import assert from 'node:assert/strict';
-import { buildDetailedCsv, cell, docNumber, issuedDoc, saleSource, saleTier, sessionSource, sourceLabel, summarizeByDay, summarizeCajas, summarizeDay } from '../src/lib/day-report.js';
+import { buildDetailedCsv, cell, docNumber, issuedDoc, saleSource, saleTier, sessionSource, sourceLabel, summarizeByDay, summarizeCajas, summarizeClosings, summarizeDay } from '../src/lib/day-report.js';
 
 /** Ventas del 30/08 en hora argentina (los timestamps van naive-UTC, +3h). */
 const sales = [
@@ -224,5 +224,19 @@ assert.deepEqual(
     { date: '2026-08-31', count: 1, charged: 200 },
   ]
 );
+
+// Cierres: esperado = apertura + efectivo - retiros activos; faltante y sobrante por separado.
+const closings = summarizeClosings(
+  [
+    { id: 'b', status: 'CLOSED', openingCash: '1000', closingCash: '2500', closedAt: '2026-10-16T02:00:00.000Z',
+      user: { username: 'ana' }, movements: [{ amount: '300', status: 'ACTIVE' }, { amount: '999', status: 'CANCELLED' }] },
+    { id: 'a', status: 'CLOSED', openingCash: '0', closingCash: '600', closedAt: '2026-10-15T02:00:00.000Z', movements: [] },
+    { id: 'c', status: 'OPEN', openingCash: '500', closingCash: null, closedAt: null, movements: [] },
+  ],
+  { a: 500, b: 2000 }
+);
+assert.deepEqual(closings.rows.map((r) => [r.expected, r.counted, r.diff]), [[500, 600, 100], [2700, 2500, -200], [500, null, null]]);
+assert.deepEqual(closings.short, { count: 1, total: 200 });
+assert.deepEqual(closings.over, { count: 1, total: 100 });
 
 console.log('ok — resumen del dia y resumen detallado');
