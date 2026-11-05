@@ -24,6 +24,7 @@
 		{ id: 'ALL', label: 'Todas las cajas' },
 		{ id: 'CAJA_1', label: 'Caja 1' },
 		{ id: 'CAJA_2', label: 'Caja 2' },
+		{ id: 'CAJA_3', label: 'Caja 3' },
 		{ id: 'DISTRIBUIDORA', label: 'Caja Distribuidora' },
 		{ id: 'BO', label: 'Backoffice' }
 	] as const;
@@ -52,19 +53,19 @@
 	function getOrderSource(order: any): { label: string; class: string } {
 		if (order.channel === 'LOCAL') {
 			const cajaNum = order.cashSession?.cajaNumber ?? 1;
-			return { label: `Caja ${cajaNum}`, class: 'border-blue-300 text-blue-700 bg-blue-50' };
+			return { label: `Caja ${cajaNum}`, class: 'border-border text-muted-foreground bg-muted/50' };
 		}
 		if (order.channel === 'DISTRIBUIDORA' && order.cashSessionId) {
-			return { label: 'Caja Distribuidora', class: 'border-amber-400 text-amber-800 bg-amber-50' };
+			return { label: 'Caja Distribuidora', class: 'border-border text-muted-foreground bg-muted/50' };
 		}
-		return { label: 'Backoffice', class: 'border-gray-300 text-gray-700 bg-gray-50' };
+		return { label: 'Backoffice', class: 'border-border text-muted-foreground bg-muted/50' };
 	}
 
 	function getOrderTier(order: any): { label: string; class: string } {
 		if (order.priceTier?.name === 'Mayorista' || order.priceTier?.isDefault === false) {
-			return { label: 'Mayorista', class: 'border-purple-300 text-purple-700 bg-purple-50' };
+			return { label: 'Mayorista', class: 'border-border text-muted-foreground bg-muted/50' };
 		}
-		return { label: 'Minorista', class: 'border-emerald-300 text-emerald-700 bg-emerald-50' };
+		return { label: 'Minorista', class: 'border-border text-muted-foreground bg-muted/50' };
 	}
 </script>
 
