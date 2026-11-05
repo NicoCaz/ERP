@@ -1,16 +1,56 @@
-import { orderService } from '$lib/server/orders';
+import { and, asc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
+import { db, schema } from '$lib/server/db';
+import { argentineDayRangeUtc, todayInArgentina } from '$lib/pos-invoicing';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
-	// ponytail: mira solo los últimos 50 pedidos (default de findAll) y "hoy" en la zona del server;
-	// con más de 50 pedidos por día o un corte a UTC−3, filtrar por fecha en la base.
-	const { data: orders } = await orderService.findAll({});
-	const today = new Date().toDateString();
-	const todayOrders = orders.filter((o) => o.createdAt.toDateString() === today && o.status !== 'CANCELLED');
+	const date = todayInArgentina();
+	const { from, to } = argentineDayRangeUtc(date);
+	const todaySales = and(
+		gte(schema.orders.createdAt, from),
+		lt(schema.orders.createdAt, to),
+		ne(schema.orders.status, 'CANCELLED')
+	);
+	const active = inArray(schema.orders.status, ['PENDING', 'CONFIRMED']);
+
+	// Agregados completos en DB; solo las listas operativas tienen límite.
+	const [sales, payments, activeOrdersCount, pendingOrders, openSessions, criticalStock] = await Promise.all([
+		db.select({ total: sql<string>`coalesce(sum(${schema.orders.total}), 0)` })
+			.from(schema.orders).where(todaySales),
+		db.select({
+			collected: sql<string>`coalesce(sum(${schema.payments.amount}) filter (where ${schema.payments.method} <> 'ACCOUNT'), 0)`,
+			account: sql<string>`coalesce(sum(${schema.payments.amount}) filter (where ${schema.payments.method} = 'ACCOUNT'), 0)`
+		}).from(schema.payments)
+			.innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
+			.where(todaySales),
+		db.$count(schema.orders, active),
+		db.query.orders.findMany({
+			where: active,
+			orderBy: [asc(schema.orders.createdAt), asc(schema.orders.id)],
+			limit: 8,
+			columns: { id: true, orderNumber: true, total: true, status: true, createdAt: true },
+			with: { client: { columns: { name: true, businessName: true } } }
+		}),
+		db.query.cashSessions.findMany({
+			where: eq(schema.cashSessions.status, 'OPEN'),
+			columns: { id: true, channel: true, cajaNumber: true, openedAt: true },
+			orderBy: asc(schema.cashSessions.openedAt)
+		}),
+		db.select({ count: sql<number>`count(*)::int` }).from(schema.products)
+			.leftJoin(schema.inventory, eq(schema.inventory.productId, schema.products.id))
+			.where(and(eq(schema.products.isActive, true),
+				sql`coalesce(${schema.inventory.quantity}, 0) <= greatest(${schema.products.minStock}, 0)`))
+	]);
 
 	return {
-		todaySalesTotal: todayOrders.reduce((sum, o) => sum + Number(o.total), 0),
-		activeOrdersCount: todayOrders.filter((o) => o.status === 'PENDING' || o.status === 'CONFIRMED').length,
-		todayPaymentsTotal: todayOrders.flatMap((o) => o.payments).reduce((sum, p) => sum + Number(p.amount), 0)
+		date,
+		todaySalesTotal: Number(sales[0]?.total ?? 0),
+		// Cobrado y fiado corresponden a las ventas del día, igual que el resumen de cajas.
+		todayPaymentsTotal: Number(payments[0]?.collected ?? 0),
+		todayAccountTotal: Number(payments[0]?.account ?? 0),
+		activeOrdersCount,
+		pendingOrders,
+		openSessions,
+		criticalStockCount: criticalStock[0]?.count ?? 0
 	};
 };

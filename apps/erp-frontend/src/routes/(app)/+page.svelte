@@ -1,24 +1,81 @@
 <script lang="ts">
-	import { formatMoney } from "$lib/format-price";
-
+	import { formatMoney, formatDate } from '$lib/format-price';
+	import { Button } from '$lib/components/ui/button/index.js';
+	import { Badge } from '$lib/components/ui/badge/index.js';
+	import * as Table from '$lib/components/ui/table/index.js';
 	let { data } = $props();
-
 	const cards = $derived([
-		{ label: "Ventas del Día", value: formatMoney(data.todaySalesTotal) },
-		{ label: "Pedidos del Día", value: data.activeOrdersCount },
-		{ label: "Cobranza del Día", value: formatMoney(data.todayPaymentsTotal) }
+		{ label: 'Ventas de hoy', value: formatMoney(data.todaySalesTotal), detail: 'Sin pedidos cancelados' },
+		{ label: 'Cobrado real', value: formatMoney(data.todayPaymentsTotal), detail: 'Pagos de ventas de hoy, sin fiado' },
+		{ label: 'Fiado hoy', value: formatMoney(data.todayAccountTotal), detail: 'Ventas a cuenta corriente' },
+		{ label: 'Pedidos activos', value: data.activeOrdersCount, detail: 'Borradores y confirmados de todas las fechas' }
 	]);
+	const dateTime = (value: Date | string) => new Date(value).toLocaleString('es-AR', {
+		timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit',
+		hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+	});
 </script>
 
-<div class="grid auto-rows-min gap-4 md:grid-cols-3">
-	{#each cards as card (card.label)}
-		<div class="bg-card border rounded-xl p-6 flex flex-col justify-between h-32 shadow-sm">
-			<span class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{card.label}</span>
-			<span class="text-3xl font-extrabold text-primary">{card.value}</span>
+<div class="space-y-6">
+	<header class="flex flex-wrap items-center justify-between gap-3">
+		<div>
+			<h1 class="text-2xl font-semibold tracking-tight">Hoy</h1>
+			<p class="text-sm text-muted-foreground">{formatDate(data.date, 'UTC')} · Día comercial de Argentina</p>
 		</div>
-	{/each}
-</div>
-<div class="bg-muted/50 min-h-screen flex-1 rounded-xl md:min-h-min p-4">
-	<h2 class="text-2xl font-bold mb-4">Bienvenido al ERP</h2>
-	<p class="text-muted-foreground">Utilizá el menú lateral para navegar por los módulos.</p>
+		<div class="flex flex-wrap gap-2">
+			<Button variant="outline" href="/caja">Ir a Punto de Venta</Button>
+			{#if data.user?.role !== 'ADMIN'}<Button href="/ventas/pedidos/nuevo">Nuevo Pedido</Button>{/if}
+		</div>
+	</header>
+	<div class="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-4">
+		{#each cards as card (card.label)}
+			<div class="bg-card p-5">
+				<p class="text-sm font-medium text-muted-foreground">{card.label}</p>
+				<p class="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{card.value}</p>
+				<p class="mt-2 text-xs text-muted-foreground">{card.detail}</p>
+			</div>
+		{/each}
+	</div>
+	<div class="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+		<section class="min-w-0 overflow-hidden rounded-lg border bg-card">
+			<div class="flex flex-wrap items-center justify-between gap-2 border-b p-4">
+				<div><h2 class="font-semibold">Pedidos por resolver</h2><p class="text-xs text-muted-foreground">Pendientes más antiguos primero · {data.activeOrdersCount} activos</p></div>
+				<Button variant="ghost" size="sm" href="/ventas/pedidos">Ver pedidos</Button>
+			</div>
+			<Table.Root>
+				<Table.Header><Table.Row>
+					<Table.Head>Pedido / Cliente</Table.Head><Table.Head>Estado</Table.Head><Table.Head>Fecha</Table.Head><Table.Head class="text-right">Total</Table.Head>
+				</Table.Row></Table.Header>
+				<Table.Body>
+					{#each data.pendingOrders as order (order.id)}
+						<Table.Row>
+							<Table.Cell><a href="/ventas/pedidos/{order.id}" class="font-medium underline-offset-4 hover:underline">#{order.orderNumber} · {order.client.businessName || order.client.name}</a></Table.Cell>
+							<Table.Cell><Badge variant={order.status === 'CONFIRMED' ? 'default' : 'secondary'}>{order.status === 'CONFIRMED' ? 'Confirmado' : 'Borrador'}</Badge></Table.Cell>
+							<Table.Cell class="whitespace-nowrap text-muted-foreground">{dateTime(order.createdAt)}</Table.Cell>
+							<Table.Cell class="text-right tabular-nums">{formatMoney(order.total)}</Table.Cell>
+						</Table.Row>
+					{:else}
+						<Table.Row><Table.Cell colspan={4} class="h-28 text-center text-muted-foreground">No hay pedidos pendientes por resolver.</Table.Cell></Table.Row>
+					{/each}
+				</Table.Body>
+			</Table.Root>
+		</section>
+		<div class="space-y-6">
+			<section class="rounded-lg border bg-card p-4">
+				<div class="flex items-center justify-between gap-2"><h2 class="font-semibold">Estado de cajas</h2><Badge variant="secondary">{data.openSessions.length} abiertas</Badge></div>
+				<ul class="mt-3 divide-y">
+					{#each data.openSessions as session (session.id)}
+						<li class="flex items-center justify-between gap-3 py-3 text-sm"><span>{session.channel === 'LOCAL' ? `Caja ${session.cajaNumber}` : 'Caja Distribuidora'}</span><span class="text-xs text-muted-foreground">Desde {dateTime(session.openedAt)}</span></li>
+					{:else}<li class="py-4 text-sm text-muted-foreground">No hay cajas abiertas.</li>{/each}
+				</ul>
+				<Button variant="outline" class="mt-2 w-full" href="/ventas/resumen">Resumen de Cajas</Button>
+			</section>
+			<section class="rounded-lg border bg-card p-4">
+				<h2 class="font-semibold">Stock crítico</h2>
+				<p class="mt-2 text-2xl font-semibold tabular-nums">{data.criticalStockCount} <span class="text-sm font-normal text-muted-foreground">productos</span></p>
+				<p class="mt-1 text-xs text-muted-foreground">Productos activos en el mínimo o sin stock.</p>
+				<Button variant="outline" class="mt-4 w-full" href="/inventario">Revisar inventario</Button>
+			</section>
+		</div>
+	</div>
 </div>
