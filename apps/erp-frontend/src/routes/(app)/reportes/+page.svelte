@@ -180,14 +180,22 @@
 									<span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {caja.session.status === 'OPEN' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300'}">
 										{caja.session.status === 'OPEN' ? 'Sesión Abierta' : 'Sesión Cerrada'}
 									</span>
+								{:else}
+									<span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400">
+										Sin sesión abierta en el día
+									</span>
 								{/if}
 							</div>
 							<p class="text-xs text-muted-foreground mt-0.5">
 								{#if caja.session?.cajeroName}
 									Cajero: <span class="font-medium text-foreground">{caja.session.cajeroName}</span> • 
 								{/if}
-								{caja.salesCount} {caja.salesCount === 1 ? 'operación' : 'operaciones'} •
-								<a href="/ventas/resumen?caja={caja.key}&from={data.dailyBreakdown.date}&to={data.dailyBreakdown.date}" class="underline">Imprimir resumen</a>
+								{#if caja.salesCount > 0}
+									{caja.salesCount} {caja.salesCount === 1 ? 'operación' : 'operaciones'} •
+									<a href="/ventas/resumen?caja={caja.key}&from={data.dailyBreakdown.date}&to={data.dailyBreakdown.date}" class="underline">Imprimir resumen</a>
+								{:else}
+									Sin operaciones registradas
+								{/if}
 							</p>
 						</div>
 					</div>

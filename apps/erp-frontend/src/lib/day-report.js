@@ -268,7 +268,7 @@ export function summarizeByDay(sales) {
  */
 export function summarizeCajas(sales, sessions = []) {
   /** @type {Set<string>} */
-  const cajaKeysSet = new Set();
+  const cajaKeysSet = new Set(['CAJA_1', 'CAJA_2', 'DISTRIBUIDORA']);
 
   for (const session of sessions) {
     cajaKeysSet.add(sessionSource(session));
