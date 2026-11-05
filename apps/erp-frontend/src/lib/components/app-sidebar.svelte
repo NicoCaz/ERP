@@ -41,7 +41,7 @@
 			]
 		},
 		{
-			label: "Operaciones",
+			label: "Ventas & Repartos",
 			groups: [
 				{
 					title: "Ventas",
@@ -53,45 +53,55 @@
 					]
 				},
 				{
-					title: "Clientes B2B",
+					title: "Repartos",
+					url: "/logistica",
+					icon: TruckIcon
+				},
+				{
+					title: "Clientes",
 					url: "/clientes",
 					icon: UsersIcon,
 					items: [
 						{ title: "Listado de Clientes", url: "/clientes" },
 						{ title: "Nuevo Cliente", url: "/clientes/nuevo" }
 					]
-				},
-				{
-					title: "Logística",
-					url: "/logistica",
-					icon: TruckIcon
 				}
 			]
 		},
 		{
-			label: "Gestión & Stock",
+			label: "Stock & Compras",
 			groups: [
 				{
-					title: "Catálogo",
+					title: "Productos & Precios",
 					url: "/catalogo/productos",
 					icon: PackageIcon,
 					items: [
-						{ title: "Productos", url: "/catalogo/productos" },
+						{ title: "Listado de Productos", url: "/catalogo/productos" },
 						{ title: "Categorías", url: "/catalogo/categorias" },
-						{ title: "Ofertas", url: "/catalogo/ofertas" }
+						{ title: "Ofertas y Promos", url: "/catalogo/ofertas" }
 					]
 				},
 				{
-					title: "Inventario",
+					title: "Control de Stock",
 					url: "/inventario",
 					icon: BoxesIcon,
 					items: [
 						{ title: "Stock Actual", url: "/inventario" },
+						{ title: "Ingreso de Mercadería", url: "/inventario/compras" },
 						{ title: "Ajuste Manual", url: "/inventario/ajuste" },
 						{ title: "Movimientos", url: "/inventario/movimientos" },
-						{ title: "Compras", url: "/inventario/compras" },
-						{ title: "Valorizado", url: "/inventario/valorizado" }
+						{ title: "Stock Valorizado", url: "/inventario/valorizado" }
 					]
+				}
+			]
+		},
+		{
+			label: "Caja & Gastos",
+			groups: [
+				{
+					title: "Cierre Diario",
+					url: "/ventas/resumen",
+					icon: ReceiptIcon
 				},
 				{
 					title: "Gastos",
@@ -99,7 +109,7 @@
 					icon: ReceiptIcon,
 					items: [
 						{ title: "Gastos Operativos", url: "/gastos" },
-						{ title: "Pagos a empleados", url: "/gastos/empleados" }
+						{ title: "Pagos a Empleados", url: "/gastos/empleados" }
 					]
 				}
 			]
