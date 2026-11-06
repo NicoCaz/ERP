@@ -79,7 +79,7 @@
 <Sidebar.Provider>
 	<AppSidebar role={data.user?.role} />
 	<Sidebar.Inset>
-		<header class="bg-background sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 transition-[width,height] ease-linear">
+		<header class="bg-background sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 transition-[width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none">
 			<div class="flex items-center gap-2 overflow-hidden">
 				<Sidebar.Trigger class="-ml-1 size-9 cursor-pointer" />
 				<Separator orientation="vertical" class="mr-2 h-4" />

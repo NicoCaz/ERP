@@ -63,14 +63,19 @@
     --ring: oklch(0.708 0 0);
 
     /* Sidebar - Light */
-    --sidebar: oklch(0.985 0 0);
+    --sidebar: oklch(0.985 0.003 80);
     --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
+    --sidebar-primary: #c8102e;
     --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar-accent: oklch(0.96 0.005 80);
+    --sidebar-accent-foreground: oklch(0.145 0 0);
+    --sidebar-border: oklch(0.925 0.003 80);
+    --sidebar-ring: #c8102e;
+
+    /* Animation & Easing */
+    --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+    --dur-fast: 150ms;
+    --dur-base: 220ms;
   }
 }
 

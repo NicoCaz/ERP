@@ -10,6 +10,7 @@
 	import ChartColumnIcon from "@lucide/svelte/icons/chart-column";
 	import SettingsIcon from "@lucide/svelte/icons/settings";
 	import SparklesIcon from "@lucide/svelte/icons/sparkles";
+	import ArrowDownToLineIcon from "@lucide/svelte/icons/arrow-down-to-line";
 
 	type NavLeaf = { title: string; url: string };
 	type NavGroup = {
@@ -26,37 +27,38 @@
 
 	const SECTIONS: NavSection[] = [
 		{
-			label: "Principal",
+			label: "Operación diaria",
 			groups: [
 				{
-					title: "Dashboard",
-					url: "/",
-					icon: LayoutDashboardIcon
-				},
-				{
-					title: "Asistente IA",
-					url: "/asistente",
-					icon: SparklesIcon
-				}
-			]
-		},
-		{
-			label: "Ventas & Repartos",
-			groups: [
-				{
-					title: "Ventas",
+					title: "Ventas / Pedidos",
 					url: "/ventas/pedidos",
-					icon: ShoppingCartIcon,
-					items: [
-						{ title: "Pedidos", url: "/ventas/pedidos" },
-						{ title: "Nuevo Pedido", url: "/ventas/pedidos/nuevo" }
-					]
+					icon: ShoppingCartIcon
 				},
 				{
 					title: "Repartos",
 					url: "/logistica",
 					icon: TruckIcon
 				},
+				{
+					title: "Stock Actual",
+					url: "/inventario",
+					icon: BoxesIcon
+				},
+				{
+					title: "Ingreso de Mercadería",
+					url: "/inventario/compras",
+					icon: ArrowDownToLineIcon
+				},
+				{
+					title: "Cierre Diario",
+					url: "/ventas/resumen",
+					icon: ReceiptIcon
+				}
+			]
+		},
+		{
+			label: "Gestión",
+			groups: [
 				{
 					title: "Clientes",
 					url: "/clientes",
@@ -65,12 +67,7 @@
 						{ title: "Listado de Clientes", url: "/clientes" },
 						{ title: "Nuevo Cliente", url: "/clientes/nuevo" }
 					]
-				}
-			]
-		},
-		{
-			label: "Stock & Compras",
-			groups: [
+				},
 				{
 					title: "Productos & Precios",
 					url: "/catalogo/productos",
@@ -86,22 +83,10 @@
 					url: "/inventario",
 					icon: BoxesIcon,
 					items: [
-						{ title: "Stock Actual", url: "/inventario" },
-						{ title: "Ingreso de Mercadería", url: "/inventario/compras" },
 						{ title: "Ajuste Manual", url: "/inventario/ajuste" },
 						{ title: "Movimientos", url: "/inventario/movimientos" },
 						{ title: "Stock Valorizado", url: "/inventario/valorizado" }
 					]
-				}
-			]
-		},
-		{
-			label: "Caja & Gastos",
-			groups: [
-				{
-					title: "Cierre Diario",
-					url: "/ventas/resumen",
-					icon: ReceiptIcon
 				},
 				{
 					title: "Gastos",
@@ -118,9 +103,19 @@
 			label: "Administración",
 			groups: [
 				{
+					title: "Dashboard",
+					url: "/",
+					icon: LayoutDashboardIcon
+				},
+				{
 					title: "Reportes",
 					url: "/reportes",
 					icon: ChartColumnIcon
+				},
+				{
+					title: "Asistente IA",
+					url: "/asistente",
+					icon: SparklesIcon
 				},
 				{
 					title: "Usuarios",
@@ -151,8 +146,9 @@
 	import * as Sidebar from "$lib/components/ui/sidebar/index.js";
 	import { cn } from "$lib/utils.js";
 	import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
-	import WarehouseIcon from "@lucide/svelte/icons/warehouse";
 	import StoreIcon from "@lucide/svelte/icons/store";
+	import PlusIcon from "@lucide/svelte/icons/plus";
+	import { ROLE_LABELS } from "$lib/labels.js";
 	import type { ComponentProps } from "svelte";
 
 	let {
@@ -161,19 +157,7 @@
 		...restProps
 	}: ComponentProps<typeof Sidebar.Root> & { role?: string } = $props();
 
-	let sections = $derived(
-		SECTIONS.map((sec) => ({
-			...sec,
-			groups: sec.groups.map((item) => {
-				if (item.title !== "Ventas") return item;
-				return {
-					...item,
-					items: item.items?.filter((sub) => sub.title !== "Nuevo Pedido" || role !== "ADMIN")
-				};
-			})
-		}))
-	);
-
+	let sections = $derived(SECTIONS);
 	let allGroups = $derived(sections.flatMap((s) => s.groups));
 
 	let pathname = $derived(page.url.pathname);
@@ -181,7 +165,6 @@
 		const urls = allGroups.flatMap((group) =>
 			isLeaf(group) ? [group.url] : group.items!.map((leaf) => leaf.url)
 		);
-		// El match más largo gana (sort estable: ante empate, el primero).
 		return urls.filter((url) => pathMatches(pathname, url)).sort((a, b) => b.length - a.length)[0] ?? null;
 	});
 
@@ -190,88 +173,172 @@
 		if (isLeaf(group)) return group.url === activeUrl;
 		return group.items!.some((leaf) => leaf.url === activeUrl);
 	}
+
+	let manualToggled = $state<Record<string, boolean>>({});
+
+	function isGroupOpen(group: NavGroup): boolean {
+		if (manualToggled[group.title] !== undefined) {
+			return manualToggled[group.title];
+		}
+		return groupOwnsActive(group);
+	}
+
+	function toggleGroup(title: string, e: MouseEvent) {
+		e.preventDefault();
+		e.stopPropagation();
+		const targetGroup = allGroups.find((g) => g.title === title);
+		const current = manualToggled[title] !== undefined
+			? manualToggled[title]
+			: (targetGroup ? groupOwnsActive(targetGroup) : false);
+		manualToggled[title] = !current;
+	}
 </script>
 
-<Sidebar.Root {...restProps} bind:ref>
-	<Sidebar.Header>
+<Sidebar.Root {...restProps} bind:ref collapsible="icon">
+	<Sidebar.Header class="pb-2">
 		<Sidebar.Menu>
 			<Sidebar.MenuItem>
-				<Sidebar.MenuButton size="lg">
+				<Sidebar.MenuButton size="lg" class="h-12 hover:bg-sidebar-accent/80 transition-colors">
 					{#snippet child({ props })}
-						<a href="/" {...props}>
+						<a href="/" {...props} class="flex items-center gap-2.5">
 							<div
-								class="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg shadow-sm"
+								class="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg shadow-xs font-bold text-xs shrink-0 tracking-tight"
 							>
-								<WarehouseIcon class="size-4" />
+								SB
 							</div>
-							<div class="flex flex-col gap-0.5 leading-none">
-								<span class="font-semibold text-sm">Sede de Bebidas</span>
-								<span class="text-xs text-muted-foreground">Panel Central</span>
+							<div class="flex flex-col text-left leading-tight truncate">
+								<span class="font-semibold text-sm text-sidebar-foreground truncate">Sede de Bebidas</span>
+								<span class="text-[11px] text-sidebar-foreground/50 truncate">
+									{role ? (ROLE_LABELS[role] ?? role) : "Panel Central"}
+								</span>
 							</div>
 						</a>
 					{/snippet}
 				</Sidebar.MenuButton>
 			</Sidebar.MenuItem>
 		</Sidebar.Menu>
+
+		<!-- Acciones Rápidas del Día -->
+		<div class="mt-2 flex flex-col gap-1.5 px-2 group-data-[collapsible=icon]:px-0">
+			<!-- Botón Abrir Caja (Sólido de Marca, CTA #1) -->
+			<a
+				href="/caja"
+				title="Abrir caja / Punto de venta"
+				class="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-sidebar-primary text-sidebar-primary-foreground px-3 text-xs font-semibold shadow-xs transition-colors hover:bg-sidebar-primary/90 active:scale-[0.99] group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:mx-auto"
+			>
+				<StoreIcon class="size-4 shrink-0" />
+				<span class="truncate group-data-[collapsible=icon]:hidden">Abrir caja</span>
+			</a>
+
+			<!-- Botón Nuevo Pedido (Secundario outline para roles habilitados) -->
+			{#if role !== "ADMIN"}
+				<a
+					href="/ventas/pedidos/nuevo"
+					title="Nuevo pedido"
+					class="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-sidebar-border bg-background px-3 text-xs font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:mx-auto"
+				>
+					<PlusIcon class="size-3.5 shrink-0" />
+					<span class="truncate group-data-[collapsible=icon]:hidden">Nuevo pedido</span>
+				</a>
+			{/if}
+		</div>
 	</Sidebar.Header>
 
 	<Sidebar.Content>
 		{#each sections as section (section.label)}
-			<Sidebar.Group>
-				<Sidebar.GroupLabel class="text-xs font-semibold uppercase tracking-wider text-sidebar-foreground/60">
+			<Sidebar.Group class="py-1.5">
+				<Sidebar.GroupLabel class="text-[11px] font-medium tracking-normal text-sidebar-foreground/45 px-2 mb-0.5 normal-case">
 					{section.label}
 				</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu>
 						{#each section.groups as item (item.title)}
-							{@const open = groupOwnsActive(item)}
+							{@const isLeafItem = isLeaf(item)}
+							{@const isActive = isLeafItem ? item.url === activeUrl : groupOwnsActive(item)}
+							{@const open = isGroupOpen(item)}
 							{@const Icon = item.icon}
 							<Sidebar.MenuItem>
-								<Sidebar.MenuButton
-									isActive={open}
-									class="cursor-pointer font-medium"
-								>
-									{#snippet child({ props })}
-										<a
-											href={item.url}
-											{...props}
-											aria-current={isLeaf(item) && open ? "page" : undefined}
-											aria-expanded={!isLeaf(item) ? open : undefined}
+								{#if isLeafItem}
+									<Sidebar.MenuButton
+										isActive={isActive}
+										class="cursor-pointer font-medium"
+									>
+										{#snippet child({ props })}
+											<a
+												href={item.url}
+												{...props}
+												aria-current={isActive ? "page" : undefined}
+											>
+												<Icon class={cn("size-4 shrink-0 transition-colors", isActive ? "text-sidebar-primary" : "text-sidebar-foreground/70")} />
+												<span class="truncate">{item.title}</span>
+											</a>
+										{/snippet}
+									</Sidebar.MenuButton>
+								{:else}
+									<div class="flex items-center">
+										<Sidebar.MenuButton
+											isActive={isActive}
+											class="cursor-pointer font-medium flex-1"
 										>
-											<Icon class="size-4 shrink-0 text-sidebar-foreground/70" />
-											<span class="truncate">{item.title}</span>
-											{#if !isLeaf(item)}
-												<ChevronDownIcon
-													class={cn(
-														"text-sidebar-foreground/50 ms-auto size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-														open && "rotate-180"
-													)}
-												/>
-											{/if}
-										</a>
-									{/snippet}
-								</Sidebar.MenuButton>
-								{#if !isLeaf(item) && open}
-									<Sidebar.MenuSub>
-										{#each item.items as subItem (subItem.title)}
-											<Sidebar.MenuSubItem>
-												<Sidebar.MenuSubButton
-													isActive={subItem.url === activeUrl}
-													class="cursor-pointer"
+											{#snippet child({ props })}
+												<a
+													href={item.url}
+													{...props}
+													aria-current={isActive ? "page" : undefined}
 												>
-													{#snippet child({ props })}
-														<a
-															href={subItem.url}
-															{...props}
-															aria-current={subItem.url === activeUrl ? "page" : undefined}
+													<Icon class={cn("size-4 shrink-0 transition-colors", isActive ? "text-sidebar-primary" : "text-sidebar-foreground/70")} />
+													<span class="truncate">{item.title}</span>
+												</a>
+											{/snippet}
+										</Sidebar.MenuButton>
+										<button
+											type="button"
+											onclick={(e) => toggleGroup(item.title, e)}
+											aria-expanded={open}
+											aria-label="Desplegar {item.title}"
+											class="ms-1 flex size-8 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/50 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors group-data-[collapsible=icon]:hidden cursor-pointer"
+										>
+											<ChevronDownIcon
+												class={cn(
+													"size-4 transition-transform duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+													open && "rotate-180"
+												)}
+											/>
+										</button>
+									</div>
+
+									<!-- Acordeón CSS Fluido -->
+									<div
+										class={cn(
+											"grid transition-[grid-template-rows,opacity] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+											open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
+										)}
+									>
+										<div class="overflow-hidden">
+											<Sidebar.MenuSub>
+												{#each item.items! as subItem (subItem.title)}
+													{@const isSubActive = subItem.url === activeUrl}
+													<Sidebar.MenuSubItem>
+														<Sidebar.MenuSubButton
+															isActive={isSubActive}
+															class="cursor-pointer"
 														>
-															<span>{subItem.title}</span>
-														</a>
-													{/snippet}
-												</Sidebar.MenuSubButton>
-											</Sidebar.MenuSubItem>
-										{/each}
-									</Sidebar.MenuSub>
+															{#snippet child({ props })}
+																<a
+																	href={subItem.url}
+																	{...props}
+																	aria-current={isSubActive ? "page" : undefined}
+																>
+																	<span class={cn("size-1.5 rounded-full shrink-0 transition-colors", isSubActive ? "bg-sidebar-primary" : "bg-sidebar-foreground/25")}></span>
+																	<span class="truncate">{subItem.title}</span>
+																</a>
+															{/snippet}
+														</Sidebar.MenuSubButton>
+													</Sidebar.MenuSubItem>
+												{/each}
+											</Sidebar.MenuSub>
+										</div>
+									</div>
 								{/if}
 							</Sidebar.MenuItem>
 						{/each}
@@ -280,29 +347,6 @@
 			</Sidebar.Group>
 		{/each}
 	</Sidebar.Content>
-
-	<Sidebar.Footer>
-		<Sidebar.Menu>
-			<Sidebar.MenuItem>
-				<Sidebar.MenuButton
-					size="lg"
-					class="border border-sidebar-border/70 bg-sidebar-accent/30 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-all duration-200"
-				>
-					{#snippet child({ props })}
-						<a href="/caja" {...props} class="flex items-center gap-3">
-							<div class="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-								<StoreIcon class="size-4" />
-							</div>
-							<div class="flex flex-col text-left leading-none">
-								<span class="text-xs font-semibold text-sidebar-foreground">Punto de Venta</span>
-								<span class="text-[11px] text-muted-foreground">Ir a Caja / POS</span>
-							</div>
-						</a>
-					{/snippet}
-				</Sidebar.MenuButton>
-			</Sidebar.MenuItem>
-		</Sidebar.Menu>
-	</Sidebar.Footer>
 
 	<Sidebar.Rail />
 </Sidebar.Root>
