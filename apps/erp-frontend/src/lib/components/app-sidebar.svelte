@@ -10,7 +10,6 @@
 	import ChartColumnIcon from "@lucide/svelte/icons/chart-column";
 	import SettingsIcon from "@lucide/svelte/icons/settings";
 	import SparklesIcon from "@lucide/svelte/icons/sparkles";
-	import ArrowDownToLineIcon from "@lucide/svelte/icons/arrow-down-to-line";
 
 	type NavLeaf = { title: string; url: string };
 	type NavGroup = {
@@ -27,38 +26,37 @@
 
 	const SECTIONS: NavSection[] = [
 		{
-			label: "Operación diaria",
+			label: "Principal",
 			groups: [
 				{
-					title: "Ventas / Pedidos",
+					title: "Dashboard",
+					url: "/",
+					icon: LayoutDashboardIcon
+				},
+				{
+					title: "Asistente IA",
+					url: "/asistente",
+					icon: SparklesIcon
+				}
+			]
+		},
+		{
+			label: "Ventas & Logística",
+			groups: [
+				{
+					title: "Ventas",
 					url: "/ventas/pedidos",
-					icon: ShoppingCartIcon
+					icon: ShoppingCartIcon,
+					items: [
+						{ title: "Pedidos", url: "/ventas/pedidos" },
+						{ title: "Nuevo Pedido", url: "/ventas/pedidos/nuevo" }
+					]
 				},
 				{
 					title: "Repartos",
 					url: "/logistica",
 					icon: TruckIcon
 				},
-				{
-					title: "Stock Actual",
-					url: "/inventario",
-					icon: BoxesIcon
-				},
-				{
-					title: "Ingreso de Mercadería",
-					url: "/inventario/compras",
-					icon: ArrowDownToLineIcon
-				},
-				{
-					title: "Cierre Diario",
-					url: "/ventas/resumen",
-					icon: ReceiptIcon
-				}
-			]
-		},
-		{
-			label: "Gestión",
-			groups: [
 				{
 					title: "Clientes",
 					url: "/clientes",
@@ -67,9 +65,14 @@
 						{ title: "Listado de Clientes", url: "/clientes" },
 						{ title: "Nuevo Cliente", url: "/clientes/nuevo" }
 					]
-				},
+				}
+			]
+		},
+		{
+			label: "Inventario & Catálogo",
+			groups: [
 				{
-					title: "Productos & Precios",
+					title: "Productos",
 					url: "/catalogo/productos",
 					icon: PackageIcon,
 					items: [
@@ -83,10 +86,22 @@
 					url: "/inventario",
 					icon: BoxesIcon,
 					items: [
+						{ title: "Stock Actual", url: "/inventario" },
+						{ title: "Ingreso de Mercadería", url: "/inventario/compras" },
 						{ title: "Ajuste Manual", url: "/inventario/ajuste" },
 						{ title: "Movimientos", url: "/inventario/movimientos" },
 						{ title: "Stock Valorizado", url: "/inventario/valorizado" }
 					]
+				}
+			]
+		},
+		{
+			label: "Finanzas & Caja",
+			groups: [
+				{
+					title: "Cierre Diario",
+					url: "/ventas/resumen",
+					icon: ReceiptIcon
 				},
 				{
 					title: "Gastos",
@@ -103,19 +118,9 @@
 			label: "Administración",
 			groups: [
 				{
-					title: "Dashboard",
-					url: "/",
-					icon: LayoutDashboardIcon
-				},
-				{
 					title: "Reportes",
 					url: "/reportes",
 					icon: ChartColumnIcon
-				},
-				{
-					title: "Asistente IA",
-					url: "/asistente",
-					icon: SparklesIcon
 				},
 				{
 					title: "Usuarios",
@@ -146,8 +151,6 @@
 	import * as Sidebar from "$lib/components/ui/sidebar/index.js";
 	import { cn } from "$lib/utils.js";
 	import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
-	import StoreIcon from "@lucide/svelte/icons/store";
-	import PlusIcon from "@lucide/svelte/icons/plus";
 	import { ROLE_LABELS } from "$lib/labels.js";
 	import type { ComponentProps } from "svelte";
 
@@ -157,7 +160,19 @@
 		...restProps
 	}: ComponentProps<typeof Sidebar.Root> & { role?: string } = $props();
 
-	let sections = $derived(SECTIONS);
+	let sections = $derived(
+		SECTIONS.map((sec) => ({
+			...sec,
+			groups: sec.groups.map((item) => {
+				if (item.title !== "Ventas") return item;
+				return {
+					...item,
+					items: item.items?.filter((sub) => sub.title !== "Nuevo Pedido" || role !== "ADMIN")
+				};
+			})
+		}))
+	);
+
 	let allGroups = $derived(sections.flatMap((s) => s.groups));
 
 	let pathname = $derived(page.url.pathname);
@@ -187,9 +202,7 @@
 		e.preventDefault();
 		e.stopPropagation();
 		const targetGroup = allGroups.find((g) => g.title === title);
-		const current = manualToggled[title] !== undefined
-			? manualToggled[title]
-			: (targetGroup ? groupOwnsActive(targetGroup) : false);
+		const current = targetGroup ? isGroupOpen(targetGroup) : false;
 		manualToggled[title] = !current;
 	}
 </script>
@@ -202,13 +215,13 @@
 					{#snippet child({ props })}
 						<a href="/" {...props} class="flex items-center gap-2.5">
 							<div
-								class="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg shadow-xs font-bold text-xs shrink-0 tracking-tight"
+								class="bg-neutral-900 text-white flex aspect-square size-8 items-center justify-center rounded-lg shadow-xs font-bold text-xs shrink-0 tracking-tight"
 							>
 								SB
 							</div>
 							<div class="flex flex-col text-left leading-tight truncate">
-								<span class="font-semibold text-sm text-sidebar-foreground truncate">Sede de Bebidas</span>
-								<span class="text-[11px] text-sidebar-foreground/50 truncate">
+								<span class="font-semibold text-sm text-foreground truncate">Sede de Bebidas</span>
+								<span class="text-[11px] text-muted-foreground truncate">
 									{role ? (ROLE_LABELS[role] ?? role) : "Panel Central"}
 								</span>
 							</div>
@@ -217,44 +230,19 @@
 				</Sidebar.MenuButton>
 			</Sidebar.MenuItem>
 		</Sidebar.Menu>
-
-		<!-- Acciones Rápidas del Día -->
-		<div class="mt-2 flex flex-col gap-1.5 px-2 group-data-[collapsible=icon]:px-0">
-			<!-- Botón Abrir Caja (Sólido de Marca, CTA #1) -->
-			<a
-				href="/caja"
-				title="Abrir caja / Punto de venta"
-				class="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-sidebar-primary text-sidebar-primary-foreground px-3 text-xs font-semibold shadow-xs transition-colors hover:bg-sidebar-primary/90 active:scale-[0.99] group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:mx-auto"
-			>
-				<StoreIcon class="size-4 shrink-0" />
-				<span class="truncate group-data-[collapsible=icon]:hidden">Abrir caja</span>
-			</a>
-
-			<!-- Botón Nuevo Pedido (Secundario outline para roles habilitados) -->
-			{#if role !== "ADMIN"}
-				<a
-					href="/ventas/pedidos/nuevo"
-					title="Nuevo pedido"
-					class="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-sidebar-border bg-background px-3 text-xs font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:mx-auto"
-				>
-					<PlusIcon class="size-3.5 shrink-0" />
-					<span class="truncate group-data-[collapsible=icon]:hidden">Nuevo pedido</span>
-				</a>
-			{/if}
-		</div>
 	</Sidebar.Header>
 
 	<Sidebar.Content>
 		{#each sections as section (section.label)}
 			<Sidebar.Group class="py-1.5">
-				<Sidebar.GroupLabel class="text-[11px] font-medium tracking-normal text-sidebar-foreground/45 px-2 mb-0.5 normal-case">
+				<Sidebar.GroupLabel class="text-[11px] font-semibold tracking-wider text-sidebar-foreground/50 px-2 mb-0.5 uppercase">
 					{section.label}
 				</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu>
 						{#each section.groups as item (item.title)}
 							{@const isLeafItem = isLeaf(item)}
-							{@const isActive = isLeafItem ? item.url === activeUrl : groupOwnsActive(item)}
+							{@const isActive = isLeafItem ? item.url === activeUrl : item.url === activeUrl}
 							{@const open = isGroupOpen(item)}
 							{@const Icon = item.icon}
 							<Sidebar.MenuItem>
@@ -269,7 +257,7 @@
 												{...props}
 												aria-current={isActive ? "page" : undefined}
 											>
-												<Icon class={cn("size-4 shrink-0 transition-colors", isActive ? "text-sidebar-primary" : "text-sidebar-foreground/70")} />
+												<Icon class={cn("size-4 shrink-0 transition-colors", isActive ? "text-foreground" : "text-sidebar-foreground/60 group-hover/menu-button:text-foreground")} />
 												<span class="truncate">{item.title}</span>
 											</a>
 										{/snippet}
@@ -286,7 +274,7 @@
 													{...props}
 													aria-current={isActive ? "page" : undefined}
 												>
-													<Icon class={cn("size-4 shrink-0 transition-colors", isActive ? "text-sidebar-primary" : "text-sidebar-foreground/70")} />
+													<Icon class={cn("size-4 shrink-0 transition-colors", groupOwnsActive(item) ? "text-foreground" : "text-sidebar-foreground/60 group-hover/menu-button:text-foreground")} />
 													<span class="truncate">{item.title}</span>
 												</a>
 											{/snippet}
@@ -296,11 +284,11 @@
 											onclick={(e) => toggleGroup(item.title, e)}
 											aria-expanded={open}
 											aria-label="Desplegar {item.title}"
-											class="ms-1 flex size-8 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/50 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors group-data-[collapsible=icon]:hidden cursor-pointer"
+											class="ms-1 flex size-8 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/50 hover:bg-sidebar-accent hover:text-foreground transition-colors group-data-[collapsible=icon]:hidden cursor-pointer"
 										>
 											<ChevronDownIcon
 												class={cn(
-													"size-4 transition-transform duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+													"size-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
 													open && "rotate-180"
 												)}
 											/>
@@ -310,7 +298,7 @@
 									<!-- Acordeón CSS Fluido -->
 									<div
 										class={cn(
-											"grid transition-[grid-template-rows,opacity] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+											"grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
 											open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
 										)}
 									>
@@ -329,7 +317,7 @@
 																	{...props}
 																	aria-current={isSubActive ? "page" : undefined}
 																>
-																	<span class={cn("size-1.5 rounded-full shrink-0 transition-colors", isSubActive ? "bg-sidebar-primary" : "bg-sidebar-foreground/25")}></span>
+																	<span class={cn("size-1.5 rounded-full shrink-0 transition-colors", isSubActive ? "bg-foreground" : "bg-transparent")}></span>
 																	<span class="truncate">{subItem.title}</span>
 																</a>
 															{/snippet}
