@@ -14,9 +14,9 @@ export type SessionUser = {
 
 type TokenPayload = { sub: string; username: string; role: SessionUser["role"] };
 
-export function signToken(user: SessionUser): string {
+export function signToken(user: SessionUser, persistent = false): string {
   const payload: TokenPayload = { sub: user.id, username: user.username, role: user.role };
-  return jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN as any });
+  return jwt.sign(payload, env.JWT_SECRET, persistent ? {} : { expiresIn: env.JWT_EXPIRES_IN as any });
 }
 
 /**

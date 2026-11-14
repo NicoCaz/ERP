@@ -14,7 +14,11 @@ const vite = await createServer({
     enforce: 'pre',
     resolveId(id) { if (id === '$lib/server/auth' || id === `${root}src/lib/server/auth`) return '\0mock-caja-auth'; },
     load(id) {
-      if (id === '\0mock-caja-auth') return `export async function verifyToken(token) {
+      if (id === '\0mock-caja-auth') return `export function signToken(user, persistent) {
+        if (!persistent) throw new Error('Caja debe usar sesión persistente');
+        return 'persistent-' + user.id;
+      }
+      export async function verifyToken(token) {
         return ['CAJERO_LOCAL', 'CAJERO_DISTRIBUIDORA', 'ADMIN', 'PROPIETARIO', 'DENIED'].includes(token)
           ? { id: 'test-user', username: 'test', role: token } : null;
       }`;
@@ -27,10 +31,11 @@ try {
   const { cajaApi } = await vite.ssrLoadModule('/src/lib/services/api.ts');
   let resolved = 0;
   let deleted = 0;
-  const event = (path, token) => ({
-    request: new Request(`https://caja.sededebebidas.com.ar${path}`),
-    url: new URL(`https://caja.sededebebidas.com.ar${path}`),
-    cookies: { get: () => token, delete: () => deleted++ },
+  const renewed = [];
+  const event = (path, token, host = 'caja.sededebebidas.com.ar') => ({
+    request: new Request(`https://${host}${path}`),
+    url: new URL(`https://${host}${path}`),
+    cookies: { get: () => token, delete: () => deleted++, set: (...args) => renewed.push(args) },
     locals: {}
   });
   const resolve = async () => { resolved++; return Response.json({ id: 'sale' }); };
@@ -51,6 +56,14 @@ try {
     assert.equal(res.status, 200);
   }
   assert.equal(resolved, 4, 'todos los roles de caja alcanzan las APIs compartidas');
+  assert.equal(renewed.length, 4);
+  for (const [name, token, options] of renewed) {
+    assert.equal(name, 'jwt'); assert.equal(token, 'persistent-test-user');
+    assert.deepEqual(options, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: 60 * 60 * 24 * 400 });
+  }
+  const renewCount = renewed.length;
+  await handle({ event: event('/', 'ADMIN', 'admin.sededebebidas.com.ar'), resolve });
+  assert.equal(renewed.length, renewCount, 'backoffice no renueva como sesión persistente');
   for (const [path, token, location] of [
     ['/caja', undefined, '/caja/login'],
     ['/caja', 'CAJERO_DISTRIBUIDORA', '/caja/distribuidora'],

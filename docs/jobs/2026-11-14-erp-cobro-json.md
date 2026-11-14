@@ -4,7 +4,7 @@
 - Lane: incident
 - Type: bug
 - Priority: high
-- Status: review
+- Status: done
 - Runner: codex
 - Tier: L2
 - Decision: publicación autorizada por Nico el 2026-11-14 (respuesta: «si»).
@@ -30,7 +30,7 @@ La captura muestra `Unexpected token '<', '<!doctype' ... is not valid JSON` al 
 - Lane: incident
 - Tier: L2
 - Done-when: regresión verificada localmente y corrección lista para revisión; despliegue con confirmación.
-- Next agent: qa (verificación del despliegue autorizado).
+- Next agent: none (despliegue y smoke completados).
 - Blockers: none para publicar. Cobro autenticado real no probado en producción; hallazgo abierto para seguimiento.
 - Ponytail: on
 
@@ -49,3 +49,11 @@ La captura muestra `Unexpected token '<', '<!doctype' ... is not valid JSON` al 
 - `git diff --check`: PASS.
 - Segunda captura: $358.250 ingresados frente a $358.250,30 de total bloquea correctamente por $0,30; no se alteró la validación de efectivo.
 - Publicación autorizada; no se registraron ventas reales. No hay migraciones.
+
+## Publicación
+
+- Commit e4d8e4f193f06df761793b9e0bcbdc4ffe365c5d en main; Dokploy `done`, build de 2 minutos.
+- El push no disparó autoDeploy; se inició con la API oficial de Dokploy bajo autorización de publicación. Hallazgo registrado para revisar webhook.
+- Producción: GET/POST a ventas, sin sesión y con JWT inválido → 401 JSON sin redirect; login caja y admin → 200; página de caja sin sesión → 303 login.
+- Se verificó el cliente corregido desde los assets referenciados por el entrypoint de producción (`LKfTySOB.js`); hashes locales y de Docker difieren, por eso se resolvió el asset desde la página publicada.
+- Cobro autenticado real no ejecutado; hallazgo de verificación autenticada permanece abierto.

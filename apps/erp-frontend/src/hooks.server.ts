@@ -1,6 +1,6 @@
 import type { Handle } from '@sveltejs/kit';
 import { redirect, error, json } from '@sveltejs/kit';
-import { verifyToken } from '$lib/server/auth';
+import { verifyToken, signToken } from '$lib/server/auth';
 import { ADMIN_ROLES, CAJA_ROLES } from '$lib/labels';
 
 const ADMIN_HOST = 'admin.sededebebidas.com.ar';
@@ -51,6 +51,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 			}
 		}
 
+		if (event.locals.user) {
+			// Caja sigue abierta hasta logout. El navegador limita las cookies a 400
+			// días: renovamos ese plazo con el uso, sin vencimiento dentro del JWT.
+			event.cookies.set('jwt', signToken(event.locals.user, true), {
+				path: '/', httpOnly: true, sameSite: 'lax', maxAge: 60 * 60 * 24 * 400
+			});
+		}
 		return resolve(event);
 	}
 
