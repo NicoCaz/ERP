@@ -43,3 +43,10 @@ Las cookies no son eternas: se renuevan 400 días desde cada uso y pueden desapa
 
 - Integración del hook con JWT real: convierte una sesión anterior válida y logout borra la cookie persistente.
 - `pnpm build`: PASS. `pnpm check`: 0 errores y 19 avisos preexistentes. `git diff --check`: PASS.
+
+## Publicación y ajuste del smoke
+
+- 7a7f2c0f78ad4a1d263d9ed3b27223322d22478e publicado; Dokploy done en 1,6 minutos.
+- El smoke HTTP confirmó 401 JSON y detectó que el retorno directo del hook no incluía el `cookies.delete` en los headers. Se agregó `Set-Cookie` explícito a las respuestas JSON 401/403 para limpiar la cookie inválida.
+- Regresiones enfocadas PASS; build PASS; check con 0 errores y los 19 avisos previos. Build local servido por HTTP confirma 401 JSON + cookie eliminada.
+- Login/cobro autenticado en producción no ejercido, como en el hallazgo ya registrado.

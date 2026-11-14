@@ -35,13 +35,14 @@ try {
   const event = (path, token, host = 'caja.sededebebidas.com.ar') => ({
     request: new Request(`https://${host}${path}`),
     url: new URL(`https://${host}${path}`),
-    cookies: { get: () => token, delete: () => deleted++, set: (...args) => renewed.push(args) },
+    cookies: { get: () => token, delete: () => deleted++, set: (...args) => renewed.push(args), serialize: () => 'jwt=; Max-Age=0; Path=/' },
     locals: {}
   });
   const resolve = async () => { resolved++; return Response.json({ id: 'sale' }); };
   for (const token of [undefined, 'expired']) {
     const res = await handle({ event: event('/caja/api/pos/sales', token), resolve });
     assert.equal(res.status, 401);
+    assert.match(res.headers.get('set-cookie'), /jwt=; Max-Age=0/);
     assert.match(res.headers.get('content-type'), /application\/json/);
     assert.match((await res.json()).message, /sesión venció/);
   }
@@ -49,6 +50,7 @@ try {
   assert.equal(deleted, 1, 'se elimina la cookie vencida');
   const denied = await handle({ event: event('/caja/api/pos/sales', 'DENIED'), resolve });
   assert.equal(denied.status, 403);
+  assert.match(denied.headers.get('set-cookie'), /jwt=; Max-Age=0/);
   assert.match((await denied.json()).message, /no tiene acceso/);
   assert.equal(resolved, 0);
   for (const role of ['CAJERO_LOCAL', 'CAJERO_DISTRIBUIDORA', 'ADMIN', 'PROPIETARIO']) {

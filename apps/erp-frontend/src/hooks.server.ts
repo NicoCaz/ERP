@@ -27,16 +27,22 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	if (isCajaPath) {
 		const isPublic = pathname === '/caja/login' || pathname === '/caja/logout';
+		// Una respuesta directa del hook no pasa por resolve: enviamos la baja de
+		// cookie explícitamente, además de bloquear el acceso con JSON.
+		const authError = (status: number, message: string) => json({ message }, {
+			status,
+			headers: { 'set-cookie': event.cookies.serialize('jwt', '', { path: '/', maxAge: 0 }) }
+		});
 
 		if (!event.locals.user && !isPublic) {
-			if (isCajaApi) return json({ message: 'Tu sesión venció. Iniciá sesión en otra pestaña y volvé a confirmar la venta.' }, { status: 401 });
+			if (isCajaApi) return authError(401, 'Tu sesión venció. Iniciá sesión en otra pestaña y volvé a confirmar la venta.');
 			redirect(303, '/caja/login');
 		}
 
 		if (event.locals.user && !isPublic) {
 			if (!CAJA_ROLES.includes(event.locals.user.role)) {
 				event.cookies.delete('jwt', { path: '/' });
-				if (isCajaApi) return json({ message: 'Tu usuario no tiene acceso a la caja.' }, { status: 403 });
+				if (isCajaApi) return authError(403, 'Tu usuario no tiene acceso a la caja.');
 				redirect(303, '/caja/login');
 			}
 
