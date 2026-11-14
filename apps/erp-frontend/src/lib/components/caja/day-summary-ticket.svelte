@@ -35,6 +35,15 @@
 
 	// Efectivo, tarjeta y QR van siempre; transferencia y cuenta corriente solo si hubo.
 	const ALWAYS = ['CASH', 'CARD', 'QR'];
+	const salesLabel = (count: number) => `${count} ${count === 1 ? 'venta' : 'ventas'}`;
+	const paymentGroups: Record<string, string> = {
+		CASH: 'en Efectivo', QR_ACCOUNT: 'con QR / Cuenta', CARD: 'con Tarjeta',
+		TRANSFER: 'con Transferencia', MIXED: 'Mixtas', UNSPECIFIED: 'sin forma de pago'
+	};
+	const tiers = $derived([
+		{ label: 'Público', ...summary.byTier.minorista },
+		{ label: 'Mayorista', ...summary.byTier.mayorista }
+	]);
 	const methods = $derived(
 		Object.keys(PAYMENT_LABELS).filter((m) => ALWAYS.includes(m) || summary.byMethod[m] > 0)
 	);
@@ -142,22 +151,32 @@
 					<p class="mb-2 font-bold">Resumen del día {formatDate(data.from, 'UTC')}</p>
 				{/if}
 				<div class="flex justify-between">
-					<span>{label}</span><span>{summary.count} ventas</span>
+					<span>{label}</span><span>{salesLabel(summary.count)}</span>
 				</div>
 			</div>
-			{#if summary.byTier}
-				<div class="mt-3 border-t border-dashed pt-3 text-xs space-y-1">
-					<div class="flex justify-between">
-						<span class="text-gray-600">Público ({summary.byTier.minorista.count})</span>
-						<span class="font-medium">{formatMoney(summary.byTier.minorista.charged)}</span>
-					</div>
-					<div class="flex justify-between">
-						<span class="text-gray-600">Mayorista ({summary.byTier.mayorista.count})</span>
-						<span class="font-medium">{formatMoney(summary.byTier.mayorista.charged)}</span>
+			{#each tiers as tier (tier.label)}
+				<div class="mt-3 border-t border-dashed pt-3 text-xs space-y-2">
+					{#each Object.entries(paymentGroups) as [key, name] (key)}
+						{@const group = tier.byPaymentGroup[key]}
+						{#if group && (key === 'CASH' || key === 'QR_ACCOUNT' || group.count > 0)}
+							<div class="space-y-0.5">
+								<p class="text-gray-600">{key === 'MIXED' ? `Ventas Mixtas (${tier.label})` : `Venta ${tier.label} ${name}`}</p>
+								<div class="flex justify-between gap-2">
+									<span>{salesLabel(group.count)}</span><span class="font-medium">{formatMoney(group.charged)}</span>
+								</div>
+							</div>
+						{/if}
+					{/each}
+					<div class="border-t pt-2 font-bold">
+						<p>Subtotal {tier.label}</p>
+						<div class="flex justify-between gap-2">
+							<span>{salesLabel(tier.count)}</span><span>{formatMoney(tier.charged)}</span>
+						</div>
 					</div>
 				</div>
-			{/if}
+			{/each}
 			<div class="mt-3 border-t border-dashed pt-3">
+				<p class="text-xs font-bold">Totales por medio de pago</p>
 				{#each methods as m (m)}
 					<div class="flex justify-between text-xs mt-1">
 						<span>{PAYMENT_LABELS[m]}</span><span>{formatMoney(summary.byMethod[m] ?? 0)}</span>
@@ -166,8 +185,9 @@
 			</div>
 			<div class="mt-3 border-t border-dashed pt-3">
 				<div class="flex justify-between text-base font-bold">
-					<span>TOTAL</span><span>{formatMoney(summary.charged)}</span>
+					<span>TOTAL GENERAL</span><span>{formatMoney(summary.charged)}</span>
 				</div>
+				<p class="mt-1 text-xs">{salesLabel(summary.count)}</p>
 				{#if summary.surcharge > 0}
 					<p class="text-right text-[10px] text-gray-500">incluye recargo tarjeta {formatMoney(summary.surcharge)}</p>
 				{/if}

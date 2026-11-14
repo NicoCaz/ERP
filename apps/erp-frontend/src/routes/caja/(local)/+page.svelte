@@ -142,7 +142,7 @@
 	const TEMP_PRODUCT_CODE = '2';
 	let showMontoModal = $state(false);
 	let montoDescription = $state('');
-	let montoQty = $state('1');
+	let montoQty = $state('');
 	let montoAmount = $state('');
 
 	// Cobro modal
@@ -315,7 +315,7 @@
 		cart.items.push({ product: null, quantity: qty, description: montoDescription.trim(), unitPrice: amount });
 		showMontoModal = false;
 		montoDescription = '';
-		montoQty = '1';
+		montoQty = '';
 		montoAmount = '';
 	}
 

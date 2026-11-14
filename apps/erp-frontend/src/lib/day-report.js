@@ -178,12 +178,24 @@ export function summarizeDay(sales) {
     /** @type {Record<string, number>} */
     const groupByMethod = {};
     let groupSurcharge = 0;
+    /** @type {Record<string, { count: number; charged: number }>} */
+    const byPaymentGroup = { CASH: { count: 0, charged: 0 }, QR_ACCOUNT: { count: 0, charged: 0 } };
+    for (const sale of groupSales) {
+      const positivePayments = sale.payments.filter((p) => Number(p.amount) > 0);
+      const methods = new Set((positivePayments.length ? positivePayments : sale.payments)
+        .map((p) => p.method === 'QR' || p.method === 'ACCOUNT' ? 'QR_ACCOUNT' : p.method));
+      const key = methods.size > 1 ? 'MIXED' : [...methods][0] ?? 'UNSPECIFIED';
+      const group = byPaymentGroup[key] ??= { count: 0, charged: 0 };
+      group.count++;
+      group.charged = round2(group.charged + sale.payments.reduce((sum, p) => sum + Number(p.amount), 0));
+    }
     for (const p of groupSales.flatMap((s) => s.payments)) {
       groupByMethod[p.method] = round2((groupByMethod[p.method] ?? 0) + Number(p.amount));
       groupSurcharge += Number(p.surcharge);
     }
     return {
       count: groupSales.length,
+      byPaymentGroup,
       byMethod: groupByMethod,
       surcharge: round2(groupSurcharge),
       charged: round2(Object.values(groupByMethod).reduce((a, b) => a + b, 0)),

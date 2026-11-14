@@ -117,8 +117,8 @@ assert.deepEqual(summarizeDay([]), {
   surcharge: 0,
   charged: 0,
   byTier: {
-    minorista: { count: 0, byMethod: {}, surcharge: 0, charged: 0 },
-    mayorista: { count: 0, byMethod: {}, surcharge: 0, charged: 0 }
+    minorista: { count: 0, byPaymentGroup: { CASH: { count: 0, charged: 0 }, QR_ACCOUNT: { count: 0, charged: 0 } }, byMethod: {}, surcharge: 0, charged: 0 },
+    mayorista: { count: 0, byPaymentGroup: { CASH: { count: 0, charged: 0 }, QR_ACCOUNT: { count: 0, charged: 0 } }, byMethod: {}, surcharge: 0, charged: 0 }
   }
 });
 assert.ok(buildDetailedCsv([], '2026-08-30', 'Sede de Bebidas').includes('Comprobantes,0'));
@@ -240,3 +240,54 @@ assert.deepEqual(closings.short, { count: 1, total: 200 });
 assert.deepEqual(closings.over, { count: 1, total: 100 });
 
 console.log('ok — resumen del dia y resumen detallado');
+
+// Tipo y forma de pago: cada venta pertenece a un único grupo, sin duplicar mixtas.
+const payment = (method, amount, surcharge = 0) => ({ method, amount, surcharge });
+const sale = (wholesale, payments) => ({
+  ...sales[0], priceTier: { name: wholesale ? 'Mayorista' : 'Público', isDefault: !wholesale }, payments
+});
+const grouped = summarizeDay([
+  sale(false, [payment('CASH', 100)]),
+  sale(false, [payment('CASH', 200), payment('CARD', 330, 30)]),
+  sale(false, [payment('QR', 50), payment('ACCOUNT', 75)]),
+  sale(false, [payment('CARD', 110, 10)]),
+  sale(false, [payment('TRANSFER', 40)]),
+  sale(false, [payment('CASH', 0), payment('QR', 30)]),
+  sale(true, [payment('CASH', 0.1), payment('CASH', 0.2)]),
+  sale(true, [payment('ACCOUNT', 1000)]),
+  sale(true, [payment('QR', 800)]),
+  sale(true, [payment('CASH', 100), payment('QR', 200)]),
+]);
+assert.deepEqual(grouped.byTier.minorista.byPaymentGroup, {
+  CASH: { count: 1, charged: 100 }, QR_ACCOUNT: { count: 2, charged: 155 },
+  MIXED: { count: 1, charged: 530 }, CARD: { count: 1, charged: 110 }, TRANSFER: { count: 1, charged: 40 }
+});
+assert.deepEqual(grouped.byTier.mayorista.byPaymentGroup, {
+  CASH: { count: 1, charged: 0.3 }, QR_ACCOUNT: { count: 2, charged: 1800 }, MIXED: { count: 1, charged: 300 }
+});
+for (const tier of Object.values(grouped.byTier)) {
+  assert.equal(Object.values(tier.byPaymentGroup).reduce((n, group) => n + group.count, 0), tier.count);
+  assert.equal(Math.round(Object.values(tier.byPaymentGroup).reduce((n, group) => n + group.charged, 0) * 100), Math.round(tier.charged * 100));
+}
+assert.equal(grouped.count, 10);
+assert.equal(grouped.charged, 3035.3);
+assert.equal(grouped.byMethod.CASH, 400.3, 'el detalle de efectivo incluye la porción de las mixtas');
+assert.equal(grouped.surcharge, 40, 'los recargos se conservan');
+assert.deepEqual(summarizeDay([sale(false, [])]).byTier.minorista.byPaymentGroup.UNSPECIFIED, { count: 1, charged: 0 });
+assert.deepEqual(summarizeDay([sale(false, [payment('CASH', 0)])]).byTier.minorista.byPaymentGroup.CASH, { count: 1, charged: 0 });
+
+// Ejemplo solicitado: 15 efectivo + 4 QR/cuenta público; mayorista 4 ventas.
+const requested = summarizeDay([
+  ...Array.from({ length: 15 }, () => sale(false, [payment('CASH', 7000)])),
+  ...Array.from({ length: 4 }, () => sale(false, [payment('QR', 10000)])),
+  ...Array.from({ length: 4 }, () => sale(true, [payment('CASH', 34500)])),
+]);
+assert.equal(requested.byTier.minorista.count, 19);
+assert.equal(requested.byTier.minorista.charged, 145000);
+assert.equal(requested.byTier.minorista.byPaymentGroup.CASH.count, 15);
+assert.equal(requested.byTier.minorista.byPaymentGroup.QR_ACCOUNT.count, 4);
+assert.equal(requested.byTier.mayorista.count, 4);
+assert.equal(requested.byTier.mayorista.charged, 138000);
+assert.equal(requested.count, 23);
+assert.equal(requested.charged, 283000);
+console.log('ok — desglose Público/Mayorista por pago, mixtas exclusivas y totales consistentes');
