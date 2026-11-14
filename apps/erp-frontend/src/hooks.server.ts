@@ -1,5 +1,5 @@
 import type { Handle } from '@sveltejs/kit';
-import { redirect, error } from '@sveltejs/kit';
+import { redirect, error, json } from '@sveltejs/kit';
 import { verifyToken } from '$lib/server/auth';
 import { ADMIN_ROLES, CAJA_ROLES } from '$lib/labels';
 
@@ -13,6 +13,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	const host = event.request.headers.get('x-forwarded-host') ?? event.url.hostname;
 	const pathname = event.url.pathname;
+	const isCajaApi = pathname.startsWith('/caja/api/');
 	const isCajaPath = pathname === '/caja' || pathname.startsWith('/caja/');
 
 	// One deploy, two subdomains: caja.* only ever serves /caja/*; admin.* serves
@@ -28,12 +29,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 		const isPublic = pathname === '/caja/login' || pathname === '/caja/logout';
 
 		if (!event.locals.user && !isPublic) {
+			if (isCajaApi) return json({ message: 'Tu sesión venció. Iniciá sesión en otra pestaña y volvé a confirmar la venta.' }, { status: 401 });
 			redirect(303, '/caja/login');
 		}
 
 		if (event.locals.user && !isPublic) {
 			if (!CAJA_ROLES.includes(event.locals.user.role)) {
 				event.cookies.delete('jwt', { path: '/' });
+				if (isCajaApi) return json({ message: 'Tu usuario no tiene acceso a la caja.' }, { status: 403 });
 				redirect(303, '/caja/login');
 			}
 
@@ -43,7 +46,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 			if (role === 'CAJERO_LOCAL' && isDistribuidora) {
 				redirect(303, '/caja');
 			}
-			if (role === 'CAJERO_DISTRIBUIDORA' && !isDistribuidora) {
+			if (role === 'CAJERO_DISTRIBUIDORA' && !isDistribuidora && !isCajaApi) {
 				redirect(303, '/caja/distribuidora');
 			}
 		}
