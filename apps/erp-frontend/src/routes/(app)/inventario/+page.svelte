@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SortHeader from "$lib/components/sort-header.svelte";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
@@ -39,7 +40,7 @@
 	</div>
 </PageHeader>
 
-<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" />
+<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" preserveParams={["sort"]} />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
@@ -47,7 +48,7 @@
 			<Table.Row>
 				<Table.Head class="w-12"></Table.Head>
 				<Table.Head>SKU</Table.Head>
-				<Table.Head>Producto</Table.Head>
+				<Table.Head><SortHeader label="Producto" /></Table.Head>
 				<Table.Head class="text-right">Stock Actual</Table.Head>
 				<Table.Head class="text-right">Costo Promedio (WAC)</Table.Head>
 				<Table.Head class="text-right">Valorizado</Table.Head>

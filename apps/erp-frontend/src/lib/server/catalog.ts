@@ -126,8 +126,8 @@ export const catalogService = {
       .where(eq(schema.categories.id, id));
   },
 
-  async getProducts(filters: { search?: string; page?: number; limit?: number } = {}) {
-    const { search, page = 1, limit = 50 } = filters;
+  async getProducts(filters: { search?: string; page?: number; limit?: number; desc?: boolean } = {}) {
+    const { search, page = 1, limit = 50, desc = false } = filters;
     const offset = (page - 1) * limit;
 
     const searchCondition = search ? productSearchWhere(search) : undefined;
@@ -142,7 +142,7 @@ export const catalogService = {
         prices: { with: { priceTier: true } },
         inventory: true,
       },
-      orderBy: (p, { asc }) => asc(p.name),
+      orderBy: (p, o) => (desc ? o.desc(p.name) : o.asc(p.name)),
       limit,
       offset,
     });

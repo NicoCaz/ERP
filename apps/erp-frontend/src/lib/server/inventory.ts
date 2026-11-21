@@ -169,8 +169,8 @@ export const inventoryService = {
     return get(db, productId);
   },
 
-  async findAll(filters: { search?: string; page?: number; limit?: number } = {}) {
-    const { search, page = 1, limit = 50 } = filters;
+  async findAll(filters: { search?: string; page?: number; limit?: number; desc?: boolean } = {}) {
+    const { search, page = 1, limit = 50, desc: descending = false } = filters;
     const offset = (page - 1) * limit;
 
     // Se lista desde Product, no desde Inventory: la fila de inventario recien nace cuando
@@ -187,7 +187,7 @@ export const inventoryService = {
     const rows = await db.query.products.findMany({
       where,
       with: { inventory: true },
-      orderBy: (p, { asc }) => asc(p.name),
+      orderBy: (p, o) => (descending ? o.desc(p.name) : o.asc(p.name)),
       limit,
       offset,
     });

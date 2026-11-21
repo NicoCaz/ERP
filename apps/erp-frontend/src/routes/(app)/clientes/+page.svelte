@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SortHeader from "$lib/components/sort-header.svelte";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
@@ -19,13 +20,13 @@
 	</Button>
 </PageHeader>
 
-<SearchForm placeholder="Buscar por nombre o CUIT..." total={data.total} noun="cliente" />
+<SearchForm placeholder="Buscar por nombre o CUIT..." total={data.total} noun="cliente" preserveParams={["sort"]} />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Nombre</Table.Head>
+				<Table.Head><SortHeader label="Nombre" /></Table.Head>
 				<Table.Head>CUIT</Table.Head>
 				<Table.Head>Saldo Cta. Cte.</Table.Head>
 				<Table.Head>Estado</Table.Head>

@@ -9,8 +9,8 @@ export const DuplicateCuitError = () =>
 type NewClient = Partial<typeof schema.clients.$inferInsert> & { name: string };
 
 export const clientService = {
-  async findAll(filters: { search?: string; active?: boolean; page?: number; limit?: number } = {}) {
-    const { search, active, page = 1, limit = 50 } = filters;
+  async findAll(filters: { search?: string; active?: boolean; page?: number; limit?: number; desc?: boolean } = {}) {
+    const { search, active, page = 1, limit = 50, desc = false } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
@@ -28,7 +28,7 @@ export const clientService = {
 
     const clients = await db.query.clients.findMany({
       where,
-      orderBy: (c, { asc }) => asc(c.name),
+      orderBy: (c, o) => (desc ? o.desc(c.name) : o.asc(c.name)),
       limit,
       offset,
     });
