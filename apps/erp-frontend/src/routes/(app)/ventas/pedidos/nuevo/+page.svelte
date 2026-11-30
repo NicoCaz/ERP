@@ -6,6 +6,7 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import TrashIcon from "@lucide/svelte/icons/trash-2";
+	import TruckIcon from "@lucide/svelte/icons/truck";
 	import EntityCombobox, { toClientItems, toProductItems } from "$lib/components/entity-combobox.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import FieldError, { invalid } from "$lib/components/field-error.svelte";
@@ -29,7 +30,13 @@
 	let selectedListPrice = $state(0);
 	let lastSelectedProductId = $state("");
 
-	let cartTotal = $derived(cart.reduce((acc, item) => acc + (item.quantity * item.unitPrice), 0));
+	// Recargo por reparto a domicilio: se aplica a todos los ítems, incluso los que se agreguen después.
+	let surchargeOn = $state(false);
+	let surchargeInput = $state(5);
+	const surchargePct = $derived(surchargeOn ? Math.min(10, Math.max(5, Number(surchargeInput) || 5)) : 0);
+	const charged = (price: number) => (surchargePct ? Math.round(price * (100 + surchargePct)) / 100 : price);
+
+	let cartTotal = $derived(cart.reduce((acc, item) => acc + (item.quantity * charged(item.unitPrice)), 0));
 
 	function mayoristaPrice(prod: {
 		prices?: Array<{ price: string | number; priceTier?: { name: string; isDefault: boolean } | null }>;
@@ -43,7 +50,7 @@
 	}
 
 	const cartJson = $derived(
-		JSON.stringify(cart.map((i) => ({ productId: i.product.id, quantity: i.quantity, unitPrice: i.unitPrice })))
+		JSON.stringify(cart.map((i) => ({ productId: i.product.id, quantity: i.quantity, unitPrice: charged(i.unitPrice) })))
 	);
 
 	$effect(() => {
@@ -236,14 +243,17 @@
 							<Table.Cell class="py-3">
 								<div class="font-medium text-sm">{item.product.name}</div>
 								<div class="text-xs text-muted-foreground">
-									{item.quantity} x {formatMoney(item.unitPrice)}
+									{item.quantity} x {formatMoney(charged(item.unitPrice))}
 									{#if item.listPrice > 0 && Math.abs(item.unitPrice - item.listPrice) > 0.009}
 										<span class="text-amber-700"> (lista {formatMoney(item.listPrice)})</span>
+									{/if}
+									{#if surchargePct}
+										<span class="text-blue-700"> (+{surchargePct}% reparto)</span>
 									{/if}
 								</div>
 							</Table.Cell>
 							<Table.Cell class="text-right font-bold py-3">
-								{formatMoney(item.quantity * item.unitPrice)}
+								{formatMoney(item.quantity * charged(item.unitPrice))}
 							</Table.Cell>
 							<Table.Cell class="w-10 py-3">
 								<Button variant="ghost" size="icon" class="h-8 w-8 text-destructive" onclick={() => removeFromCart(item.product.id)}>
@@ -263,6 +273,15 @@
 		</div>
 
 		<div class="p-6 border-t mt-auto">
+			<div class="mb-4 flex items-center gap-2">
+				<Button type="button" variant={surchargeOn ? "default" : "outline"} size="sm" aria-pressed={surchargeOn} onclick={() => (surchargeOn = !surchargeOn)}>
+					<TruckIcon class="h-4 w-4 mr-2" /> {surchargeOn ? "Quitar recargo reparto" : "Recargo reparto"}
+				</Button>
+				{#if surchargeOn}
+					<Input type="number" min="5" max="10" step="0.5" bind:value={surchargeInput} class="w-20 h-9" aria-label="Porcentaje de recargo (5 a 10)" />
+					<span class="text-sm text-muted-foreground">%</span>
+				{/if}
+			</div>
 			<div class="flex items-center justify-between mb-4">
 				<span class="text-lg font-bold">Total a Facturar</span>
 				<span class="text-2xl font-black text-primary">{formatMoney(cartTotal)}</span>
