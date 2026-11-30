@@ -19,6 +19,7 @@
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { docNumber } from '$lib/day-report';
 	import { applyOffersToCart, effectiveOfferPrice, offerAvailableStock, listPrice } from '$lib/pos-offers';
+	import { cashStatus } from '$lib/pos-cash';
 	import { formatMoney, formatDateTime } from '$lib/format-price';
 	import { PAYMENT_LABELS } from '$lib/labels';
 	import ReceiptIcon from '@lucide/svelte/icons/receipt';
@@ -214,11 +215,7 @@
 	const cartTotal = $derived(priced.total);
 	const cartItemCount = $derived(cart.items.reduce((sum, item) => sum + item.quantity, 0));
 
-	const cashChange = $derived.by(() => {
-		if (payMode !== 'CASH') return 0;
-		const received = parseFloat(cashReceived);
-		return isNaN(received) ? 0 : received - cartTotal;
-	});
+	const cash = $derived(cashStatus(String(cashReceived ?? ''), cartTotal));
 
 	const splitRemaining = $derived(cartTotal - (parseFloat(splitCash) || 0) - (parseFloat(splitCard) || 0));
 
@@ -238,10 +235,7 @@
 
 	const canConfirmSale = $derived.by(() => {
 		if (cart.items.length === 0) return false;
-		if (payMode === 'CASH') {
-			const received = parseFloat(cashReceived);
-			return !isNaN(received) && received >= cartTotal;
-		}
+		if (payMode === 'CASH') return cash.kind === 'exact' || cash.kind === 'change';
 		if (payMode === 'SPLIT') {
 			const c = parseFloat(splitCash) || 0;
 			const d = parseFloat(splitCard) || 0;
@@ -332,7 +326,7 @@
 	// --- Cobrar ---
 	function startPayment() {
 		if (cart.items.length === 0) return;
-		saleError = ''; payMode = 'CASH'; cashReceived = String(cartTotal);
+		saleError = ''; payMode = 'CASH'; cashReceived = '';
 		splitCash = ''; splitCard = '';
 		emitFactura = false; showPayModal = true;
 	}
@@ -787,7 +781,7 @@
 					{/if}
 				</div>
 				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
-					<button type="button" onclick={() => { payMode = 'CASH'; setTimeout(() => { cashReceived = String(cartTotal); }, 0); }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Efectivo</button>
+					<button type="button" onclick={() => { payMode = 'CASH'; cashReceived = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Efectivo</button>
 					<button type="button" onclick={() => { payMode = 'CARD'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Tarjeta</button>
 					<button type="button" onclick={() => { payMode = 'QR'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'QR' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">QR</button>
 					<button type="button" onclick={() => { payMode = 'SPLIT'; splitCash = ''; splitCard = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Mixto</button>
@@ -802,17 +796,21 @@
 				{#if payMode === 'CASH'}
 					<div class="space-y-3">
 						<div>
-							<label for="pay-cash-input" class="mb-1 block text-xs font-medium text-gray-500">Efectivo recibido</label>
-							<MoneyInput id="pay-cash-input" bind:value={cashReceived} bind:ref={cashInput}
+							<label for="pay-cash-input" class="mb-1 block text-xs font-medium text-gray-500">Cliente paga con</label>
+							<MoneyInput id="pay-cash-input" bind:value={cashReceived} bind:ref={cashInput} min="0"
 								class="py-3 text-lg font-bold focus:ring-2 focus:ring-blue-200" />
 						</div>
-						{#if cashChange > 0}
-							<div class="rounded-lg bg-green-50 p-3 text-center">
-								<p class="text-xs text-green-600">Vuelto</p>
-								<p class="text-2xl font-black text-green-700">{formatMoney(cashChange)}</p>
+						{#if cash.kind === 'change'}
+							<div class="rounded-lg bg-green-50 p-4 text-center" aria-live="polite">
+								<p class="text-sm font-medium text-green-700">Vuelto a entregar</p>
+								<p class="text-5xl font-black text-green-700 tabular-nums">{formatMoney(cash.amount)}</p>
 							</div>
-						{:else if cashChange < 0}
-							<p class="text-center text-sm text-red-600">Falta {formatMoney(Math.abs(cashChange))}</p>
+						{:else if cash.kind === 'exact'}
+							<p class="rounded-lg bg-green-50 p-3 text-center text-base font-bold text-green-700" aria-live="polite">Sin vuelto - Pago exacto</p>
+						{:else if cash.kind === 'short'}
+							<p class="rounded-lg bg-red-50 p-3 text-center text-base font-bold text-red-700" aria-live="polite">Falta {formatMoney(cash.amount)} para completar el pago</p>
+						{:else}
+							<p class="text-center text-sm text-gray-500">Ingrese el monto con el que paga el cliente</p>
 						{/if}
 					</div>
 				{:else if payMode === 'CARD'}
