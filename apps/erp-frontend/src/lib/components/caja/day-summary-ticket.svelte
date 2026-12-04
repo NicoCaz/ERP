@@ -4,6 +4,7 @@
 	import type { summarizeClosings, summarizeDay } from '$lib/day-report';
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { page } from '$app/state';
+	import { tick } from 'svelte';
 
 	type Props = {
 		data: {
@@ -31,6 +32,15 @@
 	};
 
 	let { data, label, back, sources }: Props = $props();
+
+	// "Solo totales" prints up to TOTAL GENERAL; the detail stays on screen.
+	let totalsOnly = $state(false);
+	async function printTotalsOnly() {
+		totalsOnly = true;
+		await tick();
+		window.print();
+		totalsOnly = false;
+	}
 	const { settings, summary } = $derived(data);
 
 	// Efectivo, tarjeta y QR van siempre; transferencia y cuenta corriente solo si hubo.
@@ -192,6 +202,7 @@
 					<p class="text-right text-[10px] text-gray-500">incluye recargo tarjeta {formatMoney(summary.surcharge)}</p>
 				{/if}
 			</div>
+			<div class={totalsOnly ? 'print:hidden' : ''}>
 			<div class="mt-3 border-t border-dashed pt-3 text-xs">
 				<div class="flex justify-between">
 					<span>Retiros de efectivo</span><span>{formatMoney(data.withdrawn)}</span>
@@ -241,9 +252,11 @@
 					{/each}
 				</div>
 			{/if}
+			</div>
 		</div>
 		<div class="sticky bottom-2 z-10 mt-4 flex gap-2 print:hidden bg-gray-100/95 backdrop-blur p-1 rounded-lg">
 			<a href={back} class="flex-1 rounded-lg bg-gray-200 py-3 text-center text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs">Volver</a>
+			<button onclick={printTotalsOnly} class="flex-1 rounded-lg bg-blue-100 py-3 text-sm font-semibold text-blue-800 hover:bg-blue-200 transition-colors shadow-xs">Imprimir solo totales</button>
 			<!-- svelte-ignore a11y_autofocus -->
 			<button autofocus onclick={() => window.print()} class="flex-1 rounded-lg bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">Imprimir (Enter)</button>
 		</div>
