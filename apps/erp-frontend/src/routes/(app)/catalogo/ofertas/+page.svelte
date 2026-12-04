@@ -22,7 +22,10 @@
 	const effectivePrice = (offer: Offer) =>
 		offerUnitTargetPrice(offer, (id) => listPrice(offer.items.find((i) => i.productId === id)?.product));
 
-	let search = $state("");
+	// Keep the search across edit round-trips (edit page redirects back here).
+	const SEARCH_KEY = "ofertas-search";
+	let search = $state(typeof sessionStorage === "undefined" ? "" : (sessionStorage.getItem(SEARCH_KEY) ?? ""));
+	$effect(() => sessionStorage.setItem(SEARCH_KEY, search));
 
 	const sortedOffers = $derived(
 		[...data.offers].sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" }))
