@@ -28,6 +28,7 @@ export const offersService = {
       where: includeInactive ? undefined : eq(schema.offers.isActive, true),
       with: {
         items: {
+          orderBy: (item, { asc }) => asc(item.id),
           with: {
             product: {
               columns: { id: true, name: true, sku: true, barcode: true, imageUrl: true, unitLabel: true, minStock: true },
@@ -39,7 +40,7 @@ export const offersService = {
           },
         },
       },
-      orderBy: (o, { asc }) => asc(o.name),
+      orderBy: (o, { asc }) => [asc(o.name), asc(o.id)],
     });
   },
 

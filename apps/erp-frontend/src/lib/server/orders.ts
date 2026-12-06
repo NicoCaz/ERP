@@ -5,6 +5,7 @@ import { inventoryService } from './inventory';
 import { ledgerService } from './ledger';
 import { arcaService } from './arca';
 import { shouldEmitInvoice } from '$lib/pos-invoicing';
+import { round2 } from '$lib/utils';
 
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
 
@@ -26,6 +27,7 @@ interface CreateOrderItem {
   productId: string;
   quantity: number;
   unitPrice?: number;
+  wholesale?: boolean;
 }
 
 interface CreateOrderPayment {
@@ -61,6 +63,7 @@ export const orderService = {
         where: eq(schema.priceTiers.isDefault, true),
       });
       const priceTierId = input.priceTierId ?? mayoristaTier?.id ?? client.priceTierId;
+      const isDistributorSale = input.channel === 'DISTRIBUIDORA';
 
       const resolvedItems: Array<{
         productId: string;
@@ -74,14 +77,16 @@ export const orderService = {
       for (const item of input.items) {
         let listPrice: number | undefined;
 
-        if (mayoristaTier) {
+        if (mayoristaTier && (!isDistributorSale || item.wholesale !== false)) {
           const tierPrice = await tx.query.productPrices.findFirst({
             where: and(
               eq(schema.productPrices.productId, item.productId),
               eq(schema.productPrices.priceTierId, mayoristaTier.id),
             ),
           });
-          if (tierPrice) listPrice = Number(tierPrice.price);
+          if (tierPrice && (!isDistributorSale || Number(tierPrice.price) > 0)) {
+            listPrice = Number(tierPrice.price);
+          }
         }
         if (listPrice === undefined && defaultTier) {
           const defaultPrice = await tx.query.productPrices.findFirst({
@@ -92,7 +97,13 @@ export const orderService = {
           });
           if (defaultPrice) listPrice = Number(defaultPrice.price);
         }
-        if (listPrice === undefined) throw PriceNotFoundError(item.productId);
+        if (listPrice === undefined || (isDistributorSale && !(listPrice > 0))) {
+          throw PriceNotFoundError(item.productId);
+        }
+        if (isDistributorSale && (item.unitPrice === undefined ||
+          !Number.isFinite(item.unitPrice) || round2(item.unitPrice) <= 0)) {
+          throw new BusinessError('El precio unitario debe ser mayor a 0.', 400, 'INVALID_UNIT_PRICE');
+        }
 
         const unitPrice = item.unitPrice !== undefined ? item.unitPrice : listPrice;
         const unitCost = await inventoryService.getAvgCost(tx, item.productId);
@@ -334,11 +345,13 @@ export const orderService = {
     return order;
   },
 
-  /** Búsqueda de productos con precio Mayorista, sin costo — para la caja B2B. */
+  /** Product search for distributor checkout, with both list prices and no cost data. */
   async searchProductsForB2B(query: string) {
-    const mayoristaTier = await db.query.priceTiers.findFirst({
-      where: eq(schema.priceTiers.name, 'Mayorista'),
-    });
+    const [defaultTier, mayoristaTier] = await Promise.all([
+      db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.isDefault, true) }),
+      db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.name, 'Mayorista') }),
+    ]);
+    const tierIds = [defaultTier?.id, mayoristaTier?.id].filter((id): id is string => !!id);
 
     const products = await db.query.products.findMany({
       where: and(eq(schema.products.isActive, true), query ? productSearchWhere(query) : undefined),
@@ -347,22 +360,28 @@ export const orderService = {
       with: {
         inventory: { columns: { quantity: true } },
         prices: {
-          where: mayoristaTier ? eq(schema.productPrices.priceTierId, mayoristaTier.id) : sql`false`,
-          limit: 1,
+          where: tierIds.length ? inArray(schema.productPrices.priceTierId, tierIds) : sql`false`,
         },
       },
     });
 
-    return products.map((p) => ({
-      id: p.id,
-      name: p.name,
-      sku: p.sku,
-      barcode: p.barcode,
-      unitLabel: p.unitLabel,
-      imageUrl: p.imageUrl,
-      stock: p.inventory?.quantity ?? 0,
-      // numeric anidado viaja por json_agg y pierde los ceros ("2500.00" → "2500"): se re-formatea.
-      price: p.prices[0] ? Number(p.prices[0].price).toFixed(2) : null,
-    }));
+    return products.map((p) => {
+      const local = Number(p.prices.find((price) => price.priceTierId === defaultTier?.id)?.price);
+      const wholesale = Number(p.prices.find((price) => price.priceTierId === mayoristaTier?.id)?.price);
+      const localPrice = local > 0 ? local.toFixed(2) : null;
+      const wholesalePrice = wholesale > 0 ? wholesale.toFixed(2) : null;
+      return {
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        barcode: p.barcode,
+        unitLabel: p.unitLabel,
+        imageUrl: p.imageUrl,
+        stock: p.inventory?.quantity ?? 0,
+        price: wholesalePrice ?? localPrice,
+        localPrice,
+        wholesalePrice,
+      };
+    });
   },
 };

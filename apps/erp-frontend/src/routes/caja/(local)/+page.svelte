@@ -18,7 +18,7 @@
 	import { isBarcodeQuery } from '$lib/barcode-query';
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { docNumber } from '$lib/day-report';
-	import { applyOffersToCart, effectiveOfferPrice, offerAvailableStock, listPrice } from '$lib/pos-offers';
+	import { applyOffersToCart, effectiveOfferPrice, offerAvailableStock } from '$lib/pos-offers';
 	import { cashStatus } from '$lib/pos-cash';
 	import { formatMoney, formatDateTime } from '$lib/format-price';
 	import { PAYMENT_LABELS } from '$lib/labels';
@@ -43,6 +43,7 @@
 		quantity: number;
 		description: string;
 		unitPrice: number;
+		wholesale?: boolean;
 	};
 
 	const settings = $derived(data.settings);
@@ -89,9 +90,10 @@
 	// Venta mayorista en esta misma caja (el cajón es uno solo). Vuelve a minorista
 	// después de cada venta: olvidarse el modo prendido es vender barato.
 	let wholesale = $state(false);
-	const linePrice = (p: PosProduct) => Number((wholesale ? (p.wholesalePrice ?? p.price) : p.price) ?? 0);
+	const linePrice = (p: PosProduct, useWholesale = wholesale) =>
+		Number(useWholesale && Number(p.wholesalePrice) > 0 ? p.wholesalePrice : p.price);
 	// Sin precio mayorista cargado: se cobra el minorista, pero el cajero tiene que verlo.
-	const missingWholesale = (p: PosProduct | null) => wholesale && !!p && p.wholesalePrice == null;
+	const missingWholesale = (p: PosProduct | null) => wholesale && !!p && Number(p.wholesalePrice) <= 0;
 	const cart = new Cart<PosProduct, CartItem>(posService.searchProducts, (results, query) => {
 		// Escáner: un barcode con un único resultado se agrega solo.
 		if (isBarcodeQuery(query) && results.length === 1 && !consultarPrecio) addToCart(results[0]);
@@ -205,6 +207,13 @@
 
 	// El carrito guarda SIEMPRE precio de lista. Estas son las líneas que se cobran.
 	const priced = $derived(applyOffersToCart(cart.items, offers as any, currentPaymentMethod));
+	const chargedByProduct = $derived.by(() => {
+		const totals = new Map<string, number>();
+		for (const { productId, quantity, unitPrice } of priced.lines) {
+			if (productId) totals.set(productId, (totals.get(productId) ?? 0) + quantity * unitPrice);
+		}
+		return totals;
+	});
 	const appliedOffers = $derived(priced.applied);
 	const offerDiscount = $derived(priced.applied.reduce((sum, a) => sum + a.discount, 0));
 
@@ -253,7 +262,10 @@
 	// --- Carrito ---
 	function addToCart(product: PosProduct) {
 		if (consultarPrecio) return;
-		cart.add(product, { product, quantity: 1, description: product.name, unitPrice: linePrice(product) });
+		cart.add(product, {
+			product, quantity: 1, description: product.name, unitPrice: linePrice(product),
+			wholesale: wholesale && Number(product.wholesalePrice) > 0
+		});
 		focusSearch();
 	}
 
@@ -262,7 +274,7 @@
 		for (const oi of offer.items ?? []) {
 			if (!oi.product) continue;
 			const p = oi.product as any;
-			const defaultPrice = listPrice(p);
+			const defaultPrice = p.prices?.find((pr: any) => pr.priceTier?.isDefault)?.price ?? null;
 			const mayoristaPrice = p.prices?.find((pr: any) => pr.priceTier?.name === 'Mayorista')?.price ?? null;
 			const posProduct: PosProduct = {
 				id: p.id,
@@ -285,7 +297,8 @@
 					product: posProduct,
 					quantity: oi.quantity,
 					description: p.name,
-					unitPrice: linePrice(posProduct)
+					unitPrice: linePrice(posProduct),
+					wholesale: wholesale && Number(posProduct.wholesalePrice) > 0
 				});
 			}
 		}
@@ -297,8 +310,14 @@
 	// Re-precia lo que ya está en el ticket; los temporales mantienen su precio.
 	function setWholesale(value: boolean) {
 		wholesale = value;
-		for (const item of cart.items) if (item.product) item.unitPrice = linePrice(item.product);
+		for (const item of cart.items) setLineWholesale(item, value);
 		focusSearch();
+	}
+
+	function setLineWholesale(item: CartItem, value: boolean) {
+		if (!item.product) return;
+		item.wholesale = value && Number(item.product.wholesalePrice) > 0;
+		item.unitPrice = linePrice(item.product, item.wholesale);
 	}
 
 	// Cierra el diálogo; el foco vuelve al buscador por refocusSearch.
@@ -340,13 +359,9 @@
 		if (isSaving || !canConfirmSale) return;
 		isSaving = true; saleError = '';
 
-		// Mandamos SIEMPRE unitPrice: si no, el servidor re-precia a lista y la oferta
-		// se pierde entre la pantalla y la venta.
-		const items: PosSaleItem[] = priced.lines.map((line) =>
-			line.productId
-				? { productId: line.productId, quantity: line.quantity, unitPrice: line.unitPrice, description: line.description }
-				: { quantity: line.quantity, description: line.description, unitPrice: line.unitPrice }
-		);
+		const items: PosSaleItem[] = cart.items.map(({ product, quantity, unitPrice, description, wholesale }) => ({
+			productId: product?.id, quantity, unitPrice, description, wholesale
+		}));
 
 		const payments: PosPayment[] =
 			payMode === 'SPLIT'
@@ -364,6 +379,7 @@
 				// entra un cobro electrónico.
 				emitInvoice: isPureCash ? emitFactura : undefined,
 				wholesale,
+				split: payMode === 'SPLIT',
 				cajaNumber: data.cajaNumber || 1,
 			});
 			lastPayMode = payMode;
@@ -682,9 +698,19 @@
 									<p class="truncate text-sm font-medium text-gray-900">{item.description}</p>
 									<p class="text-xs text-gray-400">{formatMoney(item.unitPrice)} c/u {#if !item.product}<span class="text-amber-500">(temporal)</span>{/if}
 										{#if missingWholesale(item.product)}<span class="font-semibold text-red-600">sin precio mayorista — va a precio minorista</span>{/if}</p>
+									{#if item.product}
+										<button
+											type="button"
+											class="mt-1 rounded border px-1.5 py-0.5 text-xs disabled:border-transparent"
+											aria-label={`Precio mayorista para ${item.description}`}
+											aria-pressed={item.wholesale ?? false}
+											disabled={Number(item.wholesale ? item.product.price : item.product.wholesalePrice) <= 0}
+											onclick={() => setLineWholesale(item, !item.wholesale)}
+										>{item.wholesale ? 'Mayorista' : 'Local'}</button>
+									{/if}
 								</div>
 								<QtyStepper quantity={item.quantity} onchange={(qty) => cart.setQuantity(i, qty)} />
-								<span class="w-20 text-right text-sm font-bold text-gray-900">{formatMoney(item.unitPrice * item.quantity)}</span>
+								<span class="w-20 text-right text-sm font-bold text-gray-900">{formatMoney(item.product ? chargedByProduct.get(item.product.id) : item.unitPrice * item.quantity)}</span>
 								<button onclick={() => cart.remove(i)} class="ml-1 flex h-6 w-6 items-center justify-center rounded text-gray-300 hover:bg-red-50 hover:text-red-500" title="Quitar">
 									<XIcon class="h-4 w-4" />
 								</button>

@@ -56,6 +56,7 @@ export interface PosSaleItem {
 	quantity: number;
 	description?: string;
 	unitPrice?: number;
+	wholesale?: boolean;
 }
 
 export interface PosPayment {
@@ -131,6 +132,6 @@ export const posService = {
 
 	cancelCashMovement: (id: string) => cajaApi<CashMovement>(`/cash-sessions/movements/${id}/cancel`, {}),
 
-	createSale: (data: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean; wholesale?: boolean; cajaNumber?: number }) =>
+	createSale: (data: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean; wholesale?: boolean; split?: boolean; cajaNumber?: number }) =>
 		cajaApi<SaleResponse>('/pos/sales', data)
 };

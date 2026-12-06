@@ -16,6 +16,7 @@
 	import { formatMoney } from '$lib/format-price';
 	import { PAYMENT_LABELS } from '$lib/labels';
 	import { invoiceMode } from '$lib/pos-invoicing';
+	import { round2 } from '$lib/utils';
 	import { invalidateAll } from '$app/navigation';
 	import CircleMinusIcon from '@lucide/svelte/icons/circle-minus';
 	import LockIcon from '@lucide/svelte/icons/lock';
@@ -29,6 +30,7 @@
 		quantity: number;
 		unitPrice: number;
 		listPrice: number;
+		wholesale: boolean;
 	};
 
 	// Sin QR: la mayorista cobra con estos cuatro.
@@ -60,13 +62,26 @@
 	const cart = new Cart<B2BProduct, CartItem>(salesService.searchB2BProducts);
 
 	function addToCart(product: B2BProduct) {
-		const listPrice = Number(product.price ?? 0);
-		cart.add(product, { product, quantity: 1, unitPrice: listPrice, listPrice });
+		if (product.price === null) return;
+		const listPrice = Number(product.price);
+		cart.add(product, {
+			product, quantity: 1, unitPrice: listPrice, listPrice,
+			wholesale: product.wholesalePrice !== null
+		});
 	}
 
-	function updatePrice(index: number, price: number) {
-		if (isNaN(price) || price < 0) return;
-		cart.items[index].unitPrice = price;
+	function toggleLineTier(item: CartItem) {
+		const price = item.wholesale ? item.product.localPrice : item.product.wholesalePrice;
+		if (price === null) return;
+		item.wholesale = !item.wholesale;
+		item.listPrice = Number(price);
+		item.unitPrice = item.listPrice;
+	}
+
+	function updatePrice(item: CartItem, input: HTMLInputElement) {
+		const price = input.valueAsNumber;
+		if (Number.isFinite(price) && round2(price) > 0) item.unitPrice = price;
+		else input.value = String(item.unitPrice);
 	}
 
 	function clearAll() {
@@ -102,7 +117,8 @@
 		const items: CreateOrderItem[] = cart.items.map((i) => ({
 			productId: i.product.id,
 			quantity: i.quantity,
-			unitPrice: i.unitPrice
+			unitPrice: i.unitPrice,
+			wholesale: i.wholesale
 		}));
 
 		try {
@@ -236,6 +252,7 @@
 							{#each cart.results as product (product.id)}
 								<button
 									onclick={() => addToCart(product)}
+									disabled={product.price === null}
 									class="flex w-full items-center gap-3 rounded-lg bg-white p-3 text-left shadow-sm hover:bg-amber-50"
 								>
 									<div class="min-w-0 flex-1">
@@ -243,8 +260,12 @@
 										<p class="text-xs text-gray-500">{product.sku}</p>
 									</div>
 									<div class="ml-3 text-right flex-shrink-0">
-										<p class="text-sm font-bold text-gray-900">{formatMoney(product.price)}</p>
-										<p class="text-[11px] text-gray-400">precio lista</p>
+										{#if product.price === null}
+											<p class="text-sm text-gray-500">Sin precio</p>
+										{:else}
+											<p class="text-sm font-bold text-gray-900">{formatMoney(product.price)}</p>
+											<p class="text-[11px] text-gray-400">{product.wholesalePrice ? 'Mayorista' : 'Local'}</p>
+										{/if}
 										<p class="text-[11px] {product.stock > 0 ? 'text-green-600' : 'text-red-500'}">
 											{product.stock > 0 ? `${product.stock} en stock` : 'Sin stock'}
 										</p>
@@ -283,6 +304,14 @@
 							<div class="flex items-center gap-2 px-4 py-2.5 hover:bg-gray-50">
 								<div class="min-w-0 flex-1">
 									<p class="truncate text-sm font-medium text-gray-900">{item.product.name}</p>
+									<button
+										type="button"
+										class="mt-1 rounded border px-1.5 py-0.5 text-xs disabled:border-transparent"
+										aria-label={`Precio mayorista para ${item.product.name}`}
+										aria-pressed={item.wholesale}
+										disabled={(item.wholesale ? item.product.localPrice : item.product.wholesalePrice) === null}
+										onclick={() => toggleLineTier(item)}
+									>{item.wholesale ? 'Mayorista' : 'Local'}</button>
 									<div class="mt-1 flex items-center gap-1">
 										<span class="text-xs text-gray-400">$</span>
 										<input
@@ -290,7 +319,7 @@
 											step="0.01"
 											value={item.unitPrice}
 											class="w-20 rounded border py-0.5 px-1 text-xs focus:border-amber-400 focus:outline-none"
-											onchange={(e) => updatePrice(i, parseFloat(e.currentTarget.value))}
+											onchange={(e) => updatePrice(item, e.currentTarget)}
 										/>
 										<span class="text-xs text-gray-400">c/u</span>
 										{#if item.listPrice > 0 && Math.abs(item.unitPrice - item.listPrice) > 0.009}

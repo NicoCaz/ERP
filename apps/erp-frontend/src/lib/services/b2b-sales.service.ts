@@ -9,12 +9,15 @@ export interface B2BProduct {
 	unitLabel: string;
 	stock: number;
 	price: string | number | null;
+	localPrice: string | null;
+	wholesalePrice: string | null;
 }
 
 export interface CreateOrderItem {
 	productId: string;
 	quantity: number;
-	unitPrice?: number;
+	unitPrice: number;
+	wholesale?: boolean;
 }
 
 export interface CreateOrderPayment {

@@ -6,6 +6,7 @@ import { arcaService } from './arca';
 import { NoCashSessionOpenError, openSessionWhere, type SalesChannel } from './cash-session';
 import { PaymentMismatchError, PriceNotFoundError } from './orders';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
+import { applyOffersToCart } from '$lib/pos-offers';
 import { round2 } from '$lib/utils';
 
 interface PosSaleItem {
@@ -13,6 +14,7 @@ interface PosSaleItem {
   quantity: number;
   description?: string;
   unitPrice?: number;
+  wholesale?: boolean;
 }
 const POS_PAYMENT_METHODS = ['CASH', 'CARD', 'QR'] as const;
 export type PosPaymentMethod = (typeof POS_PAYMENT_METHODS)[number];
@@ -60,6 +62,7 @@ export const posService = {
       payments: PosPayment[];
       emitInvoice?: boolean;
       wholesale?: boolean;
+      split?: boolean;
       cajaNumber?: number;
     },
   ) {
@@ -81,23 +84,23 @@ export const posService = {
       });
       if (!defaultTier) throw PriceNotFoundError('N/A');
 
-      // Venta mayorista desde la caja local: mismo cajón, lista Mayorista. Un producto
-      // sin precio mayorista cae al de lista, igual que en la caja distribuidora.
-      const tier = input.wholesale === true
-        ? await tx.query.priceTiers.findFirst({ where: eq(schema.priceTiers.name, 'Mayorista') })
-        : defaultTier;
+      const wholesaleTier = await tx.query.priceTiers.findFirst({
+        where: eq(schema.priceTiers.name, 'Mayorista'),
+      });
+      const tier = input.wholesale === true ? wholesaleTier : defaultTier;
       if (!tier) throw new BusinessError('No existe la lista de precios Mayorista.', 500, 'PRICE_TIER_NOT_FOUND');
+      const tierIds = wholesaleTier ? [defaultTier.id, wholesaleTier.id] : [defaultTier.id];
 
-      const resolvedItems: Array<{
+      const cart: Array<{
+        product: { id: string } | null;
         productId: string;
         quantity: number;
-        listPrice: number;
         unitPrice: number;
         unitCost: number;
-        subtotal: number;
-        description?: string;
+        description: string;
         isStockManaged: boolean;
       }> = [];
+      const byProduct = new Map<string | null, (typeof cart)[number]>();
 
       for (const item of input.items) {
         const resolvedProductId = item.productId;
@@ -113,53 +116,81 @@ export const posService = {
           if (!montoAjuste) throw PriceNotFoundError('MONTO-AJUSTE');
 
           const price = item.unitPrice ?? 0;
-          if (!Number.isFinite(price) || price <= 0 || !item.description?.trim()) {
+          if (!Number.isFinite(price) || round2(price) <= 0 || !item.description?.trim()) {
             throw new BusinessError('El producto temporal necesita nombre y precio mayor a 0.', 400, 'INVALID_TEMP_ITEM');
           }
-          resolvedItems.push({
+          const line = {
+            product: null,
             productId: montoAjuste.id,
             quantity: item.quantity,
-            listPrice: price,
             unitPrice: price,
             unitCost: 0,
-            subtotal: price * item.quantity,
             description: item.description,
             isStockManaged: false,
-          });
+          };
+          cart.push(line);
+          byProduct.set(null, line);
           continue;
         }
 
+        if (byProduct.has(resolvedProductId)) {
+          throw new BusinessError('El producto debe aparecer una sola vez en el carrito.', 400, 'DUPLICATE_PRODUCT');
+        }
         const product = await tx.query.products.findFirst({
           where: eq(schema.products.id, resolvedProductId),
-          columns: { isStockManaged: true },
+          columns: { name: true, isStockManaged: true },
         });
 
         const prices = await tx.query.productPrices.findMany({
           where: and(
             eq(schema.productPrices.productId, resolvedProductId),
-            inArray(schema.productPrices.priceTierId, [tier.id, defaultTier.id]),
+            inArray(schema.productPrices.priceTierId, tierIds),
           ),
         });
-        const tierPrice =
-          prices.find((p) => p.priceTierId === tier.id) ?? prices.find((p) => p.priceTierId === defaultTier.id);
-        if (!tierPrice) throw PriceNotFoundError(resolvedProductId);
+        const localPrice = Number(prices.find((p) => p.priceTierId === defaultTier.id)?.price);
+        const wholesalePrice = Number(prices.find((p) => p.priceTierId === wholesaleTier?.id)?.price);
+        const useWholesale = item.wholesale === true || (item.wholesale === undefined && input.wholesale === true);
+        const listPrice = useWholesale && wholesalePrice > 0 ? wholesalePrice : localPrice;
+        if (!product || !(listPrice > 0)) throw PriceNotFoundError(resolvedProductId);
+        if (item.unitPrice !== undefined && item.unitPrice !== listPrice) {
+          throw new BusinessError('El precio del producto no coincide con la lista seleccionada.', 400, 'INVALID_UNIT_PRICE');
+        }
 
-        const finalPrice = item.unitPrice !== undefined ? item.unitPrice : Number(tierPrice.price);
         const unitCost = await inventoryService.getAvgCost(tx, resolvedProductId);
-
-        resolvedItems.push({
+        const line = {
+          product: { id: resolvedProductId },
           productId: resolvedProductId,
           quantity: item.quantity,
-          listPrice: Number(tierPrice.price),
-          unitPrice: finalPrice,
+          unitPrice: listPrice,
           unitCost,
-          subtotal: finalPrice * item.quantity,
-          description: item.description,
-          isStockManaged: product?.isStockManaged ?? true,
-        });
+          description: item.description ?? product.name,
+          isStockManaged: product.isStockManaged,
+        };
+        cart.push(line);
+        byProduct.set(resolvedProductId, line);
       }
 
-      const total = resolvedItems.reduce((sum, i) => sum + i.subtotal, 0);
+      const offers = await tx.query.offers.findMany({
+        where: eq(schema.offers.isActive, true),
+        with: { items: { orderBy: (item, { asc }) => asc(item.id) } },
+        orderBy: (offer, { asc }) => [asc(offer.name), asc(offer.id)],
+      });
+      const methods = new Set(input.payments.map((payment) => payment.method));
+      const paymentMode = methods.has('QR')
+        ? (methods.size === 1 ? 'QR' : 'MIXED')
+        : (methods.size > 1 || input.split === true ? 'SPLIT' : input.payments[0].method);
+      const { lines, total } = applyOffersToCart(cart, offers, paymentMode);
+      const resolvedItems = lines.map((line) => {
+        const base = byProduct.get(line.productId)!;
+        return {
+          ...line,
+          productId: base.productId,
+          listPrice: line.productId ? base.unitPrice : line.unitPrice,
+          unitCost: base.unitCost,
+          subtotal: line.unitPrice * line.quantity,
+          isStockManaged: base.isStockManaged,
+        };
+      });
 
       const [order] = await tx
         .insert(schema.orders)
