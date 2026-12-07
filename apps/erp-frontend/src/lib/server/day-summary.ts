@@ -17,8 +17,10 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 	if (!isIsoDate(from) || !isIsoDate(to)) error(400, 'Fecha invalida. Usa YYYY-MM-DD.');
 	if (to < from) error(400, 'La fecha "hasta" es anterior a "desde".');
 
-	// Retiros: movimientos activos de las sesiones de esta caja abiertas en el rango (igual que Reportes).
-	const [sales, settings, sessions] = await run(() =>
+	// Cierres: sesiones de esta caja abiertas en el rango.
+	// Retiros: por fecha del movimiento, asi una caja que quedo abierta de un dia
+	// para el otro no manda los retiros del dia siguiente al dia de apertura.
+	const [sales, settings, sessions, movements] = await run(() =>
 		Promise.all([
 			posService.findSalesByDay(from, to),
 			settingsService.getSettings().catch(() => null),
@@ -30,10 +32,17 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 				columns: { id: true, channel: true, cajaNumber: true, status: true, openingCash: true, closingCash: true, closedAt: true },
 				with: {
 					user: { columns: { username: true } },
-					movements: {
-						columns: { type: true, amount: true, description: true, payee: true, status: true, createdAt: true },
-					},
+					movements: { columns: { amount: true, status: true } },
 				},
+			}),
+			db.query.cashMovements.findMany({
+				where: and(
+					eq(schema.cashMovements.status, 'ACTIVE'),
+					gte(schema.cashMovements.createdAt, argentineDayRangeUtc(from).from),
+					lt(schema.cashMovements.createdAt, argentineDayRangeUtc(to).to)
+				),
+				columns: { type: true, amount: true, description: true, payee: true, createdAt: true },
+				with: { cashSession: { columns: { channel: true, cajaNumber: true } } },
 			}),
 		])
 	);
@@ -64,11 +73,10 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 	);
 
 	// Anulados afuera: el total y el detalle salen de la misma lista.
-	const withdrawals = sourceSessions
-		.flatMap((s) => s.movements)
-		.filter((m) => m.status === 'ACTIVE')
+	const withdrawals = movements
+		.filter((m) => sessionSource(m.cashSession) === source)
 		.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-		.map(({ status, ...m }) => ({ ...m, amount: Number(m.amount) }));
+		.map(({ cashSession, ...m }) => ({ ...m, amount: Number(m.amount) }));
 	const withdrawn = withdrawals.reduce((sum, m) => sum + m.amount, 0);
 
 	const computedLabel =
