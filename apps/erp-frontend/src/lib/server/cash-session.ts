@@ -3,6 +3,7 @@ import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { endOfDay } from './date';
 import { isCashEmployee } from '$lib/cash-employees';
+import { computeMovementCashSnapshot } from '$lib/cash-voucher';
 
 export type SalesChannel = (typeof schema.salesChannelEnum.enumValues)[number];
 type CashMovementType = (typeof schema.cashMovementTypeEnum.enumValues)[number];
@@ -96,6 +97,10 @@ export const cashSessionService = {
       throw InvalidCashMovementError('Indicá el motivo de la extracción.');
     }
 
+    if (data.type === 'WITHDRAWAL' && (data.payee?.trim().length ?? 0) < 2) {
+      throw InvalidCashMovementError('Indicá quién retira el dinero.');
+    }
+
     if (data.type === 'SALARY' && (!data.payee || !isCashEmployee(data.payee))) {
       throw InvalidCashMovementError('Elegí a quién se le paga: Maxi, Nico o Gero.');
     }
@@ -136,7 +141,37 @@ export const cashSessionService = {
           status: 'ACTIVE',
         })
         .returning();
-      return movement;
+
+      const [cashPaid] = await tx
+        .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
+        .from(schema.payments)
+        .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
+        .where(
+          and(
+            eq(schema.orders.cashSessionId, session.id),
+            ne(schema.orders.status, 'CANCELLED'),
+            eq(schema.payments.method, 'CASH'),
+          ),
+        );
+
+      const [activeMoved] = await tx
+        .select({ total: sql<string>`coalesce(sum(${schema.cashMovements.amount}), 0)` })
+        .from(schema.cashMovements)
+        .where(
+          and(
+            eq(schema.cashMovements.cashSessionId, session.id),
+            eq(schema.cashMovements.status, 'ACTIVE'),
+          ),
+        );
+
+      const snapshot = computeMovementCashSnapshot({
+        openingCash: Number(session.openingCash),
+        totalCash: Number(cashPaid?.total ?? 0),
+        totalActiveWithdrawnAfter: Number(activeMoved?.total ?? 0),
+        movementAmount: data.amount,
+      });
+
+      return { ...movement, ...snapshot };
     });
   },
 

@@ -9,6 +9,8 @@
 	} from '$lib/services/pos.service';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import CajaMovementModal from '$lib/components/caja/caja-movement-modal.svelte';
+	import CajaMovementTicket from '$lib/components/caja/caja-movement-ticket.svelte';
+	import type { MovementVoucher } from '$lib/cash-voucher';
 	import CajaCloseModal from '$lib/components/caja/caja-close-modal.svelte';
 	import CajaOpenScreen from '$lib/components/caja/caja-open-screen.svelte';
 	import CajaTicket from '$lib/components/caja/caja-ticket.svelte';
@@ -168,6 +170,18 @@
 	// Cerrar caja / retiros
 	let showCloseModal = $state(false);
 	let showMovementModal = $state(false);
+	let activeMovementVoucher = $state<MovementVoucher | null>(null);
+
+	function openMovementVoucher(voucher: MovementVoucher) {
+		showMovementModal = false;
+		activeMovementVoucher = voucher;
+		setTimeout(() => window.print(), 100);
+	}
+
+	function closeMovementVoucher() {
+		activeMovementVoucher = null;
+		focusSearch();
+	}
 
 	let showShortcuts = $state(false);
 
@@ -403,6 +417,10 @@
 			e.defaultPrevented ||
 			showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal
 		) return;
+		if (activeMovementVoucher) {
+			if (e.key === 'Escape') { e.preventDefault(); closeMovementVoucher(); }
+			return;
+		}
 		if (showTicket) {
 			if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') { e.preventDefault(); closeTicketAndReset(); }
 			return;
@@ -455,6 +473,9 @@
 
 {#if !data.session}
 	<CajaOpenScreen title={`Abrir Caja ${data.cajaNumber || 1}`} cajaNumber={data.cajaNumber || 1} />
+
+{:else if activeMovementVoucher}
+	<CajaMovementTicket {settings} voucher={activeMovementVoucher} onclose={closeMovementVoucher} />
 
 {:else if showTicket && lastSale}
 	<!-- ===================== TICKET POST-VENTA ===================== -->
@@ -1033,7 +1054,13 @@
 		<CajaCloseModal channel="LOCAL" cajaNumber={data.cajaNumber || 1} onclose={() => { showCloseModal = false; }} onclosed={onSessionClosed} />
 	{/if}
 	{#if showMovementModal}
-		<CajaMovementModal channel="LOCAL" cajaNumber={data.cajaNumber || 1} onclose={() => { showMovementModal = false; }} />
+		<CajaMovementModal
+			channel="LOCAL"
+			cajaNumber={data.cajaNumber || 1}
+			cashierName={data.user?.username ?? null}
+			onvoucher={openMovementVoucher}
+			onclose={() => { showMovementModal = false; }}
+		/>
 	{/if}
 
 	<!-- ===================== SHORTCUTS ===================== -->

@@ -31,6 +31,12 @@ export interface CashMovement {
 	createdAt: string;
 }
 
+export interface CreatedCashMovement extends CashMovement {
+	expectedCashBefore: number;
+	expectedCashAfter: number;
+	registeredBy?: string | null;
+}
+
 export interface SessionSummary {
 	sessionId: string;
 	openedAt: string;
@@ -128,7 +134,7 @@ export const posService = {
 		description?: string;
 		payee?: string;
 		cajaNumber?: number;
-	}) => cajaApi<CashMovement>('/cash-sessions/movements', data),
+	}) => cajaApi<CreatedCashMovement>('/cash-sessions/movements', data),
 
 	cancelCashMovement: (id: string) => cajaApi<CashMovement>(`/cash-sessions/movements/${id}/cancel`, {}),
 

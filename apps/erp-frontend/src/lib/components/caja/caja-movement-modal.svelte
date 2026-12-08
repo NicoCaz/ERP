@@ -2,6 +2,7 @@
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { CASH_EMPLOYEES, type CashEmployee } from '$lib/cash-employees';
 	import { posService, type CashMovement, type CashMovementType } from '$lib/services/pos.service';
+	import type { MovementVoucher } from '$lib/cash-voucher';
 	import { formatMoney } from '$lib/format-price';
 	import { MOVEMENT_LABELS } from '$lib/labels';
 	import MoneyInput from './money-input.svelte';
@@ -11,10 +12,19 @@
 		channel: 'LOCAL' | 'DISTRIBUIDORA';
 		cajaNumber?: number;
 		accent?: 'blue' | 'amber';
+		cashierName?: string | null;
+		onvoucher?: (voucher: MovementVoucher) => void;
 		onclose: () => void;
 	};
 
-	let { channel, cajaNumber = 1, accent = 'blue', onclose }: Props = $props();
+	let {
+		channel,
+		cajaNumber = 1,
+		accent = 'blue',
+		cashierName = null,
+		onvoucher,
+		onclose
+	}: Props = $props();
 
 	const focusRing = $derived(
 		accent === 'amber'
@@ -31,13 +41,14 @@
 	const PLACEHOLDERS: Record<CashMovementType, string> = {
 		SALARY: 'Ej: jornal del sábado',
 		SUPPLIER: 'Ej: Distribuidora X — factura 123',
-		WITHDRAWAL: 'Ej: Retiro Marisol / banco'
+		WITHDRAWAL: 'Ej: Pase a caja fuerte / banco'
 	};
 
 	let movementType = $state<CashMovementType>('WITHDRAWAL');
 	let movementAmount = $state('');
 	let movementDescription = $state('');
 	let movementPayee = $state<CashEmployee>(CASH_EMPLOYEES[0]);
+	let movementPerson = $state('');
 	let movementError = $state('');
 	let isSavingMovement = $state(false);
 	let movements = $state<CashMovement[]>([]);
@@ -56,6 +67,11 @@
 			movementError = 'Ingresá un monto válido.';
 			return;
 		}
+		const person = movementPerson.trim();
+		if (movementType === 'WITHDRAWAL' && person.length < 2) {
+			movementError = 'Indicá quién retira el dinero.';
+			return;
+		}
 		if (movementDescription.trim().length < 3) {
 			movementError = 'Indicá el motivo de la extracción.';
 			return;
@@ -63,22 +79,59 @@
 		isSavingMovement = true;
 		movementError = '';
 		try {
-			await posService.createCashMovement({
+			const created = await posService.createCashMovement({
 				channel,
 				type: movementType,
 				amount,
 				description: movementDescription,
-				payee: movementType === 'SALARY' ? movementPayee : undefined,
+				payee: movementType === 'SALARY' ? movementPayee : person || undefined,
 				cajaNumber
 			});
-			await load();
 			movementAmount = '';
 			movementDescription = '';
+			movementPerson = '';
+			if (onvoucher) {
+				onvoucher({
+					id: created.id,
+					type: created.type,
+					amount: Number(created.amount),
+					description: created.description,
+					payee: created.payee,
+					createdAt: created.createdAt,
+					channel,
+					cajaNumber,
+					registeredBy: created.registeredBy ?? cashierName ?? null,
+					expectedCashBefore: created.expectedCashBefore,
+					expectedCashAfter: created.expectedCashAfter,
+					currentExpectedCash: created.expectedCashAfter,
+					isReprint: false
+				});
+				return;
+			}
+			await load();
 		} catch (err) {
 			movementError = err instanceof Error ? err.message : 'Error al registrar el movimiento.';
 		} finally {
 			isSavingMovement = false;
 		}
+	}
+
+	function reprintMovement(mov: CashMovement) {
+		onvoucher?.({
+			id: mov.id,
+			type: mov.type,
+			amount: Number(mov.amount),
+			description: mov.description,
+			payee: mov.payee,
+			createdAt: mov.createdAt,
+			channel,
+			cajaNumber,
+			registeredBy: cashierName ?? null,
+			expectedCashBefore: null,
+			expectedCashAfter: null,
+			currentExpectedCash: movementExpectedCash,
+			isReprint: true
+		});
 	}
 
 	async function cancelMovement(id: string) {
@@ -126,6 +179,19 @@
 							<option value={emp}>{emp}</option>
 						{/each}
 					</select>
+				</div>
+			{:else}
+				<div>
+					<label for="mov-person" class="mb-1 block text-xs font-medium text-gray-500">
+						{movementType === 'WITHDRAWAL' ? 'Quién retira *' : 'Proveedor / Receptor (opcional)'}
+					</label>
+					<input
+						id="mov-person"
+						type="text"
+						bind:value={movementPerson}
+						placeholder={movementType === 'WITHDRAWAL' ? 'Ej: Cacho / Marisol' : 'Ej: Distribuidora X'}
+						class="w-full rounded-lg border px-3 py-2 text-sm {focusRing}"
+					/>
 				</div>
 			{/if}
 			<div>
@@ -177,7 +243,7 @@
 					>
 						<div class="min-w-0">
 							<span class="font-medium">{MOVEMENT_LABELS[mov.type]}</span>
-							{#if mov.type === 'SALARY' && mov.payee}
+							{#if mov.payee}
 								<span class="text-gray-800"> · {mov.payee}</span>
 							{/if}
 							<span class="text-gray-500"> · {mov.description}</span>
@@ -185,6 +251,13 @@
 						<div class="flex shrink-0 items-center gap-2">
 							<span class="font-medium">−{formatMoney(mov.amount)}</span>
 							{#if mov.status === 'ACTIVE'}
+								{#if onvoucher}
+									<button
+										onclick={() => reprintMovement(mov)}
+										class="text-blue-600 hover:text-blue-800"
+										title="Imprimir vale">Vale</button
+									>
+								{/if}
 								<button
 									onclick={() => cancelMovement(mov.id)}
 									class="text-red-500 hover:text-red-700"

@@ -8,6 +8,8 @@
 	} from '$lib/services/b2b-sales.service';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import CajaMovementModal from '$lib/components/caja/caja-movement-modal.svelte';
+	import CajaMovementTicket from '$lib/components/caja/caja-movement-ticket.svelte';
+	import type { MovementVoucher } from '$lib/cash-voucher';
 	import CajaCloseModal from '$lib/components/caja/caja-close-modal.svelte';
 	import CajaOpenScreen from '$lib/components/caja/caja-open-screen.svelte';
 	import CajaTicket from '$lib/components/caja/caja-ticket.svelte';
@@ -38,6 +40,13 @@
 
 	let showMovementModal = $state(false);
 	let showCloseModal = $state(false);
+	let activeMovementVoucher = $state<MovementVoucher | null>(null);
+
+	function openMovementVoucher(voucher: MovementVoucher) {
+		showMovementModal = false;
+		activeMovementVoucher = voucher;
+		setTimeout(() => window.print(), 100);
+	}
 
 	// --- Cliente ---
 	let clientQuery = $state('');
@@ -153,6 +162,13 @@
 
 {#if !data.session}
 	<CajaOpenScreen title="Abrir Caja Mayorista" accent="amber" />
+{:else if activeMovementVoucher}
+	<CajaMovementTicket
+		settings={data.settings}
+		voucher={activeMovementVoucher}
+		accent="amber"
+		onclose={() => { activeMovementVoucher = null; }}
+	/>
 {:else if showTicket && lastOrder}
 	<div class="flex flex-1 justify-center bg-gray-100 overflow-y-auto p-4 md:py-8">
 		<div class="w-full max-w-sm my-auto pb-4">
@@ -188,7 +204,7 @@
 		</div>
 	</div>
 {:else}
-	<div class="flex flex-1">
+	<div class="flex flex-1 print:hidden">
 		<!-- Panel izquierdo: cliente + búsqueda -->
 		<div class="flex w-[55%] flex-col border-r bg-gray-50">
 			<div class="border-b bg-white p-3">
@@ -424,5 +440,18 @@
 	<CajaCloseModal channel="DISTRIBUIDORA" onclose={() => { showCloseModal = false; }} onclosed={onSessionClosed} />
 {/if}
 {#if showMovementModal}
-	<CajaMovementModal channel="DISTRIBUIDORA" accent="amber" onclose={() => { showMovementModal = false; }} />
+	<CajaMovementModal
+		channel="DISTRIBUIDORA"
+		accent="amber"
+		cashierName={data.user?.username ?? null}
+		onvoucher={openMovementVoucher}
+		onclose={() => { showMovementModal = false; }}
+	/>
 {/if}
+
+<style>
+	@media print {
+		:global(body) { background: white !important; }
+		:global(header), .print\:hidden { display: none !important; }
+	}
+</style>

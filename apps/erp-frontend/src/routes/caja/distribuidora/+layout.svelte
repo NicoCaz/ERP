@@ -6,8 +6,8 @@
 	let { children, data }: { children: import('svelte').Snippet; data: LayoutData } = $props();
 </script>
 
-<div class="flex h-svh flex-col">
-	<header class="flex h-12 items-center justify-between border-b bg-amber-50 px-4">
+<div class="flex h-svh flex-col print:block">
+	<header class="flex h-12 items-center justify-between border-b bg-amber-50 px-4 print:hidden">
 		<span class="text-sm font-bold text-amber-900">Caja Distribuidora — Sede de Bebidas</span>
 		<div class="flex items-center gap-4">
 			<PriceSignBell count={data.signAlertCount} />
@@ -24,7 +24,7 @@
 			</a>
 		</div>
 	</header>
-	<main class="flex flex-1 overflow-hidden">
+	<main class="flex flex-1 overflow-hidden print:block">
 		{@render children()}
 	</main>
 </div>
