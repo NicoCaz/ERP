@@ -79,7 +79,7 @@
 <Sidebar.Provider>
 	<AppSidebar role={data.user?.role} />
 	<Sidebar.Inset>
-		<header class="bg-background sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 transition-[width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none">
+		<header class="bg-background sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 transition-[width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none print:hidden">
 			<div class="flex items-center gap-2 overflow-hidden">
 				<Sidebar.Trigger class="-ml-1 size-9 cursor-pointer" />
 				<Separator orientation="vertical" class="mr-2 h-4" />
@@ -140,9 +140,19 @@
 			</div>
 		</header>
 		{@const isAsistente = page.url.pathname === '/asistente'}
-		<div class="flex flex-1 flex-col min-h-0 {isAsistente ? 'p-2 sm:p-4 h-[calc(100dvh-3.5rem)] overflow-hidden' : 'gap-4 p-4'}">
+		<div class="flex flex-1 flex-col min-h-0 print:p-0 {isAsistente ? 'p-2 sm:p-4 h-[calc(100dvh-3.5rem)] overflow-hidden' : 'gap-4 p-4'}">
 			{@render children()}
 		</div>
 	</Sidebar.Inset>
 </Sidebar.Provider>
+
+<style>
+	@media print {
+		:global([data-slot='sidebar']),
+		:global(aside),
+		:global([data-sidebar]) {
+			display: none !important;
+		}
+	}
+</style>
 

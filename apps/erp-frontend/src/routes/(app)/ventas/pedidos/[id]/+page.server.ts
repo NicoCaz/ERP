@@ -1,5 +1,6 @@
 import { redirect, fail } from '@sveltejs/kit';
 import { orderService } from '$lib/server/orders';
+import { settingsService } from '$lib/server/settings';
 import { arcaService } from '$lib/server/arca';
 import { BusinessError } from '$lib/server/catalog';
 import { shouldEmitInvoice } from '$lib/pos-invoicing';
@@ -9,9 +10,13 @@ export const load: PageServerLoad = async ({ params }) => {
 	const { id } = params;
 
 	try {
-		const order = await orderService.findById(id);
+		const [order, settings] = await Promise.all([
+			orderService.findById(id),
+			settingsService.getSettings()
+		]);
 		return {
-			order
+			order,
+			settings
 		};
 	} catch (e) {
 		console.error("Error loading order:", e);

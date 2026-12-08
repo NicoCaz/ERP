@@ -1,33 +1,81 @@
 <script lang="ts">
-	import { Button } from "$lib/components/ui/button/index.js";
-	import * as Table from "$lib/components/ui/table/index.js";
-	import PrinterIcon from "@lucide/svelte/icons/printer";
-	import PageHeader from "$lib/components/page-header.svelte";
-	import { formatDate, formatDateTime, formatMoney } from "$lib/format-price";
-	import { PAYMENT_LABELS } from "$lib/labels";
-	import { docNumber } from "$lib/day-report.js";
-	import { shouldEmitInvoice } from "$lib/pos-invoicing";
-	import { enhance } from "$app/forms";
+	import { Button } from '$lib/components/ui/button/index.js';
+	import PrinterIcon from '@lucide/svelte/icons/printer';
+	import PageHeader from '$lib/components/page-header.svelte';
+	import { formatDate, formatDateTime, formatMoney } from '$lib/format-price';
+	import { PAYMENT_LABELS } from '$lib/labels';
+	import { docNumber } from '$lib/day-report.js';
+	import { shouldEmitInvoice } from '$lib/pos-invoicing';
+	import {
+		buildInvoiceFilename,
+		buildRepeatOrderWhatsAppUrl,
+		computeVerifiableDiscount,
+		resolveInvoiceDocMeta,
+		WHOLESALE_WHATSAPP_DISPLAY
+	} from '$lib/invoice-doc';
+	import { enhance } from '$app/forms';
 
 	let { data, form } = $props();
 	const order = $derived(data.order);
+	const settings = $derived(data.settings);
 	const paymentsToDisplay = $derived(order.payments.filter((p) => p.method !== 'ACCOUNT'));
 
-	const STATUS: Record<string, { label: string; class: string }> = {
-		PENDING: { label: 'Borrador', class: 'bg-gray-100 text-gray-800 border-gray-200' },
-		CONFIRMED: { label: 'Confirmado', class: 'bg-blue-100 text-blue-800 border-blue-200' },
-		DELIVERED: { label: 'Entregado', class: 'bg-green-100 text-green-800 border-green-200' },
-		CANCELLED: { label: 'Cancelado', class: 'bg-red-100 text-red-800 border-red-200' }
+	const STATUS: Record<string, { label: string }> = {
+		PENDING: { label: 'Borrador' },
+		CONFIRMED: { label: 'Confirmado' },
+		DELIVERED: { label: 'Entregado' },
+		CANCELLED: { label: 'Cancelado' }
 	};
-	const status = $derived(STATUS[order.status] ?? STATUS.PENDING);
-	const issued = $derived(order.invoices.find((i) => i.status === 'ISSUED'));
-	const lastError = $derived(order.invoices.find((i) => i.status === 'ERROR'));
-	const canInvoice = $derived(!issued && order.status !== 'CANCELLED' && shouldEmitInvoice(order.payments, true));
+
+	const issued = $derived(order.invoices.find((i) => i.status === 'ISSUED') ?? null);
+	const lastError = $derived(order.invoices.find((i) => i.status === 'ERROR') ?? null);
+	const canInvoice = $derived(
+		!issued && order.status !== 'CANCELLED' && shouldEmitInvoice(order.payments, true)
+	);
+
+	const docMeta = $derived(resolveInvoiceDocMeta(order, issued));
+	const invoiceNumber = $derived(issued ? docNumber(issued) : null);
+	const discountInfo = $derived(computeVerifiableDiscount(order.items, order.total));
+
+	const businessName = $derived(
+		settings?.businessName?.replace(/\s+OS$/i, '').trim() || 'Sede de Bebidas'
+	);
+	const businessAddress = $derived(settings?.address?.trim() || 'Berutti 6306 · Mar del Plata');
+	const clientDisplayName = $derived(order.client.businessName || order.client.name);
+	const repeatOrderUrl = $derived(buildRepeatOrderWhatsAppUrl(docMeta.orderCode));
+
+	const paymentSummary = $derived.by(() => {
+		if (paymentsToDisplay.length === 0) return 'Cuenta corriente / A convenir';
+		const labels = [
+			...new Set(
+				paymentsToDisplay.map((p) =>
+					p.method === 'TRANSFER' ? 'Transferencia' : (PAYMENT_LABELS[p.method] ?? p.method)
+				)
+			)
+		];
+		return labels.join(' · ');
+	});
+
+	function printDocument() {
+		const prevTitle = document.title;
+		document.title = buildInvoiceFilename({
+			kind: docMeta.kind,
+			invoiceNumber,
+			orderCode: docMeta.orderCode,
+			clientName: clientDisplayName
+		});
+		const restore = () => {
+			document.title = prevTitle;
+			window.removeEventListener('afterprint', restore);
+		};
+		window.addEventListener('afterprint', restore);
+		window.print();
+	}
 </script>
 
 <PageHeader
 	title="Detalle de Pedido"
-	description="Consulta los detalles e imprime la factura del pedido."
+	description="Consultá los detalles e imprimí o descargá el comprobante en PDF."
 	back="/ventas/pedidos"
 	class="mb-6 print:hidden"
 >
@@ -52,7 +100,7 @@
 			</form>
 		{/if}
 
-		<Button onclick={() => window.print()}>
+		<Button onclick={printDocument}>
 			<PrinterIcon class="mr-2 h-4 w-4" />
 			Imprimir / PDF
 		</Button>
@@ -60,158 +108,322 @@
 </PageHeader>
 
 {#if form?.error}
-	<p class="max-w-3xl mx-auto mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 print:hidden" role="alert">{form.error}</p>
+	<p
+		class="max-w-3xl mx-auto mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 print:hidden"
+		role="alert"
+	>
+		{form.error}
+	</p>
 {:else if !issued && lastError}
-	<p class="max-w-3xl mx-auto mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 print:hidden">
+	<p
+		class="max-w-3xl mx-auto mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 print:hidden"
+	>
 		La factura falló: {lastError.arcaErrorMsg ?? 'error de ARCA'}. Podés reintentar con "Facturar".
 	</p>
 {/if}
 
-<div class="max-w-3xl mx-auto" id="printable-invoice">
-	<div class="border rounded-lg bg-card text-card-foreground shadow-sm p-8 space-y-6 bg-white text-black">
-		<!-- Invoice Header -->
-		<div class="flex justify-between items-start border-b pb-6">
-			<div>
-				<h1 class="text-2xl font-bold tracking-tight text-primary">Sede de Bebidas OS</h1>
-				<p class="text-sm text-muted-foreground mt-1">Distribución Mayorista B2B</p>
-			</div>
-			<div class="text-right">
-				<h2 class="text-xl font-mono font-bold">REMITO / FACTURA</h2>
-				<p class="text-sm text-muted-foreground font-mono mt-1">Nro: {order.id.split('-')[0].toUpperCase()}</p>
-				<p class="text-sm text-muted-foreground mt-1">Fecha: {formatDateTime(order.createdAt)}</p>
-				{#if issued}
-					<p class="text-sm font-mono mt-1">Factura C {docNumber(issued)}</p>
-					<p class="text-xs text-muted-foreground font-mono">CAE {issued.cae} · Vto {issued.caeVto ? formatDate(issued.caeVto) : '-'}</p>
-					{#if issued.isMock}
-						<p class="text-xs font-semibold text-amber-700">Comprobante de prueba — sin validez fiscal</p>
-					{/if}
-				{/if}
-			</div>
-		</div>
+{#if order.notes}
+	<div
+		class="max-w-3xl mx-auto mb-4 rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700 print:hidden"
+	>
+		<span class="font-semibold uppercase text-[11px] tracking-wider text-neutral-500 block mb-0.5">
+			Notas internas (no se imprimen)
+		</span>
+		<p class="whitespace-pre-line">{order.notes}</p>
+	</div>
+{/if}
 
-		<!-- Client Info -->
-		<div class="grid grid-cols-2 gap-4 pb-4 border-b">
-			<div>
-				<h3 class="font-semibold text-muted-foreground text-sm uppercase">Datos del Cliente</h3>
-				<p class="text-lg font-bold mt-1">{order.client.businessName || order.client.name}</p>
-				{#if order.client.businessName}
-					<p class="text-sm text-muted-foreground mt-1">Contacto: {order.client.name}</p>
-				{/if}
-				{#if order.client.cuit}
-					<p class="text-sm text-muted-foreground font-mono mt-1">CUIT: {order.client.cuit}</p>
-				{/if}
+<div class="max-w-3xl mx-auto w-full" id="printable-invoice">
+	<article
+		class="relative overflow-hidden rounded-lg border border-neutral-200 bg-white text-[#0D0D0F] shadow-sm p-8 sm:p-10 print:rounded-none print:border-none print:shadow-none print:p-0"
+	>
+		{#if docMeta.isCancelled}
+			<div
+				class="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-10"
+				aria-hidden="true"
+			>
+				<span
+					class="-rotate-25 border-4 border-neutral-900/20 px-8 py-2 text-6xl font-black tracking-[0.25em] text-neutral-900/15"
+				>
+					ANULADO
+				</span>
 			</div>
-			<div class="text-right">
-				<h3 class="font-semibold text-muted-foreground text-sm uppercase">Estado del Pedido</h3>
-				<div class="mt-2">
-					<span class="px-2.5 py-1 rounded-full text-xs font-semibold border {status.class}">
-						{status.label}
-					</span>
+		{/if}
+
+		<!-- Encabezado Editorial (div, no <header>: otras rutas tienen @media print { header { display: none } }) -->
+		<div class="flex items-start justify-between gap-6 border-b-2 border-[#0D0D0F] pb-5">
+			<div class="flex items-center gap-4 min-w-0">
+				<img
+					src="/logo-sede.png"
+					alt={businessName}
+					class="size-[72px] shrink-0 object-contain"
+				/>
+				<div class="min-w-0">
+					<h1 class="text-2xl font-extrabold tracking-tight leading-none text-[#0D0D0F]">
+						{businessName}
+					</h1>
+					<p class="mt-1.5 text-xs text-neutral-600 leading-snug">{businessAddress}</p>
+					<p class="text-xs text-neutral-600 leading-snug">
+						WhatsApp Mayorista: {WHOLESALE_WHATSAPP_DISPLAY}
+					</p>
+					<p class="text-xs text-neutral-500 leading-snug">
+						sededebebidas.com.ar{#if issued?.cuit} · <span class="font-mono">CUIT {issued.cuit}</span>{/if}
+					</p>
+				</div>
+			</div>
+
+			<div class="flex items-start gap-3 shrink-0 text-right">
+				{#if docMeta.letter}
+					<div
+						class="flex flex-col items-center justify-center border-2 border-[#0D0D0F] px-3 py-1.5 leading-none"
+					>
+						<span class="text-2xl font-black text-[#0D0D0F]">{docMeta.letter}</span>
+						<span class="mt-0.5 text-[8px] font-bold tracking-wider uppercase text-neutral-600">
+							COD. 11
+						</span>
+					</div>
+				{/if}
+				<div>
+					<h2 class="text-xl font-extrabold tracking-tight leading-none text-[#0D0D0F]">
+						{docMeta.title}
+					</h2>
+					{#if invoiceNumber}
+						<p class="mt-1.5 text-sm font-mono font-bold text-[#0D0D0F]">N.º {invoiceNumber}</p>
+					{:else}
+						<p class="mt-1.5 text-sm font-mono font-bold text-[#0D0D0F]">
+							Pedido #{docMeta.orderCode}
+						</p>
+					{/if}
+					<p class="mt-1 text-xs text-neutral-600 tabular-nums">
+						Fecha: {formatDateTime(order.createdAt)}
+					</p>
+					{#if docMeta.subtitle}
+						<p class="mt-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+							{docMeta.subtitle}
+						</p>
+					{/if}
 				</div>
 			</div>
 		</div>
 
-		<!-- Items Table -->
-		<div class="space-y-4">
-			<h3 class="font-semibold text-muted-foreground text-sm uppercase">Detalle de Productos</h3>
-			<div class="border rounded-md overflow-hidden">
-				<Table.Root>
-					<Table.Header>
-						<Table.Row class="bg-muted/50">
-							<Table.Head class="w-[15%]">SKU</Table.Head>
-							<Table.Head class="w-[50%]">Producto</Table.Head>
-							<Table.Head class="w-[10%] text-right">Cant.</Table.Head>
-							<Table.Head class="w-[10%] text-right">Precio</Table.Head>
-							<Table.Head class="w-[15%] text-right">Subtotal</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each order.items as item}
-							<Table.Row>
-								<Table.Cell class="font-mono text-xs">{item.product.sku}</Table.Cell>
-								<Table.Cell>{item.product.name}</Table.Cell>
-								<Table.Cell class="text-right font-medium">{item.quantity}</Table.Cell>
-								<Table.Cell class="text-right">
-									{#if item.listPrice && Number(item.listPrice) - Number(item.unitPrice) > 0.01}
-										<span class="line-through text-xs text-muted-foreground mr-1.5">{formatMoney(item.listPrice)}</span>
-										<span class="font-semibold text-emerald-700">{formatMoney(item.unitPrice)}</span>
-									{:else}
-										{formatMoney(item.unitPrice)}
-									{/if}
-								</Table.Cell>
-								<Table.Cell class="text-right font-semibold">
-									{formatMoney(Number(item.unitPrice) * item.quantity)}
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
+		{#if docMeta.isMock}
+			<div
+				class="mt-4 border border-dashed border-[#0D0D0F] bg-neutral-100 px-3 py-1.5 text-center text-[11px] font-bold tracking-widest uppercase text-[#0D0D0F]"
+			>
+				Comprobante de prueba — Sin validez fiscal
 			</div>
-		</div>
+		{/if}
 
-		<!-- Invoice Footer (Payments & Totals) -->
-		<div class="grid grid-cols-2 gap-6 pt-4 border-t">
+		<!-- Cliente y Metadatos del Pedido -->
+		<section class="mt-5 grid grid-cols-2 gap-6 border-b border-neutral-200 pb-5 text-sm">
+			<div>
+				<p class="text-[10px] font-bold uppercase tracking-widest text-neutral-500">Cliente</p>
+				<p class="mt-1 text-base font-bold leading-snug text-[#0D0D0F]">{clientDisplayName}</p>
+				{#if order.client.businessName && order.client.name && order.client.name !== order.client.businessName}
+					<p class="mt-0.5 text-xs text-neutral-600">Contacto: {order.client.name}</p>
+				{/if}
+				{#if order.client.cuit}
+					<p class="mt-0.5 text-xs font-mono text-neutral-600">CUIT: {order.client.cuit}</p>
+				{/if}
+			</div>
+
+			<div class="text-right space-y-1.5">
+				<div>
+					<p class="text-[10px] font-bold uppercase tracking-widest text-neutral-500">
+						Referencia de pedido
+					</p>
+					<p class="mt-0.5 text-sm font-mono font-semibold text-[#0D0D0F]">
+						#{docMeta.orderCode}
+					</p>
+				</div>
+				<div>
+					<p class="text-[10px] font-bold uppercase tracking-widest text-neutral-500">
+						Condición de pago
+					</p>
+					<p class="mt-0.5 text-xs font-medium text-neutral-800">{paymentSummary}</p>
+				</div>
+			</div>
+		</section>
+
+		<!-- Detalle de Productos -->
+		<section class="mt-5">
+			<table class="w-full border-collapse text-sm">
+				<thead>
+					<tr class="bg-[#0D0D0F] text-white">
+						<th
+							class="py-2.5 pl-3 pr-2 text-left text-[11px] font-bold uppercase tracking-wider"
+						>
+							Producto
+						</th>
+						<th
+							class="w-[12%] py-2.5 px-2 text-right text-[11px] font-bold uppercase tracking-wider"
+						>
+							Cant.
+						</th>
+						<th
+							class="w-[20%] py-2.5 px-2 text-right text-[11px] font-bold uppercase tracking-wider"
+						>
+							Precio Unit.
+						</th>
+						<th
+							class="w-[22%] py-2.5 pl-2 pr-3 text-right text-[11px] font-bold uppercase tracking-wider"
+						>
+							Importe
+						</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each order.items as item (item.id)}
+						<tr class="border-b border-neutral-200 align-top">
+							<td class="py-2.5 pl-3 pr-2 font-medium text-[#0D0D0F]">
+								{item.product.name}
+							</td>
+							<td class="py-2.5 px-2 text-right tabular-nums font-medium text-neutral-800">
+								{item.quantity}
+							</td>
+							<td class="py-2.5 px-2 text-right tabular-nums text-neutral-800">
+								{formatMoney(item.unitPrice)}
+							</td>
+							<td class="py-2.5 pl-2 pr-3 text-right tabular-nums font-semibold text-[#0D0D0F]">
+								{formatMoney(Number(item.unitPrice) * item.quantity)}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</section>
+
+		<!-- Pagos y Totales -->
+		<section class="mt-6 grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-6 items-start">
 			<div>
 				{#if paymentsToDisplay.length > 0}
-					<h3 class="font-semibold text-muted-foreground text-sm uppercase">Pagos Registrados</h3>
-					<div class="mt-2 space-y-1">
-						{#each paymentsToDisplay as payment}
-							<div class="flex justify-between max-w-xs text-sm">
-								<span class="font-medium">
-									{payment.method === 'TRANSFER' ? 'Transferencia Bancaria' : PAYMENT_LABELS[payment.method]}
+					<p class="text-[10px] font-bold uppercase tracking-widest text-neutral-500">
+						Pagos registrados
+					</p>
+					<div class="mt-2 space-y-1 max-w-xs text-xs">
+						{#each paymentsToDisplay as payment (payment.id)}
+							<div class="flex justify-between gap-4">
+								<span class="text-neutral-700">
+									{payment.method === 'TRANSFER'
+										? 'Transferencia bancaria'
+										: (PAYMENT_LABELS[payment.method] ?? payment.method)}
 								</span>
-								<span class="font-mono font-semibold">
+								<span class="tabular-nums font-semibold text-[#0D0D0F]">
 									{formatMoney(payment.amount)}
 								</span>
 							</div>
 						{/each}
 					</div>
 				{/if}
-				{#if order.notes}
-					<div class="mt-4">
-						<h3 class="font-semibold text-muted-foreground text-sm uppercase">Notas</h3>
-						<p class="text-sm mt-1 whitespace-pre-line text-muted-foreground">{order.notes}</p>
+
+				{#if issued?.cae}
+					<div class="mt-4 pt-3 border-t border-neutral-200 text-[11px] text-neutral-600 space-y-0.5">
+						<p class="font-mono">
+							<span class="font-semibold text-[#0D0D0F]">CAE:</span>
+							{issued.cae}
+						</p>
+						{#if issued.caeVto}
+							<p class="font-mono">
+								<span class="font-semibold text-[#0D0D0F]">Vto. CAE:</span>
+								{formatDate(issued.caeVto, 'UTC')}
+							</p>
+						{/if}
 					</div>
 				{/if}
 			</div>
-			<div class="flex flex-col items-end justify-start space-y-2">
-				<div class="flex justify-between w-full max-w-xs text-muted-foreground">
-					<span>Subtotal:</span>
-					<span class="font-mono">{formatMoney(order.subtotal)}</span>
-				</div>
-				<div class="flex justify-between w-full max-w-xs text-lg font-bold border-t pt-2 mt-2">
-					<span>Total General:</span>
-					<span class="font-mono text-primary text-xl">
+
+			<div class="sm:ml-auto print:ml-auto w-full sm:max-w-[270px] print:max-w-[270px] space-y-1.5 text-sm">
+				{#if discountInfo}
+					<div class="flex justify-between text-neutral-600">
+						<span>Subtotal lista</span>
+						<span class="tabular-nums">{formatMoney(discountInfo.listSubtotal)}</span>
+					</div>
+					<div class="flex justify-between font-medium text-[#0D0D0F]">
+						<span>Bonificación aplicada</span>
+						<span class="tabular-nums">−{formatMoney(discountInfo.discount)}</span>
+					</div>
+				{/if}
+
+				<div
+					class="flex items-baseline justify-between border-t-2 border-[#C8102E] pt-2.5 mt-2"
+				>
+					<span class="text-sm font-extrabold uppercase tracking-wider text-[#0D0D0F]">
+						Total
+					</span>
+					<span class="text-xl font-extrabold tabular-nums text-[#0D0D0F]">
 						{formatMoney(order.total)}
 					</span>
 				</div>
 			</div>
-		</div>
-	</div>
+		</section>
+
+		<!-- Conformidad de entrega (solo en Remito) -->
+		{#if docMeta.showReceivedConform}
+			<section class="mt-10 pt-5 border-t border-dashed border-neutral-300 text-xs text-neutral-600">
+				<p class="text-[10px] font-bold uppercase tracking-widest text-neutral-500 mb-6">
+					Recibí conforme
+				</p>
+				<div class="grid grid-cols-3 gap-6">
+					<div class="border-t border-neutral-400 pt-1.5 text-center">Firma</div>
+					<div class="border-t border-neutral-400 pt-1.5 text-center">Aclaración</div>
+					<div class="border-t border-neutral-400 pt-1.5 text-center">Observaciones / Fecha</div>
+				</div>
+			</section>
+		{/if}
+
+		<!-- Pie sobrio de contacto y recompra -->
+		<footer class="mt-8 border-t border-neutral-200 pt-3 text-center text-[11px] text-neutral-600">
+			<p>
+				Pedidos mayoristas por WhatsApp ·
+				<a
+					href={repeatOrderUrl}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="font-semibold text-[#0D0D0F] no-underline"
+				>
+					{WHOLESALE_WHATSAPP_DISPLAY}
+				</a>
+				· sededebebidas.com.ar
+			</p>
+			{#if settings?.ticketFooter}
+				<p class="mt-0.5 text-[10px] text-neutral-500">{settings.ticketFooter}</p>
+			{/if}
+		</footer>
+	</article>
 </div>
 
 <style>
+	@page {
+		size: A4;
+		margin: 12mm;
+	}
+
 	@media print {
-		/* Ocultar barra lateral y componentes no imprimibles */
-		:global(aside), :global([data-sidebar]) {
-			display: none !important;
-		}
-		
-		/* Optimizar contenedor de la página para impresión */
-		:global(body), :global(html) {
+		:global(body),
+		:global(html) {
 			background: white !important;
-			color: black !important;
+			color: #0d0d0f !important;
 			padding: 0 !important;
 			margin: 0 !important;
+			-webkit-print-color-adjust: exact !important;
+			print-color-adjust: exact !important;
 		}
 
 		#printable-invoice {
 			width: 100% !important;
 			max-width: 100% !important;
-			border: none !important;
-			box-shadow: none !important;
 			padding: 0 !important;
 			margin: 0 !important;
+		}
+
+		#printable-invoice thead {
+			display: table-header-group;
+		}
+
+		#printable-invoice tr,
+		#printable-invoice section,
+		#printable-invoice footer {
+			break-inside: avoid;
 		}
 	}
 </style>
