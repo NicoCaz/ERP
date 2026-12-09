@@ -75,7 +75,7 @@
 				placeholder="Ej. 10"
 			/>
 			<p class="text-xs text-muted-foreground">
-				Recargo fijo para todos los productos cuando el cliente paga con tarjeta. Se aplica automáticamente en caja y no se puede modificar desde allí.
+				Porcentaje sugerido por defecto cuando el cajero activa el recargo en caja (puede elegir 5%, 10%, 15% o cualquier otro % en cada venta).
 			</p>
 		</div>
 	</div>

@@ -138,6 +138,13 @@ export const posService = {
 
 	cancelCashMovement: (id: string) => cajaApi<CashMovement>(`/cash-sessions/movements/${id}/cancel`, {}),
 
-	createSale: (data: { items: PosSaleItem[]; payments: PosPayment[]; emitInvoice?: boolean; wholesale?: boolean; split?: boolean; cajaNumber?: number }) =>
-		cajaApi<SaleResponse>('/pos/sales', data)
+	createSale: (data: {
+		items: PosSaleItem[];
+		payments: PosPayment[];
+		emitInvoice?: boolean;
+		cardSurchargePercent?: number;
+		wholesale?: boolean;
+		split?: boolean;
+		cajaNumber?: number;
+	}) => cajaApi<SaleResponse>('/pos/sales', data)
 };

@@ -61,6 +61,7 @@ export const posService = {
       items: PosSaleItem[];
       payments: PosPayment[];
       emitInvoice?: boolean;
+      cardSurchargePercent?: number;
       wholesale?: boolean;
       split?: boolean;
       cajaNumber?: number;
@@ -175,11 +176,16 @@ export const posService = {
         with: { items: { orderBy: (item, { asc }) => asc(item.id) } },
         orderBy: (offer, { asc }) => [asc(offer.name), asc(offer.id)],
       });
-      const methods = new Set(input.payments.map((payment) => payment.method));
-      const paymentMode = methods.has('QR')
-        ? (methods.size === 1 ? 'QR' : 'MIXED')
-        : (methods.size > 1 || input.split === true ? 'SPLIT' : input.payments[0].method);
-      const { lines, total } = applyOffersToCart(cart, offers, paymentMode);
+      const activeMethods = [
+        ...new Set(
+          input.payments.filter((payment) => payment.amount > 0).map((payment) => payment.method),
+        ),
+      ];
+      const { lines, total } = applyOffersToCart(
+        cart,
+        offers,
+        activeMethods.length > 0 ? activeMethods : ['CASH'],
+      );
       const resolvedItems = lines.map((line) => {
         const base = byProduct.get(line.productId)!;
         return {
@@ -233,9 +239,8 @@ export const posService = {
       const paymentTotal = input.payments.reduce((sum, p) => sum + p.amount, 0);
       if (Math.abs(paymentTotal - total) > 0.001) throw PaymentMismatchError(total, paymentTotal);
 
-      // Recargo por tarjeta: fijo global de Settings (no modificable desde caja).
-      const settings = await tx.query.settings.findFirst();
-      const surchargePercent = settings ? parseCardSurchargePercent(settings.cardSurchargePercent) : 0;
+      // Recargo por tarjeta: opcional y variable por venta desde caja (0..100%).
+      const surchargePercent = parseCardSurchargePercent(input.cardSurchargePercent);
 
       for (const payment of input.payments) {
         const surcharge =

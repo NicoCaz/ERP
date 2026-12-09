@@ -106,7 +106,7 @@ export function offerAvailableStock(offer: any): number | null {
 export function applyOffersToCart(
   cart: CartLineLike[],
   offers: OfferLike[],
-  paymentMethod: string = 'CASH',
+  paymentMethod: string | string[] = 'CASH',
 ): { lines: PricedLine[]; applied: AppliedOffer[]; total: number } {
   // Cantidad disponible y precio base por producto (el carrito manda: si el cajero
   // editó el precio, la oferta se calcula sobre lo que él puso).
@@ -122,16 +122,20 @@ export function applyOffersToCart(
   const applied: AppliedOffer[] = [];
   const offerLines: PricedLine[] = [];
 
-  // ponytail: por defecto las ofertas solo aplican en CASH; si en el futuro
-  // la oferta trae paymentMethods, se respeta ese filtro. En cobro SPLIT
-  // (efectivo + tarjeta), solo aplica si la oferta admite ambos medios.
+  // ponytail: por defecto las ofertas solo aplican en CASH; si la oferta trae
+  // paymentMethods, tiene que admitir TODOS los medios activos en el cobro.
+  const requiredMethods = Array.isArray(paymentMethod)
+    ? paymentMethod.length > 0
+      ? paymentMethod
+      : ['CASH']
+    : paymentMethod === 'SPLIT'
+      ? ['CASH', 'CARD']
+      : [paymentMethod];
+
   const candidates = offers.filter((o) => {
     if (!o.items || o.items.length === 0) return false;
     const allowed = o.paymentMethods && o.paymentMethods.length > 0 ? o.paymentMethods : ['CASH'];
-    if (paymentMethod === 'SPLIT') {
-      return allowed.includes('CASH') && allowed.includes('CARD');
-    }
-    return allowed.includes(paymentMethod);
+    return requiredMethods.every((m) => allowed.includes(m));
   });
   // Un pase por oferta, ordenadas por ahorro unitario descendente.
   const ranked = candidates

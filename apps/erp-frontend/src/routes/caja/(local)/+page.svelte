@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageData } from './$types';
+	import { tick } from 'svelte';
 	import {
 		posService,
 		type PosProduct,
@@ -21,7 +22,11 @@
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { docNumber } from '$lib/day-report';
 	import { applyOffersToCart, effectiveOfferPrice, offerAvailableStock } from '$lib/pos-offers';
-	import { cashStatus } from '$lib/pos-cash';
+	import {
+		cashStatus,
+		computeCardSurcharge,
+		parseOptionalSurchargePercent
+	} from '$lib/pos-cash';
 	import { formatMoney, formatDateTime } from '$lib/format-price';
 	import { PAYMENT_LABELS } from '$lib/labels';
 	import ReceiptIcon from '@lucide/svelte/icons/receipt';
@@ -155,9 +160,20 @@
 	let payMode = $state<'CASH' | 'CARD' | 'QR' | 'SPLIT'>('CASH');
 	let cashReceived = $state('');
 	let cashInput = $state<HTMLInputElement | null>(null);
-	let splitCash = $state('');
-	let splitCard = $state('');
+	const SURCHARGE_PRESETS = [5, 10, 15] as const;
+	const SPLIT_PAIRS = [
+		{ id: 'CASH_CARD', first: 'CASH', second: 'CARD', label: 'Efectivo + Tarjeta' },
+		{ id: 'CASH_QR', first: 'CASH', second: 'QR', label: 'Efectivo + QR' },
+		{ id: 'CARD_QR', first: 'CARD', second: 'QR', label: 'Tarjeta + QR' }
+	] as const;
+	type SplitPairId = (typeof SPLIT_PAIRS)[number]['id'];
+
+	let splitPairId = $state<SplitPairId>('CASH_CARD');
+	let splitFirst = $state('');
+	let splitSecond = $state('');
 	let emitFactura = $state(false);
+	let applyCardSurcharge = $state(false);
+	let surchargePercentInput = $state('10');
 	let saleError = $state('');
 	let isSaving = $state(false);
 
@@ -215,12 +231,23 @@
 	// Aplican a ambos públicos (minorista y mayorista).
 	const offers = $derived(data.offers ?? []);
 
+	const splitPair = $derived(SPLIT_PAIRS.find((p) => p.id === splitPairId) ?? SPLIT_PAIRS[0]);
+	const roundCent = (n: number) => Math.round(n * 100) / 100;
+
 	// ponytail: por defecto las ofertas solo aplican en efectivo (CASH). Al abrir
-	// el modal de cobro, el medio seleccionado recalcula las ofertas aplicables.
-	const currentPaymentMethod = $derived(showPayModal ? payMode : 'CASH');
+	// el modal de cobro, los medios activos recalculan las ofertas aplicables.
+	const activePayMethods = $derived.by((): string | string[] => {
+		if (!showPayModal) return 'CASH';
+		if (payMode !== 'SPLIT') return payMode;
+		const a1 = parseFloat(splitFirst) || 0;
+		const a2 = parseFloat(splitSecond) || 0;
+		if (a1 > 0 && a2 <= 0) return [splitPair.first];
+		if (a2 > 0 && a1 <= 0) return [splitPair.second];
+		return [splitPair.first, splitPair.second];
+	});
 
 	// El carrito guarda SIEMPRE precio de lista. Estas son las líneas que se cobran.
-	const priced = $derived(applyOffersToCart(cart.items, offers as any, currentPaymentMethod));
+	const priced = $derived(applyOffersToCart(cart.items, offers as any, activePayMethods));
 	const chargedByProduct = $derived.by(() => {
 		const totals = new Map<string, number>();
 		for (const { productId, quantity, unitPrice } of priced.lines) {
@@ -233,35 +260,76 @@
 
 	const cashPriced = $derived(applyOffersToCart(cart.items, offers as any, 'CASH'));
 	const missingWholesaleCount = $derived(cart.items.filter((i) => missingWholesale(i.product)).length);
-	const hasExcludedCashOffers = $derived(currentPaymentMethod !== 'CASH' && cashPriced.applied.length > appliedOffers.length);
+	const isCashOnlyMethod = $derived(
+		activePayMethods === 'CASH' ||
+			(Array.isArray(activePayMethods) &&
+				activePayMethods.length === 1 &&
+				activePayMethods[0] === 'CASH')
+	);
+	const hasExcludedCashOffers = $derived(!isCashOnlyMethod && cashPriced.applied.length > appliedOffers.length);
 
 	const cartTotal = $derived(priced.total);
 	const cartItemCount = $derived(cart.items.reduce((sum, item) => sum + item.quantity, 0));
 
 	const cash = $derived(cashStatus(String(cashReceived ?? ''), cartTotal));
 
-	const splitRemaining = $derived(cartTotal - (parseFloat(splitCash) || 0) - (parseFloat(splitCard) || 0));
+	const splitRemaining = $derived(
+		cartTotal - (parseFloat(splitFirst) || 0) - (parseFloat(splitSecond) || 0)
+	);
 
-	const cardSurchargePercent = $derived(Number(settings.cardSurchargePercent) || 0);
+	const defaultSurchargePercent = $derived(Number(settings.cardSurchargePercent) || 10);
 
-	// Recargo sobre la porción cobrada con tarjeta.
+	const cardBaseAmount = $derived(
+		payMode === 'CARD'
+			? cartTotal
+			: payMode === 'SPLIT'
+				? splitPair.first === 'CARD'
+					? parseFloat(splitFirst) || 0
+					: splitPair.second === 'CARD'
+						? parseFloat(splitSecond) || 0
+						: 0
+				: 0
+	);
+
+	const needsSurchargeDecision = $derived(
+		payMode === 'CARD' ||
+			(payMode === 'SPLIT' && (splitPair.first === 'CARD' || splitPair.second === 'CARD'))
+	);
+
+	const surchargeParsed = $derived(
+		parseOptionalSurchargePercent(
+			needsSurchargeDecision && applyCardSurcharge,
+			surchargePercentInput
+		)
+	);
+
+	const activeSurchargePercent = $derived(surchargeParsed.percent);
+
+	// Recargo opcional y variable sobre la porción cobrada con tarjeta.
 	const cardSurcharge = $derived(
-		(payMode === 'CARD' ? cartTotal : payMode === 'SPLIT' ? parseFloat(splitCard) || 0 : 0) *
-			(cardSurchargePercent / 100)
+		computeCardSurcharge(
+			cardBaseAmount,
+			activeSurchargePercent,
+			needsSurchargeDecision && applyCardSurcharge && surchargeParsed.valid
+		)
 	);
 
 	const totalToCharge = $derived(cartTotal + cardSurcharge);
 
 	// Cobro 100% en efectivo. Solo en ese caso el operador decide el tipo de ticket;
 	// con cualquier tramo electrónico el servidor lo resuelve por su cuenta.
-	const isPureCash = $derived(payMode === 'CASH' || (payMode === 'SPLIT' && (parseFloat(splitCard) || 0) <= 0));
+	const isPureCash = $derived(
+		payMode === 'CASH' ||
+			(payMode === 'SPLIT' && splitPair.first === 'CASH' && (parseFloat(splitSecond) || 0) <= 0)
+	);
 
 	const canConfirmSale = $derived.by(() => {
 		if (cart.items.length === 0) return false;
+		if (needsSurchargeDecision && applyCardSurcharge && !surchargeParsed.valid) return false;
 		if (payMode === 'CASH') return cash.kind === 'exact' || cash.kind === 'change';
 		if (payMode === 'SPLIT') {
-			const c = parseFloat(splitCash) || 0;
-			const d = parseFloat(splitCard) || 0;
+			const c = parseFloat(splitFirst) || 0;
+			const d = parseFloat(splitSecond) || 0;
 			return Math.abs(c + d - cartTotal) < 0.01 && c >= 0 && d >= 0;
 		}
 		return true; // CARD / QR
@@ -360,8 +428,27 @@
 	function startPayment() {
 		if (cart.items.length === 0) return;
 		saleError = ''; payMode = 'CASH'; cashReceived = '';
-		splitCash = ''; splitCard = '';
-		emitFactura = false; showPayModal = true;
+		splitPairId = 'CASH_CARD'; splitFirst = ''; splitSecond = '';
+		emitFactura = false; applyCardSurcharge = false;
+		surchargePercentInput = String(defaultSurchargePercent);
+		showPayModal = true;
+	}
+
+	async function selectSplitPair(id: SplitPairId) {
+		splitPairId = id;
+		await tick();
+		if (splitFirst.trim() !== '') {
+			splitSecond = String(roundCent(Math.max(0, cartTotal - (parseFloat(splitFirst) || 0))));
+		}
+	}
+
+	function selectSurchargePreset(pct: number) {
+		if (applyCardSurcharge && surchargeParsed.valid && activeSurchargePercent === pct) {
+			applyCardSurcharge = false;
+			return;
+		}
+		surchargePercentInput = String(pct);
+		applyCardSurcharge = true;
 	}
 
 	function focusCashInput(e: Event) {
@@ -380,8 +467,8 @@
 		const payments: PosPayment[] =
 			payMode === 'SPLIT'
 				? [
-						{ method: 'CASH' as const, amount: parseFloat(splitCash) || 0 },
-						{ method: 'CARD' as const, amount: parseFloat(splitCard) || 0 }
+						{ method: splitPair.first, amount: parseFloat(splitFirst) || 0 },
+						{ method: splitPair.second, amount: parseFloat(splitSecond) || 0 }
 					].filter((p) => p.amount > 0)
 				: [{ method: payMode, amount: cartTotal }];
 
@@ -392,6 +479,8 @@
 				// Solo aplica al efectivo puro: el servidor ignora este flag cuando
 				// entra un cobro electrónico.
 				emitInvoice: isPureCash ? emitFactura : undefined,
+				cardSurchargePercent:
+					cardBaseAmount > 0 && applyCardSurcharge ? activeSurchargePercent : 0,
 				wholesale,
 				split: payMode === 'SPLIT',
 				cajaNumber: data.cajaNumber || 1,
@@ -824,14 +913,14 @@
 					<p class="text-xs text-gray-400">Total a cobrar</p>
 					<p class="text-3xl font-black text-white tabular-nums">{formatMoney(totalToCharge)}</p>
 					{#if cardSurcharge > 0}
-						<p class="text-[11px] text-amber-400">incluye recargo tarjeta {formatMoney(cardSurcharge)} ({cardSurchargePercent}%)</p>
+						<p class="text-[11px] text-amber-400">incluye recargo tarjeta {formatMoney(cardSurcharge)} ({activeSurchargePercent}%)</p>
 					{/if}
 				</div>
 				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
 					<button type="button" onclick={() => { payMode = 'CASH'; cashReceived = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Efectivo</button>
 					<button type="button" onclick={() => { payMode = 'CARD'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Tarjeta</button>
 					<button type="button" onclick={() => { payMode = 'QR'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'QR' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">QR</button>
-					<button type="button" onclick={() => { payMode = 'SPLIT'; splitCash = ''; splitCard = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Mixto</button>
+					<button type="button" onclick={() => { payMode = 'SPLIT'; splitFirst = ''; splitSecond = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Mixto</button>
 				</div>
 
 				{#if hasExcludedCashOffers}
@@ -864,7 +953,7 @@
 					<div class="rounded-lg bg-blue-50 p-4 text-center">
 						<p class="text-sm text-blue-700">Se cobrará <span class="font-bold">{formatMoney(totalToCharge)}</span> con tarjeta.</p>
 						{#if cardSurcharge > 0}
-							<p class="text-xs text-blue-500 mt-1">Base {formatMoney(cartTotal)} + recargo {cardSurchargePercent}% ({formatMoney(cardSurcharge)})</p>
+							<p class="text-xs text-blue-500 mt-1">Base {formatMoney(cartTotal)} + recargo {activeSurchargePercent}% ({formatMoney(cardSurcharge)})</p>
 						{/if}
 					</div>
 				{:else if payMode === 'QR'}
@@ -874,23 +963,123 @@
 					</div>
 				{:else}
 					<div class="space-y-3">
-						<div>
-							<label for="split-cash" class="mb-1 block text-xs font-medium text-gray-500">Efectivo</label>
-							<MoneyInput id="split-cash" bind:value={splitCash}
-								oninput={() => { splitCard = String(Math.max(0, cartTotal - (parseFloat(splitCash) || 0))); }} />
+						<div class="flex gap-1 rounded-lg bg-gray-100 p-1">
+							{#each SPLIT_PAIRS as pair (pair.id)}
+								<button
+									type="button"
+									onclick={() => selectSplitPair(pair.id)}
+									class="flex-1 rounded-md py-1.5 text-xs font-medium transition-colors {splitPairId ===
+									pair.id
+										? 'bg-white shadow text-gray-900'
+										: 'text-gray-500 hover:text-gray-700'}"
+								>
+									{pair.label}
+								</button>
+							{/each}
 						</div>
 						<div>
-							<label for="split-card" class="mb-1 block text-xs font-medium text-gray-500">Tarjeta</label>
-							<MoneyInput id="split-card" bind:value={splitCard}
-								oninput={() => { splitCash = String(Math.max(0, cartTotal - (parseFloat(splitCard) || 0))); }} />
+							<label for="split-first" class="mb-1 block text-xs font-medium text-gray-500">
+								{PAYMENT_LABELS[splitPair.first]}
+							</label>
+							<MoneyInput
+								id="split-first"
+								bind:value={splitFirst}
+								oninput={() => {
+									splitSecond = String(
+										roundCent(Math.max(0, cartTotal - (parseFloat(splitFirst) || 0)))
+									);
+								}}
+							/>
 						</div>
+						<div>
+							<label for="split-second" class="mb-1 block text-xs font-medium text-gray-500">
+								{PAYMENT_LABELS[splitPair.second]}
+							</label>
+							<MoneyInput
+								id="split-second"
+								bind:value={splitSecond}
+								oninput={() => {
+									splitFirst = String(
+										roundCent(Math.max(0, cartTotal - (parseFloat(splitSecond) || 0)))
+									);
+								}}
+							/>
+						</div>
+						{#if splitPair.second === 'QR'}
+							<p class="text-center text-xs text-violet-600">
+								Confirmá que el pago QR figure aprobado en la app antes de continuar.
+							</p>
+						{/if}
 						{#if Math.abs(splitRemaining) > 0.01}
 							<p class="text-center text-xs text-red-500">
 								{splitRemaining > 0 ? `Faltan ${formatMoney(splitRemaining)}` : `Sobran ${formatMoney(Math.abs(splitRemaining))}`}
 							</p>
 						{/if}
 						{#if cardSurcharge > 0}
-							<p class="text-center text-xs text-blue-600">Recargo tarjeta {cardSurchargePercent}%: {formatMoney(cardSurcharge)} → total {formatMoney(totalToCharge)}</p>
+							<p class="text-center text-xs text-blue-600">Recargo tarjeta {activeSurchargePercent}%: {formatMoney(cardSurcharge)} → total {formatMoney(totalToCharge)}</p>
+						{/if}
+					</div>
+				{/if}
+
+				{#if needsSurchargeDecision}
+					<div
+						class="mt-4 rounded-lg border p-3 transition-colors {applyCardSurcharge
+							? 'border-blue-300 bg-blue-50/60'
+							: 'border-gray-200'}"
+					>
+						<div class="flex items-center gap-2">
+							<label class="flex cursor-pointer items-center gap-2">
+								<input
+									type="checkbox"
+									bind:checked={applyCardSurcharge}
+									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+								/>
+								<span class="text-sm font-medium text-gray-700">Recargo tarjeta</span>
+							</label>
+
+							<div class="ml-auto flex items-center gap-1">
+								{#each SURCHARGE_PRESETS as pct (pct)}
+									{@const isSelected =
+										applyCardSurcharge && surchargeParsed.valid && activeSurchargePercent === pct}
+									<button
+										type="button"
+										onclick={() => selectSurchargePreset(pct)}
+										class="rounded-md border px-2 py-1 text-xs font-semibold transition-colors {isSelected
+											? 'border-blue-600 bg-blue-600 text-white'
+											: 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'}"
+									>
+										{pct}%
+									</button>
+								{/each}
+								<div class="relative flex items-center">
+									<input
+										type="number"
+										min="0"
+										max="100"
+										step="any"
+										aria-label="Porcentaje de recargo tarjeta"
+										value={surchargePercentInput}
+										oninput={(e) => {
+											surchargePercentInput = e.currentTarget.value;
+											applyCardSurcharge = e.currentTarget.value.trim() !== '';
+										}}
+										class="w-16 rounded-md border border-gray-300 bg-white py-1 pl-2 pr-5 text-right text-xs font-semibold tabular-nums focus:border-blue-500 focus:outline-none"
+									/>
+									<span class="pointer-events-none absolute right-1.5 text-[11px] text-gray-400">
+										%
+									</span>
+								</div>
+							</div>
+						</div>
+
+						{#if applyCardSurcharge && !surchargeParsed.valid}
+							<p class="mt-1.5 text-xs text-red-600">
+								Ingresá un porcentaje entre 0 y 100.
+							</p>
+						{:else if applyCardSurcharge && cardSurcharge > 0}
+							<p class="mt-1.5 text-right text-xs font-semibold tabular-nums text-blue-700">
+								+{formatMoney(cardSurcharge)} sobre {formatMoney(cardBaseAmount)} con tarjeta
+							</p>
 						{/if}
 					</div>
 				{/if}

@@ -118,6 +118,17 @@ describe('applyOffersToCart', () => {
 		const rSplitAmbas = applyOffersToCart([line('gambel', 2, 6000)], [promoAmbas], 'SPLIT');
 		assert.equal(rSplitAmbas.total, 10000);
 		assert.equal(rSplitAmbas.applied.length, 1);
+
+		// Efectivo + QR -> aplica si la oferta admite CASH y QR, pero NO si solo admite CASH+CARD
+		const promoCashQr = { ...gambelX2, id: 'o-cash-qr', paymentMethods: ['CASH', 'QR'] };
+		assert.equal(
+			applyOffersToCart([line('gambel', 2, 6000)], [promoCashQr], ['CASH', 'QR']).total,
+			10000
+		);
+		assert.equal(
+			applyOffersToCart([line('gambel', 2, 6000)], [promoAmbas], ['CASH', 'QR']).total,
+			12000
+		);
 	});
 	it('QTY_BREAK: a partir de cierta cantidad aplica el precio unitario a todas las unidades (ej. 15 x promo 10)', () => {
 		const escala10 = {
