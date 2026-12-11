@@ -29,107 +29,112 @@ let fakeLastNumber = 0;
 
 export const arcaService = {
   async emitFacturaC(orderId: string) {
-    const order = await db.query.orders.findFirst({
-      where: eq(schema.orders.id, orderId),
-      with: { client: true },
-    });
-    if (!order) throw OrderNotInvoiceableError(orderId);
-    if (order.status === 'CANCELLED') throw OrderNotInvoiceableError(orderId);
+    // One transaction per emission, with the order row locked, so two concurrent
+    // calls for the same order cannot both pass the "already ISSUED" check.
+    return db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT ${schema.orders.id} FROM ${schema.orders} WHERE ${schema.orders.id} = ${orderId} FOR UPDATE`);
+      const order = await tx.query.orders.findFirst({
+        where: eq(schema.orders.id, orderId),
+        with: { client: true },
+      });
+      if (!order) throw OrderNotInvoiceableError(orderId);
+      if (order.status === 'CANCELLED') throw OrderNotInvoiceableError(orderId);
 
-    const existingIssued = await db.query.invoices.findFirst({
-      where: and(eq(schema.invoices.orderId, orderId), eq(schema.invoices.status, 'ISSUED')),
-    });
-    if (existingIssued) throw new BusinessError(`Ya existe una factura emitida (ISSUED) para el pedido ${orderId}.`, 409, 'INVOICE_ALREADY_EXISTS');
+      const existingIssued = await tx.query.invoices.findFirst({
+        where: and(eq(schema.invoices.orderId, orderId), eq(schema.invoices.status, 'ISSUED')),
+      });
+      if (existingIssued) throw new BusinessError(`Ya existe una factura emitida (ISSUED) para el pedido ${orderId}.`, 409, 'INVOICE_ALREADY_EXISTS');
 
-    const puntoDeVenta = env.ARCA_PUNTO_DE_VENTA;
-    const cuit = env.ARCA_CUIT;
+      const puntoDeVenta = env.ARCA_PUNTO_DE_VENTA;
+      const cuit = env.ARCA_CUIT;
 
-    const docTipo =
-      order.client.cuit && order.client.cuit !== '00000000000' ? DOC_TIPO_CUIT : DOC_TIPO_CONSUMIDOR_FINAL;
-    const docNro = docTipo === DOC_TIPO_CUIT ? parseInt(order.client.cuit!, 10) : 0;
+      const docTipo =
+        order.client.cuit && order.client.cuit !== '00000000000' ? DOC_TIPO_CUIT : DOC_TIPO_CONSUMIDOR_FINAL;
+      const docNro = docTipo === DOC_TIPO_CUIT ? parseInt(order.client.cuit!, 10) : 0;
 
-    const importeTotal = Number(order.total);
-    const fechaComprobante = formatDate(new Date());
+      const importeTotal = Number(order.total);
+      const fechaComprobante = formatDate(new Date());
 
-    const [lastInvoice] = await db
-      .select({ max: sql<number | null>`max(${schema.invoices.numero})` })
-      .from(schema.invoices)
-      .where(
-        and(
-          eq(schema.invoices.puntoDeVenta, puntoDeVenta),
-          eq(schema.invoices.type, 'FACTURA_C'),
-          eq(schema.invoices.status, 'ISSUED'),
-        ),
-      );
+      const [lastInvoice] = await tx
+        .select({ max: sql<number | null>`max(${schema.invoices.numero})` })
+        .from(schema.invoices)
+        .where(
+          and(
+            eq(schema.invoices.puntoDeVenta, puntoDeVenta),
+            eq(schema.invoices.type, 'FACTURA_C'),
+            eq(schema.invoices.status, 'ISSUED'),
+          ),
+        );
 
-    const params = {
-      puntoDeVenta,
-      tipoComprobante: TIPO_COMPROBANTE_FACTURA_C,
-      concepto: CONCEPTO_PRODUCTOS,
-      docTipo,
-      docNro,
-      importeTotal,
-      importeNeto: importeTotal,
-      fechaComprobante,
-      ultimoNumero: lastInvoice?.max ?? 0,
-    };
-    const requestPayload = JSON.stringify(params);
-    let responsePayload: string | undefined;
-
-    try {
-      fakeLastNumber = Math.max(fakeLastNumber, params.ultimoNumero) + 1;
-      console.warn(
-        `[ARCA FAKE] Emitiendo CAE ficticio para PV ${puntoDeVenta}, comprobante #${fakeLastNumber}, importe $${importeTotal}`,
-      );
-      const vto = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
-      const result = {
-        cae: `99${Date.now()}${String(fakeLastNumber).padStart(4, '0')}`,
-        caeVto: formatDate(vto),
-        numero: fakeLastNumber,
-        resultado: 'A',
-        observaciones: 'CAE generado por adapter fake (desarrollo)',
+      const params = {
+        puntoDeVenta,
+        tipoComprobante: TIPO_COMPROBANTE_FACTURA_C,
+        concepto: CONCEPTO_PRODUCTOS,
+        docTipo,
+        docNro,
+        importeTotal,
+        importeNeto: importeTotal,
+        fechaComprobante,
+        ultimoNumero: lastInvoice?.max ?? 0,
       };
-      responsePayload = JSON.stringify(result);
+      const requestPayload = JSON.stringify(params);
+      let responsePayload: string | undefined;
 
-      const [invoice] = await db
-        .insert(schema.invoices)
-        .values({
-          orderId,
-          type: 'FACTURA_C',
-          status: 'ISSUED',
-          puntoDeVenta,
-          numero: result.numero,
-          cae: result.cae,
-          caeVto: new Date(vto.getFullYear(), vto.getMonth(), vto.getDate()),
-          cuit,
-          importeTotal: String(importeTotal),
-          arcaRequest: requestPayload,
-          arcaResponse: responsePayload,
-          arcaErrorMsg: null,
-          isMock: true,
-        })
-        .returning();
-      return invoice;
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Error desconocido';
-      console.error(`Error al solicitar CAE para order ${orderId}: ${errorMsg}`);
+      try {
+        fakeLastNumber = Math.max(fakeLastNumber, params.ultimoNumero) + 1;
+        console.warn(
+          `[ARCA FAKE] Emitiendo CAE ficticio para PV ${puntoDeVenta}, comprobante #${fakeLastNumber}, importe $${importeTotal}`,
+        );
+        const vto = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+        const result = {
+          cae: `99${Date.now()}${String(fakeLastNumber).padStart(4, '0')}`,
+          caeVto: formatDate(vto),
+          numero: fakeLastNumber,
+          resultado: 'A',
+          observaciones: 'CAE generado por adapter fake (desarrollo)',
+        };
+        responsePayload = JSON.stringify(result);
 
-      const [invoice] = await db
-        .insert(schema.invoices)
-        .values({
-          orderId,
-          type: 'FACTURA_C',
-          status: 'ERROR',
-          puntoDeVenta,
-          cuit,
-          importeTotal: String(importeTotal),
-          arcaRequest: requestPayload,
-          arcaResponse: responsePayload,
-          arcaErrorMsg: errorMsg,
-          isMock: true,
-        })
-        .returning();
-      return invoice;
-    }
+        const [invoice] = await tx.transaction((sp) => sp
+          .insert(schema.invoices)
+          .values({
+            orderId,
+            type: 'FACTURA_C',
+            status: 'ISSUED',
+            puntoDeVenta,
+            numero: result.numero,
+            cae: result.cae,
+            caeVto: new Date(vto.getFullYear(), vto.getMonth(), vto.getDate()),
+            cuit,
+            importeTotal: String(importeTotal),
+            arcaRequest: requestPayload,
+            arcaResponse: responsePayload,
+            arcaErrorMsg: null,
+            isMock: true,
+          })
+          .returning());
+        return invoice;
+      } catch (err) {
+        const errorMsg = err instanceof Error ? err.message : 'Error desconocido';
+        console.error(`Error al solicitar CAE para order ${orderId}: ${errorMsg}`);
+
+        const [invoice] = await tx
+          .insert(schema.invoices)
+          .values({
+            orderId,
+            type: 'FACTURA_C',
+            status: 'ERROR',
+            puntoDeVenta,
+            cuit,
+            importeTotal: String(importeTotal),
+            arcaRequest: requestPayload,
+            arcaResponse: responsePayload,
+            arcaErrorMsg: errorMsg,
+            isMock: true,
+          })
+          .returning();
+        return invoice;
+      }
+    });
   },
 };

@@ -16,6 +16,7 @@
 	import { enhance } from '$app/forms';
 
 	let { data, form } = $props();
+	let facturando = $state(false);
 	const order = $derived(data.order);
 	const settings = $derived(data.settings);
 	const paymentsToDisplay = $derived(order.payments.filter((p) => p.method !== 'ACCOUNT'));
@@ -95,8 +96,18 @@
 		</form>
 
 		{#if canInvoice}
-			<form method="POST" action="?/facturar" use:enhance>
-				<Button type="submit" variant="outline">Facturar</Button>
+			<form
+				method="POST"
+				action="?/facturar"
+				use:enhance={() => {
+					facturando = true;
+					return async ({ update }) => {
+						await update();
+						facturando = false;
+					};
+				}}
+			>
+				<Button type="submit" variant="outline" disabled={facturando}>{facturando ? 'Facturando...' : 'Facturar'}</Button>
 			</form>
 		{/if}
 

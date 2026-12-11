@@ -9,6 +9,7 @@
 	import { formatMoney } from "$lib/format-price";
 
 	let { data, form } = $props();
+	let submitting = $state(false);
 </script>
 
 <PageHeader
@@ -69,7 +70,18 @@
 
 		<div class="rounded-md border p-6 bg-card">
 			<h3 class="font-bold text-lg mb-4">Registrar Pago</h3>
-			<form method="POST" action="?/registerPayment" class="space-y-4">
+			<form
+				method="POST"
+				action="?/registerPayment"
+				class="space-y-4"
+				use:enhance={() => {
+					submitting = true;
+					return async ({ update }) => {
+						await update();
+						submitting = false;
+					};
+				}}
+			>
 				{#if form?.success}
 					<div class="p-3 rounded-md bg-green-50 text-green-700 text-xs font-semibold border border-green-200">
 						Pago registrado exitosamente.
@@ -87,7 +99,7 @@
 					<label for="payment-desc" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Descripción</label>
 					<Input type="text" id="payment-desc" name="description" placeholder="Ej: Pago de cuenta corriente" />
 				</div>
-				<Button type="submit" class="w-full">Registrar Pago</Button>
+				<Button type="submit" class="w-full" disabled={submitting}>{submitting ? "Registrando..." : "Registrar Pago"}</Button>
 			</form>
 		</div>
 	</div>
