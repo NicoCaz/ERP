@@ -23,6 +23,7 @@
 		"movimientos": "Movimientos",
 		"compras": "Ingreso de Mercadería",
 		"valorizado": "Stock Valorizado",
+		"reposicion": "Reposición",
 		"ventas": "Ventas",
 		"pedidos": "Pedidos",
 		"resumen": "Cierre Diario",

@@ -90,7 +90,8 @@
 						{ title: "Ingreso de Mercadería", url: "/inventario/compras" },
 						{ title: "Ajuste Manual", url: "/inventario/ajuste" },
 						{ title: "Movimientos", url: "/inventario/movimientos" },
-						{ title: "Stock Valorizado", url: "/inventario/valorizado" }
+						{ title: "Stock Valorizado", url: "/inventario/valorizado" },
+						{ title: "Reposición", url: "/inventario/reposicion" }
 					]
 				}
 			]
