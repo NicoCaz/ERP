@@ -1,7 +1,8 @@
 import bcrypt from 'bcrypt';
-import { asc, eq, getTableColumns } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
+import { userChangeError } from '$lib/user-role-policy';
 
 type UserRole = (typeof schema.userRoleEnum.enumValues)[number];
 
@@ -25,18 +26,42 @@ export const usersService = {
     return user;
   },
 
-  async update(id: string, data: { role?: UserRole; isActive?: boolean; password?: string }) {
+  /** `actor` is the session user; role/activation changes are checked against the role policy. */
+  async update(
+    id: string,
+    data: { role?: UserRole; isActive?: boolean; password?: string },
+    actor: { id: string; role: string }
+  ) {
     const patch: Record<string, unknown> = { updatedAt: new Date() };
     if (data.role !== undefined) patch.role = data.role;
     if (data.isActive !== undefined) patch.isActive = data.isActive;
     if (data.password) patch.passwordHash = await bcrypt.hash(data.password, 10);
 
-    const [updated] = await db
-      .update(schema.users)
-      .set(patch)
-      .where(eq(schema.users.id, id))
-      .returning(USER_COLUMNS);
-    if (!updated) throw new BusinessError('Usuario no encontrado.', 404, 'USER_NOT_FOUND');
-    return updated;
+    return db.transaction(async (tx) => {
+      if (data.role !== undefined || data.isActive !== undefined) {
+        // Lock the active owners first so two concurrent demotions cannot both see "2 owners left".
+        const owners = await tx
+          .select({ id: schema.users.id })
+          .from(schema.users)
+          .where(and(eq(schema.users.role, 'PROPIETARIO'), eq(schema.users.isActive, true)))
+          .for('update');
+        const [target] = await tx
+          .select({ id: schema.users.id, role: schema.users.role, isActive: schema.users.isActive })
+          .from(schema.users)
+          .where(eq(schema.users.id, id))
+          .for('update');
+        if (!target) throw new BusinessError('Usuario no encontrado.', 404, 'USER_NOT_FOUND');
+        const denied = userChangeError(actor, target, data, owners.length);
+        if (denied) throw new BusinessError(denied, 403, 'USER_CHANGE_FORBIDDEN');
+      }
+
+      const [updated] = await tx
+        .update(schema.users)
+        .set(patch)
+        .where(eq(schema.users.id, id))
+        .returning(USER_COLUMNS);
+      if (!updated) throw new BusinessError('Usuario no encontrado.', 404, 'USER_NOT_FOUND');
+      return updated;
+    });
   },
 };

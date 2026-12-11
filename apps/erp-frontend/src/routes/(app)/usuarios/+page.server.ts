@@ -8,7 +8,7 @@ import type { PageServerLoad, Actions } from './$types';
 
 const createSchema = z.object({
 	username: z.string().min(1),
-	password: z.string().min(1),
+	password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres.'),
 	role: z.enum(ROLES)
 });
 const passwordSchema = z.object({
@@ -18,7 +18,7 @@ const passwordSchema = z.object({
 const roleSchema = z.object({ id: z.string().uuid(), role: z.enum(ROLES) });
 const toggleSchema = z.object({ id: z.string().uuid(), isActive: z.enum(['true', 'false']) });
 
-/** Un BusinessError (usuario duplicado, no encontrado) vuelve como mensaje; el resto sigue de largo. */
+/** Un BusinessError (usuario duplicado, no encontrado, cambio no permitido) vuelve como mensaje; el resto sigue de largo. */
 async function save(fn: () => Promise<unknown>, key: 'error' | 'createError' | 'passwordError') {
 	try {
 		await fn();
@@ -36,7 +36,11 @@ export const actions: Actions = {
 	create: async ({ request, locals }) => {
 		requireAdmin(locals);
 		const parsed = createSchema.safeParse(Object.fromEntries(await request.formData()));
-		if (!parsed.success) return fail(400, { createError: 'Todos los campos son obligatorios.' });
+		if (!parsed.success) {
+			return fail(400, {
+				createError: parsed.error.flatten().fieldErrors.password?.[0] ?? 'Todos los campos son obligatorios.'
+			});
+		}
 		return save(() => usersService.create(parsed.data), 'createError');
 	},
 
@@ -47,7 +51,7 @@ export const actions: Actions = {
 			return fail(400, { passwordError: parsed.error.flatten().fieldErrors.password?.[0] ?? 'Datos inválidos.' });
 		}
 		const { id, password } = parsed.data;
-		return save(() => usersService.update(id, { password }), 'passwordError');
+		return save(() => usersService.update(id, { password }, locals.user!), 'passwordError');
 	},
 
 	role: async ({ request, locals }) => {
@@ -55,7 +59,7 @@ export const actions: Actions = {
 		const parsed = roleSchema.safeParse(Object.fromEntries(await request.formData()));
 		if (!parsed.success) return fail(400, { error: 'Rol inválido.' });
 		const { id, role } = parsed.data;
-		return save(() => usersService.update(id, { role }), 'error');
+		return save(() => usersService.update(id, { role }, locals.user!), 'error');
 	},
 
 	toggle: async ({ request, locals }) => {
@@ -63,6 +67,6 @@ export const actions: Actions = {
 		const parsed = toggleSchema.safeParse(Object.fromEntries(await request.formData()));
 		if (!parsed.success) return fail(400, { error: 'Datos inválidos.' });
 		const { id, isActive } = parsed.data;
-		return save(() => usersService.update(id, { isActive: isActive === 'true' }), 'error');
+		return save(() => usersService.update(id, { isActive: isActive === 'true' }, locals.user!), 'error');
 	}
 };

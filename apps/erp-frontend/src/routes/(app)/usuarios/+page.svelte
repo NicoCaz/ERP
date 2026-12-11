@@ -8,7 +8,7 @@
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import ActiveBadge from "$lib/components/active-badge.svelte";
-	import { ROLES } from "$lib/labels";
+	import { ROLES, ROLE_LABELS } from "$lib/labels";
 	import { formatDate } from "$lib/format-price";
 
 	let { data, form } = $props();
@@ -57,17 +57,30 @@
 				<Table.Row>
 					<Table.Cell class="font-medium">{user.username}</Table.Cell>
 					<Table.Cell>
-						<form method="POST" action="?/role" use:enhance>
+						<form
+							method="POST"
+							action="?/role"
+							use:enhance={({ formElement }) => async ({ result, update }) => {
+								await update();
+								// A rejected change leaves data untouched, so put the select back by hand.
+								if (result.type === "failure") (formElement.elements.namedItem("role") as HTMLSelectElement).value = user.role;
+							}}
+						>
 							<input type="hidden" name="id" value={user.id} />
 							<select
 								name="role"
 								aria-label="Rol de {user.username}"
 								class="rounded-md border border-input bg-background px-2 py-1 text-sm"
 								value={user.role}
-								onchange={(e) => e.currentTarget.form?.requestSubmit()}
+								onchange={(e) => {
+									const select = e.currentTarget;
+									const label = ROLE_LABELS[select.value] ?? select.value;
+									if (confirm(`¿Cambiar el rol de ${user.username} a ${label}?`)) select.form?.requestSubmit();
+									else select.value = user.role;
+								}}
 							>
 								{#each ROLES as role}
-									<option value={role}>{role}</option>
+									<option value={role}>{ROLE_LABELS[role] ?? role}</option>
 								{/each}
 							</select>
 						</form>
@@ -124,7 +137,7 @@
 				</div>
 				<div class="space-y-2">
 					<label for="new-password" class="text-sm font-medium">Contraseña</label>
-					<Input id="new-password" name="password" type="password" placeholder="••••••••" required />
+					<Input id="new-password" name="password" type="password" placeholder="••••••••" required minlength={6} />
 				</div>
 				<div class="space-y-2">
 					<label for="new-role" class="text-sm font-medium">Rol</label>
@@ -135,7 +148,7 @@
 						class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
 					>
 						{#each ROLES as role}
-							<option value={role}>{role}</option>
+							<option value={role}>{ROLE_LABELS[role] ?? role}</option>
 						{/each}
 					</select>
 				</div>
