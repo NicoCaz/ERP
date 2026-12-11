@@ -9,7 +9,11 @@ export const productSchema = z.object({
 		.string({ required_error: 'Debe seleccionar una categoría válida' })
 		.uuid('Debe seleccionar una categoría válida'),
 	unitLabel: z.string().min(1, 'Definí la unidad (ej. unidad, caja, kg)').default('unidad'),
-	price: z.coerce.number().min(0, 'El precio no puede ser negativo').default(0),
+	// blank must fail, never coerce to $0
+	price: z.preprocess(
+		(v) => (v === '' ? undefined : v),
+		z.coerce.number({ invalid_type_error: 'Ingresá el precio minorista' }).positive('El precio debe ser mayor a 0')
+	),
 	// vacío = no tocar el precio mayorista (sin el preprocess, '' se coerciona a 0)
 	wholesalePrice: z.preprocess(
 		(v) => (v === '' ? undefined : v),

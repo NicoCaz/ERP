@@ -15,7 +15,7 @@
 		errors,
 		categories,
 		skuCheck,
-		price = $bindable(values.price ?? 0),
+		price = $bindable(values.price ?? ""),
 		updatedAt
 	}: {
 		values: {

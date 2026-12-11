@@ -29,7 +29,11 @@
 
 	let costInput = $state(0);
 	let marginInput = $state(30);
-	const suggestedPrice = $derived(costInput > 0 && marginInput >= 0 ? costInput / (1 - marginInput / 100) : null);
+	// margin on sale price: >= 100 would divide by zero or go negative
+	const marginValid = $derived(marginInput != null && marginInput >= 0 && marginInput < 100);
+	const suggestedPrice = $derived(costInput > 0 && marginValid ? costInput / (1 - marginInput / 100) : null);
+	// Enter in the calculator must not submit the product form
+	const noSubmit = (e: KeyboardEvent) => e.key === "Enter" && e.preventDefault();
 </script>
 
 <PageHeader
@@ -66,13 +70,16 @@
 			<div class="grid grid-cols-2 gap-4 items-end">
 				<div class="space-y-1">
 					<label for="cost-input" class="text-sm font-medium">Costo ($)</label>
-					<Input id="cost-input" type="number" step="0.01" bind:value={costInput} placeholder="0.00" />
+					<Input id="cost-input" type="number" step="0.01" bind:value={costInput} placeholder="0.00" onkeydown={noSubmit} />
 				</div>
 				<div class="space-y-1">
-					<label for="margin-input" class="text-sm font-medium">Margen (%)</label>
-					<Input id="margin-input" type="number" step="0.1" bind:value={marginInput} placeholder="30" />
+					<label for="margin-input" class="text-sm font-medium">Margen sobre venta (%)</label>
+					<Input id="margin-input" type="number" step="0.1" bind:value={marginInput} placeholder="30" onkeydown={noSubmit} />
 				</div>
 			</div>
+			{#if !marginValid}
+				<p class="text-sm text-destructive">El margen debe ser de 0 a menos de 100%.</p>
+			{/if}
 			{#if suggestedPrice !== null}
 				<div class="flex items-center gap-4 p-3 rounded-md bg-muted">
 					<span class="text-sm">Precio sugerido: <strong>{formatMoney(suggestedPrice)}</strong></span>
