@@ -7,7 +7,7 @@
 	import { formatDate, formatMoney } from "$lib/format-price";
 	import { ROUTE_STATUS } from "../../route-status";
 
-	let { data } = $props();
+	let { data, form } = $props();
 	const route = $derived(data.route);
 	const status = $derived(ROUTE_STATUS[route.status] ?? ROUTE_STATUS.CANCELLED);
 
@@ -29,6 +29,7 @@
 				aria-label="Estado de la ruta"
 				class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
 				value={route.status}
+				disabled={route.status === 'COMPLETED' || route.status === 'CANCELLED'}
 				onchange={(e) => e.currentTarget.form?.submit()}
 			>
 				{#each Object.entries(ROUTE_STATUS) as [value, s] (value)}
@@ -43,6 +44,12 @@
 		</Button>
 	</div>
 </PageHeader>
+
+{#if form?.error}
+	<p class="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 print:hidden" role="alert">
+		{form.error}
+	</p>
+{/if}
 
 <div class="grid grid-cols-1 md:grid-cols-3 gap-6" id="printable-area">
 	<!-- Route Info Card -->

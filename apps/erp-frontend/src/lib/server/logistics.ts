@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { db, schema, type DB, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { parseLocalDate } from './date';
@@ -18,6 +18,25 @@ async function assertModifiable(q: DB | Tx, routeId: string) {
   const route = await q.query.deliveryRoutes.findFirst({ where: eq(schema.deliveryRoutes.id, routeId) });
   if (!route) throw RouteNotFoundError();
   if (route.status === 'COMPLETED' || route.status === 'CANCELLED') throw RouteNotModifiableError();
+}
+
+async function assignOrdersTx(tx: Tx, routeId: string, orderIds: string[]) {
+  for (const orderId of orderIds) {
+    const order = await tx.query.orders.findFirst({ where: eq(schema.orders.id, orderId) });
+    if (!order) continue;
+
+    if (order.deliveryRouteId && order.deliveryRouteId !== routeId) throw new BusinessError(`El pedido ${orderId} ya está asignado a otra hoja de ruta`, 409, 'ORDER_ALREADY_IN_ROUTE');
+    if (order.status !== 'CONFIRMED') throw new BusinessError(
+      `El pedido ${orderId} no está confirmado y no puede asignarse a una hoja de ruta`,
+      409,
+      'ORDER_NOT_CONFIRMED',
+    );
+
+    await tx
+      .update(schema.orders)
+      .set({ deliveryRouteId: routeId, updatedAt: new Date() })
+      .where(eq(schema.orders.id, orderId));
+  }
 }
 
 export const driverService = {
@@ -41,18 +60,24 @@ export const driverService = {
 };
 
 export const deliveryRouteService = {
-  async create(data: { date: string; driverId: string; vehiclePlate?: string; notes?: string }) {
-    const [route] = await db
-      .insert(schema.deliveryRoutes)
-      .values({
-        date: parseLocalDate(data.date),
-        driverId: data.driverId,
-        vehiclePlate: data.vehiclePlate,
-        notes: data.notes,
-        status: 'PENDING',
-      })
-      .returning();
-    return route;
+  async create(
+    data: { date: string; driverId: string; vehiclePlate?: string; notes?: string },
+    orderIds: string[] = [],
+  ) {
+    return db.transaction(async (tx) => {
+      const [route] = await tx
+        .insert(schema.deliveryRoutes)
+        .values({
+          date: parseLocalDate(data.date),
+          driverId: data.driverId,
+          vehiclePlate: data.vehiclePlate,
+          notes: data.notes,
+          status: 'PENDING',
+        })
+        .returning();
+      await assignOrdersTx(tx, route.id, orderIds);
+      return route;
+    });
   },
 
   async findAll(filters: { page?: number; limit?: number } = {}) {
@@ -96,6 +121,14 @@ export const deliveryRouteService = {
           .where(and(eq(schema.orders.deliveryRouteId, id), eq(schema.orders.status, 'CONFIRMED')));
       }
 
+      // Release undelivered orders so they show up again as unassigned.
+      if (status === 'CANCELLED') {
+        await tx
+          .update(schema.orders)
+          .set({ deliveryRouteId: null, updatedAt: new Date() })
+          .where(and(eq(schema.orders.deliveryRouteId, id), ne(schema.orders.status, 'DELIVERED')));
+      }
+
       return updated;
     });
   },
@@ -103,23 +136,7 @@ export const deliveryRouteService = {
   async assignOrders(routeId: string, orderIds: string[]) {
     return db.transaction(async (tx) => {
       await assertModifiable(tx, routeId);
-
-      for (const orderId of orderIds) {
-        const order = await tx.query.orders.findFirst({ where: eq(schema.orders.id, orderId) });
-        if (!order) continue;
-
-        if (order.deliveryRouteId && order.deliveryRouteId !== routeId) throw new BusinessError(`El pedido ${orderId} ya está asignado a otra hoja de ruta`, 409, 'ORDER_ALREADY_IN_ROUTE');
-        if (order.status !== 'CONFIRMED') throw new BusinessError(
-          `El pedido ${orderId} no está confirmado y no puede asignarse a una hoja de ruta`,
-          409,
-          'ORDER_NOT_CONFIRMED',
-        );
-
-        await tx
-          .update(schema.orders)
-          .set({ deliveryRouteId: routeId, updatedAt: new Date() })
-          .where(eq(schema.orders.id, orderId));
-      }
+      await assignOrdersTx(tx, routeId, orderIds);
 
       return tx.query.deliveryRoutes.findFirst({
         where: eq(schema.deliveryRoutes.id, routeId),
@@ -131,9 +148,12 @@ export const deliveryRouteService = {
   async removeOrder(routeId: string, orderId: string) {
     await assertModifiable(db, routeId);
 
-    await db
+    const removed = await db
       .update(schema.orders)
       .set({ deliveryRouteId: null, updatedAt: new Date() })
-      .where(eq(schema.orders.id, orderId));
+      .where(and(eq(schema.orders.id, orderId), eq(schema.orders.deliveryRouteId, routeId)))
+      .returning({ id: schema.orders.id });
+    if (removed.length === 0)
+      throw new BusinessError('El pedido no pertenece a esta hoja de ruta', 409, 'ORDER_NOT_IN_ROUTE');
   },
 };

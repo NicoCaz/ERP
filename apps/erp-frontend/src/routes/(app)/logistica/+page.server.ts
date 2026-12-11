@@ -74,17 +74,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			const route = await deliveryRouteService.create({
-				date,
-				driverId,
-				vehiclePlate,
-				notes
-			});
-
-			if (orderIds.length > 0) {
-				await deliveryRouteService.assignOrders(route.id, orderIds);
-			}
-
+			await deliveryRouteService.create({ date, driverId, vehiclePlate, notes }, orderIds);
 			return { success: true };
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al crear hoja de ruta.' });

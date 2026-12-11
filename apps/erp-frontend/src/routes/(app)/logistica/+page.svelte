@@ -13,7 +13,7 @@
 	import { ROUTE_STATUS } from "./route-status";
 
 	// El paginado de hojas de ruta es server-side.
-	let { data } = $props();
+	let { data, form } = $props();
 
 	let activeTab = $state<'routes' | 'drivers'>('routes');
 	let showCreateRoute = $state(false);
@@ -35,6 +35,12 @@
 		</Button>
 	{/if}
 </PageHeader>
+
+{#if form?.error}
+	<p class="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 print:hidden" role="alert">
+		{form.error}
+	</p>
+{/if}
 
 <!-- Tabs -->
 <div class="flex space-x-2 border-b mb-6">
