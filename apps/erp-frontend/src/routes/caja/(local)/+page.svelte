@@ -55,6 +55,14 @@
 
 	const settings = $derived(data.settings);
 
+	// On a failed session read keep the last known session so the ticket in progress stays visible;
+	// the next focus reload (invalidateAll) recovers.
+	let knownSession: PageData['session'] = null;
+	const session = $derived.by(() => {
+		if (!data.sessionError) knownSession = data.session;
+		return knownSession;
+	});
+
 	// --- Estado ---
 	let consultarPrecio = $state(false);
 	function toggleConsultarPrecio() {
@@ -573,7 +581,11 @@
 <!-- Re-carga al volver el foco: el POS queda abierto todo el día y así ve las ofertas nuevas. -->
 <svelte:window onkeydown={handleGlobalKeydown} onfocus={() => invalidateAll()} />
 
-{#if !data.session}
+{#if data.sessionError}
+	<div role="status" class="pointer-events-none fixed top-12 left-1/2 z-50 -translate-x-1/2 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 shadow-sm print:hidden">{data.sessionError}</div>
+{/if}
+
+{#if !session}
 	<CajaOpenScreen title={`Abrir Caja ${data.cajaNumber || 1}`} cajaNumber={data.cajaNumber || 1} />
 
 {:else if activeMovementVoucher}

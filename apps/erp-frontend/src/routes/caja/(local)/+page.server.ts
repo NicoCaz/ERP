@@ -21,8 +21,14 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 
 	// Los .catch mantienen la caja en pie si la base parpadea: el POS re-carga en cada foco
 	// de ventana y un error acá tiraría la pantalla de error con el ticket a medio armar.
+	// A failed session read is reported as sessionError, never as "no session": the page keeps
+	// the last known session instead of showing "Abrir Caja".
+	let sessionError = null as string | null;
 	const [session, settings, offers] = await Promise.all([
-		cashSessionService.getActive('LOCAL', cajaNumber).catch(() => null),
+		cashSessionService.getActive('LOCAL', cajaNumber).catch(() => {
+			sessionError = 'No se pudo leer la caja. Reintentando…';
+			return null;
+		}),
 		settingsService.getSettings().catch(() => ({
 			businessName: 'Sede de Bebidas',
 			address: null,
@@ -33,7 +39,7 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 		offersService.getOffers(false).catch(() => [])
 	]);
 
-	return { session, settings, offers, cajaNumber };
+	return { session, sessionError, settings, offers, cajaNumber };
 };
 
 export const actions = {
