@@ -577,7 +577,7 @@
 					</div>
 					<div class="space-y-1">
 						<label for="scale-qty" class="text-xs text-muted-foreground">Cantidad mínima (umbral)</label>
-						<Input id="scale-qty" type="number" bind:value={selectedScaleQuantity} min="1" />
+						<Input id="scale-qty" type="number" bind:value={selectedScaleQuantity} min="1" onkeydown={onEnter(() => document.getElementById("scale-price")?.focus())} />
 					</div>
 					<div class="space-y-1">
 						<label for="scale-price" class="text-xs text-muted-foreground">Precio total por esa cantidad ($)</label>
