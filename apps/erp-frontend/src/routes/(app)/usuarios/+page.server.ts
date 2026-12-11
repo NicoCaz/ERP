@@ -41,7 +41,7 @@ export const actions: Actions = {
 				createError: parsed.error.flatten().fieldErrors.password?.[0] ?? 'Todos los campos son obligatorios.'
 			});
 		}
-		return save(() => usersService.create(parsed.data), 'createError');
+		return save(() => usersService.create(parsed.data, locals.user!), 'createError');
 	},
 
 	password: async ({ request, locals }) => {

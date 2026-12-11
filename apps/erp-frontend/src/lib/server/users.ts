@@ -2,7 +2,7 @@ import bcrypt from 'bcrypt';
 import { and, asc, eq, getTableColumns } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
-import { userChangeError } from '$lib/user-role-policy';
+import { userChangeError, userCreateError } from '$lib/user-role-policy';
 
 type UserRole = (typeof schema.userRoleEnum.enumValues)[number];
 
@@ -14,7 +14,9 @@ export const usersService = {
     return db.select(USER_COLUMNS).from(schema.users).orderBy(asc(schema.users.createdAt));
   },
 
-  async create(data: { username: string; password: string; role: UserRole }) {
+  async create(data: { username: string; password: string; role: UserRole }, actor: { id: string; role: string }) {
+    const denied = userCreateError(actor, data.role);
+    if (denied) throw new BusinessError(denied, 403, 'USER_CHANGE_FORBIDDEN');
     const existing = await db.query.users.findFirst({ where: eq(schema.users.username, data.username) });
     if (existing) throw new BusinessError('El nombre de usuario ya existe.', 409, 'DUPLICATE_USERNAME');
 
@@ -38,12 +40,14 @@ export const usersService = {
     if (data.password) patch.passwordHash = await bcrypt.hash(data.password, 10);
 
     return db.transaction(async (tx) => {
-      if (data.role !== undefined || data.isActive !== undefined) {
-        // Lock the active owners first so two concurrent demotions cannot both see "2 owners left".
+      {
+        // Every change (role, activation, password) goes through the policy.
+        // Lock the active owners first, in id order, so two concurrent demotions cannot both see "2 owners left".
         const owners = await tx
           .select({ id: schema.users.id })
           .from(schema.users)
           .where(and(eq(schema.users.role, 'PROPIETARIO'), eq(schema.users.isActive, true)))
+          .orderBy(asc(schema.users.id))
           .for('update');
         const [target] = await tx
           .select({ id: schema.users.id, role: schema.users.role, isActive: schema.users.isActive })

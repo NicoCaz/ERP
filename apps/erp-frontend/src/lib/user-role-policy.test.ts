@@ -1,7 +1,7 @@
 // Run with (Node >= 22.6): node --test-reporter=tap src/lib/user-role-policy.test.ts
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { userChangeError } from './user-role-policy.ts';
+import { userChangeError, userCreateError } from './user-role-policy.ts';
 
 const owner = { id: 'o1', role: 'PROPIETARIO' };
 const admin = { id: 'a1', role: 'ADMIN' };
@@ -46,5 +46,21 @@ describe('userChangeError', () => {
 	});
 	it('rejects a non-owner deactivating an owner', () => {
 		assert.match(userChangeError(admin, otherOwner, { isActive: false }, 2) ?? '', /propietario/i);
+	});
+	it('rejects a non-owner resetting an owner password', () => {
+		assert.match(userChangeError(admin, otherOwner, { password: 'secret1' }, 2) ?? '', /propietario/i);
+	});
+
+	it('lets an ADMIN reset a cashier password (previous behavior)', () => {
+		assert.equal(userChangeError(admin, cashier, { password: 'secret1' }, 1), null);
+	});
+
+	it('rejects a non-owner creating an owner', () => {
+		assert.match(userCreateError(admin, 'PROPIETARIO') ?? '', /propietario/i);
+	});
+
+	it('lets an ADMIN create a cashier and an owner create an owner', () => {
+		assert.equal(userCreateError(admin, 'CAJERO_LOCAL'), null);
+		assert.equal(userCreateError(owner, 'PROPIETARIO'), null);
 	});
 });
