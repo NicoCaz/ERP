@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { db, schema, type DB, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { endOfDay } from './date';
@@ -247,19 +247,20 @@ export const inventoryService = {
           columns: { name: true, sku: true },
           with: {
             prices: defaultTier
-              ? { where: eq(schema.productPrices.priceTierId, defaultTier.id), limit: 1 }
-              : { limit: 1 },
+              ? { where: eq(schema.productPrices.priceTierId, defaultTier.id), orderBy: asc(schema.productPrices.id), limit: 1 }
+              : { orderBy: asc(schema.productPrices.id), limit: 1 },
           },
         },
       },
     });
-    // Same price rule as each row below: default tier price, else any price, else 0.
+    // Same price rule as each row: the default tier price (or the first price when there is
+    // no default tier), ordered by id so both pick the same row; 0 when missing.
     const tierFilter = defaultTier ? sql`and ${schema.productPrices.priceTierId} = ${defaultTier.id}` : sql``;
     const [{ total, totalCostValue, totalSaleValue }] = await db
       .select({
         total: count(),
         totalCostValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * ${schema.inventory.avgCost}), 0)`,
-        totalSaleValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * coalesce((select ${schema.productPrices.price} from ${schema.productPrices} where ${schema.productPrices.productId} = ${schema.inventory.productId} ${tierFilter} limit 1), 0)), 0)`,
+        totalSaleValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * coalesce((select ${schema.productPrices.price} from ${schema.productPrices} where ${schema.productPrices.productId} = ${schema.inventory.productId} ${tierFilter} order by ${schema.productPrices.id} limit 1), 0)), 0)`,
       })
       .from(schema.inventory);
 

@@ -28,7 +28,12 @@ async function assertModifiable(tx: Tx, routeId: string) {
 
 async function assignOrdersTx(tx: Tx, routeId: string, orderIds: string[]) {
   for (const orderId of orderIds) {
-    const order = await tx.query.orders.findFirst({ where: eq(schema.orders.id, orderId) });
+    // Lock the order row so a concurrent cancel or another route assignment waits for this one.
+    const [order] = await tx
+      .select({ status: schema.orders.status, deliveryRouteId: schema.orders.deliveryRouteId })
+      .from(schema.orders)
+      .where(eq(schema.orders.id, orderId))
+      .for('update');
     if (!order) continue;
 
     if (order.deliveryRouteId && order.deliveryRouteId !== routeId) throw new BusinessError(`El pedido ${orderId} ya está asignado a otra hoja de ruta`, 409, 'ORDER_ALREADY_IN_ROUTE');
