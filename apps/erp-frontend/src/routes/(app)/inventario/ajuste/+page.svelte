@@ -13,10 +13,12 @@
 
 	let productId = $state("");
 	// Al elegir producto se precarga su costo promedio actual; se puede pisar a mano.
-	let avgCost = $derived.by(() => {
+	const originalAvgCost = $derived.by(() => {
 		const product = data.products.find((p) => p.id === productId);
 		return product ? Number(product.inventory?.avgCost ?? 0) : undefined;
 	});
+	let avgCost = $derived(originalAvgCost);
+	let submitting = $state(false);
 </script>
 
 <PageHeader
@@ -26,7 +28,16 @@
 />
 
 <div class="max-w-xl">
-	<form method="POST" use:enhance class="space-y-6">
+	<form
+		method="POST"
+		use:enhance={() => {
+			submitting = true;
+			return async ({ update }) => {
+				await update();
+				submitting = false;
+			};
+		}}
+		class="space-y-6">
 		{#if form?.error}
 			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
 				{form.error}
@@ -49,13 +60,26 @@
 				<FieldError errors={form?.errors} name="productId" />
 			</div>
 
-			<div class="space-y-2">
-				<div class="space-y-1">
-					<Label for="quantity">Cantidad *</Label>
-					<p class="text-muted-foreground text-xs">Usá valores positivos para ingresos y negativos para egresos.</p>
+			<div class="grid grid-cols-2 gap-4">
+				<div class="space-y-2">
+					<Label for="direction">Tipo *</Label>
+					<select
+						id="direction"
+						name="direction"
+						class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+						value={form?.values?.direction ?? "OUT"}
+						{...invalid(form?.errors, "direction")}
+					>
+						<option value="OUT">Egreso (resta stock)</option>
+						<option value="IN">Ingreso (suma stock)</option>
+					</select>
+					<FieldError errors={form?.errors} name="direction" />
 				</div>
-				<Input id="quantity" name="quantity" type="number" value={form?.values?.quantity ?? ""} placeholder="Ej: -5" required {...invalid(form?.errors, "quantity")} />
-				<FieldError errors={form?.errors} name="quantity" />
+				<div class="space-y-2">
+					<Label for="quantity">Cantidad *</Label>
+					<Input id="quantity" name="quantity" type="number" min="1" step="1" value={form?.values?.quantity ?? ""} placeholder="Ej: 5" required {...invalid(form?.errors, "quantity")} />
+					<FieldError errors={form?.errors} name="quantity" />
+				</div>
 			</div>
 
 			<div class="space-y-2">
@@ -65,7 +89,8 @@
 						Modificá este valor si deseás corregir el costo promedio ponderado actual del producto.
 					</p>
 				</div>
-				<Input id="avgCost" name="avgCost" type="number" step="0.01" bind:value={avgCost} placeholder="Ej: 1200.00" {...invalid(form?.errors, "avgCost")} />
+				<!-- Only submitted when edited: an untouched field must not trigger a cost correction. -->
+				<Input id="avgCost" name={avgCost !== originalAvgCost ? "avgCost" : undefined} type="number" step="0.01" bind:value={avgCost} placeholder="Ej: 1200.00" {...invalid(form?.errors, "avgCost")} />
 				<FieldError errors={form?.errors} name="avgCost" />
 			</div>
 
@@ -78,7 +103,7 @@
 
 		<div class="flex justify-end gap-4">
 			<Button variant="outline" href="/inventario">Cancelar</Button>
-			<Button type="submit">Procesar Ajuste</Button>
+			<Button type="submit" disabled={submitting}>{submitting ? "Procesando..." : "Procesar Ajuste"}</Button>
 		</div>
 	</form>
 </div>

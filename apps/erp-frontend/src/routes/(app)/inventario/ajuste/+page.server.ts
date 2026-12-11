@@ -6,10 +6,9 @@ import type { PageServerLoad, Actions } from './$types';
 
 const adjustStockSchema = z.object({
 	productId: z.string({ required_error: 'Debes seleccionar un producto' }).uuid('Debes seleccionar un producto'),
-	quantity: z.coerce
-		.number()
-		.int('Debe ser un número entero')
-		.refine((val) => val !== 0, 'La cantidad no puede ser cero'),
+	direction: z.enum(['IN', 'OUT'], { message: 'Elegí ingreso o egreso' }),
+	// Always positive; the server applies the sign from `direction`.
+	quantity: z.coerce.number().int('Debe ser un número entero').positive('La cantidad debe ser mayor a cero'),
 	reference: z.string().min(5, 'Indicá un motivo (min. 5 caracteres)').max(500, 'Demasiado largo'),
 	// vacío = no tocar el costo promedio
 	avgCost: z.preprocess(
@@ -31,25 +30,12 @@ export const actions: Actions = {
 		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 
 		try {
-			const { avgCost, ...adjustData } = parsed.data;
-			const userId = locals.user?.id;
-
-			// 1. Process adjustment
-			await inventoryService.adjustStock(adjustData, userId);
-
-			// 2. If avgCost is specified and differs from current, update it
-			if (avgCost !== undefined) {
-				const currentInventory = await inventoryService.getByProductId(adjustData.productId);
-				const currentAvgCost = currentInventory ? Number(currentInventory.avgCost) : 0;
-
-				if (avgCost !== currentAvgCost) {
-					await inventoryService.setAvgCost(
-						adjustData.productId,
-						{ avgCost, reason: adjustData.reference },
-						userId
-					);
-				}
-			}
+			const { direction, quantity, ...rest } = parsed.data;
+			// Stock change and avg cost correction run in one transaction.
+			await inventoryService.adjustStock(
+				{ ...rest, quantity: direction === 'OUT' ? -quantity : quantity },
+				locals.user?.id
+			);
 		} catch (err) {
 			return fail(400, {
 				values,

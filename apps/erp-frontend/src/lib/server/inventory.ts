@@ -23,6 +23,30 @@ export const ProductNotInInventoryError = (productId: string) =>
 const get = (q: DB | Tx, productId: string) =>
   q.query.inventory.findFirst({ where: eq(schema.inventory.productId, productId) });
 
+/** Sets avgCost and logs a COST_CORRECTION movement. Run inside db.transaction. */
+async function applyAvgCost(tx: Tx, productId: string, data: { avgCost: number; reason: string }, userId?: string) {
+  const inv = await get(tx, productId);
+  if (!inv) throw ProductNotInInventoryError(productId);
+
+  const updated = await tx
+    .update(schema.inventory)
+    .set({ avgCost: String(data.avgCost), version: inv.version + 1, updatedAt: new Date() })
+    .where(and(eq(schema.inventory.productId, productId), eq(schema.inventory.version, inv.version)))
+    .returning();
+  if (updated.length === 0) throw StockConflictError(productId);
+
+  await tx.insert(schema.stockMovements).values({
+    productId,
+    type: 'COST_CORRECTION',
+    quantity: 0,
+    unitCost: String(data.avgCost),
+    reference: data.reason,
+    userId,
+  });
+
+  return updated[0];
+}
+
 export const inventoryService = {
   /** Descuenta stock atómicamente con optimistic locking. Crea un StockMovement SALE por producto. Run inside db.transaction. */
   async decrementStock(
@@ -112,28 +136,7 @@ export const inventoryService = {
   },
 
   async setAvgCost(productId: string, data: { avgCost: number; reason: string }, userId?: string) {
-    return db.transaction(async (tx) => {
-      const inv = await get(tx, productId);
-      if (!inv) throw ProductNotInInventoryError(productId);
-
-      const updated = await tx
-        .update(schema.inventory)
-        .set({ avgCost: String(data.avgCost), version: inv.version + 1, updatedAt: new Date() })
-        .where(and(eq(schema.inventory.productId, productId), eq(schema.inventory.version, inv.version)))
-        .returning();
-      if (updated.length === 0) throw StockConflictError(productId);
-
-      await tx.insert(schema.stockMovements).values({
-        productId,
-        type: 'COST_CORRECTION',
-        quantity: 0,
-        unitCost: String(data.avgCost),
-        reference: data.reason,
-        userId,
-      });
-
-      return updated[0];
-    });
+    return db.transaction((tx) => applyAvgCost(tx, productId, data, userId));
   },
 
   async findPurchases(filters: { page?: number; limit?: number; from?: string; to?: string } = {}) {
@@ -274,7 +277,11 @@ export const inventoryService = {
     return { data, total, page, limit, totalCostValue: Number(totalCostValue).toFixed(2) };
   },
 
-  async adjustStock(data: { productId: string; quantity: number; reference: string }, userId?: string) {
+  /** Stock adjustment; if avgCost is given and differs from the current one, it is corrected in the same transaction. */
+  async adjustStock(
+    data: { productId: string; quantity: number; reference: string; avgCost?: number },
+    userId?: string,
+  ) {
     return db.transaction(async (tx) => {
       const isPositive = data.quantity > 0;
       if (isPositive) {
@@ -306,6 +313,10 @@ export const inventoryService = {
           reference: data.reference,
           userId,
         });
+      }
+
+      if (data.avgCost !== undefined && data.avgCost !== (await inventoryService.getAvgCost(tx, data.productId))) {
+        await applyAvgCost(tx, data.productId, { avgCost: data.avgCost, reason: data.reference }, userId);
       }
 
       const recent = await tx.query.stockMovements.findFirst({

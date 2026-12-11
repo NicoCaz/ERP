@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
+	import { enhance } from "$app/forms";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import * as Table from "$lib/components/ui/table/index.js";
@@ -55,6 +56,17 @@
 		});
 		lastProductIds = items.map((i) => i.productId);
 	});
+
+	let submitting = $state(false);
+
+	// Enter inside a row input must not submit the whole purchase: move to the next field instead.
+	function nextFieldOnEnter(e: KeyboardEvent) {
+		if (e.key !== 'Enter') return;
+		e.preventDefault();
+		const input = e.currentTarget as HTMLInputElement;
+		const fields = [...(input.form?.querySelectorAll<HTMLElement>('input:not([type=hidden])') ?? [])];
+		fields[fields.indexOf(input) + 1]?.focus();
+	}
 
 	function addItem() {
 		items = [...items, { productId: '', quantity: '', unitCost: '' }];
@@ -144,7 +156,18 @@
 </PageHeader>
 
 <div class="max-w-5xl space-y-6">
-	<form method="POST" class="space-y-6">
+	<form
+		method="POST"
+		class="space-y-6"
+		use:enhance={() => {
+			submitting = true;
+			return async ({ update }) => {
+				// Keep the loaded rows and reference when the server rejects the purchase.
+				await update({ reset: false });
+				submitting = false;
+			};
+		}}
+	>
 		{#if form?.error}
 			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
 				{form.error}
@@ -229,6 +252,7 @@
 											placeholder="Cant."
 											class="text-right h-8"
 											bind:value={item.quantity}
+											onkeydown={nextFieldOnEnter}
 											required
 										/>
 									</Table.Cell>
@@ -241,6 +265,7 @@
 											placeholder="Costo"
 											class="text-right h-8 font-mono"
 											bind:value={item.unitCost}
+											onkeydown={nextFieldOnEnter}
 											required
 										/>
 									</Table.Cell>
@@ -283,7 +308,9 @@
 
 		<div class="flex justify-end gap-4">
 			<Button variant="outline" href="/inventario/compras">Cancelar</Button>
-			<Button type="submit" size="lg" class="font-semibold">Guardar Compra</Button>
+			<Button type="submit" size="lg" class="font-semibold" disabled={submitting}>
+				{submitting ? "Guardando..." : "Guardar Compra"}
+			</Button>
 		</div>
 	</form>
 </div>
