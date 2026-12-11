@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from "$app/forms";
+	import { tick } from "svelte";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Label } from "$lib/components/ui/label/index.js";
@@ -65,6 +66,7 @@
 		const ref = mayoristaPrice(prod);
 		selectedListPrice = ref;
 		selectedPrice = ref;
+		tick().then(() => (document.getElementById("product-qty") as HTMLInputElement | null)?.focus());
 	});
 
 	function addToCart() {
@@ -89,22 +91,37 @@
 		selectedQuantity = 1;
 		selectedPrice = 0;
 		selectedListPrice = 0;
+		// The combobox remounts its input after a reset; wait for that before refocusing.
+		setTimeout(() => document.getElementById("product-select")?.focus());
 	}
+
+	function addOnEnter(e: KeyboardEvent) {
+		if (e.key !== "Enter") return;
+		e.preventDefault();
+		addToCart();
+	}
+
+	const selectAll = (e: FocusEvent) => (e.currentTarget as HTMLInputElement).select();
+
+	const paymentLabels: Record<string, string> = {
+		CASH: "Efectivo",
+		TRANSFER: "Transferencia",
+		CARD: "Tarjeta",
+		QR: "QR"
+	};
 
 	function removeFromCart(productId: string) {
 		cart = cart.filter(i => i.product.id !== productId);
 	}
 </script>
 
-<PageHeader title="Nueva Venta (B2B)" description="Armado de pedido a Cuenta Corriente." back="/ventas/pedidos" />
+<PageHeader title="Nueva venta" description="Cargá cliente, productos y cobro." back="/ventas/pedidos" />
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-	<!-- Columna Izquierda: Selección -->
-	<div class="lg:col-span-2 space-y-6">
-		
-		<form method="POST" use:enhance id="order-form">
+<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+	<div class="space-y-3 lg:col-span-2">
+		<form method="POST" use:enhance id="order-form" class="space-y-2 rounded-md border bg-card p-3">
 			{#if form?.error}
-				<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium mb-4">
+				<div class="rounded-md border border-destructive/20 bg-destructive/10 p-2 text-sm font-medium text-destructive">
 					{form.error}
 				</div>
 			{/if}
@@ -112,196 +129,210 @@
 
 			<input type="hidden" name="cartJson" value={cartJson} />
 
-			<div class="border rounded-md p-6 space-y-4 bg-card mb-6">
-				<h3 class="font-bold text-lg border-b pb-2">
-					<label for="clientId">1. Seleccionar Cliente</label>
-				</h3>
-				<div class="space-y-2">
+			<div class="grid grid-cols-12 items-start gap-2">
+				<div class="col-span-12 space-y-1 md:col-span-5">
+					<Label for="clientId" class="text-xs">Cliente *</Label>
 					<EntityCombobox
 						id="clientId"
 						name="clientId"
 						value={form?.values?.clientId ?? ""}
 						items={clientItems}
-						placeholder="Escribí nombre o CUIT..."
+						placeholder="Nombre o CUIT..."
 						emptyText="No se encontró el cliente."
 						required
 						{...invalid(form?.errors, "clientId")}
 					/>
 					<FieldError errors={form?.errors} name="clientId" />
 				</div>
-			</div>
 
-			<div class="border rounded-md p-6 space-y-4 bg-card mb-6">
-				<h3 class="font-bold text-lg border-b pb-2">
-					<label for="notes">2. Notas del Pedido</label>
-				</h3>
-				<div class="space-y-2">
-					<Input id="notes" name="notes" value={form?.values?.notes ?? ""} placeholder="Observaciones de entrega..." {...invalid(form?.errors, "notes")} />
-					<FieldError errors={form?.errors} name="notes" />
+				<div class="col-span-6 space-y-1 md:col-span-3">
+					<Label for="paymentMethod" class="text-xs">Medio de pago *</Label>
+					<select
+						id="paymentMethod"
+						name="paymentMethod"
+						class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+						bind:value={paymentMethod}
+						{...invalid(form?.errors, "paymentMethod")}
+					>
+						<option value="CASH">Efectivo</option>
+						<option value="TRANSFER">Transferencia</option>
+						<option value="CARD">Tarjeta débito/crédito</option>
+						<option value="QR">QR</option>
+						<option value="ACCOUNT">Cuenta corriente</option>
+					</select>
+					<FieldError errors={form?.errors} name="paymentMethod" />
+				</div>
+
+				<div class="col-span-6 space-y-1 md:col-span-2">
+					<Label for="status" class="text-xs">Estado *</Label>
+					<select
+						id="status"
+						name="status"
+						class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+						value={form?.values?.status ?? "CONFIRMED"}
+						{...invalid(form?.errors, "status")}
+					>
+						<option value="CONFIRMED">Confirmado</option>
+						<option value="PENDING">Borrador</option>
+						<option value="DELIVERED">Entregado</option>
+					</select>
+					<FieldError errors={form?.errors} name="status" />
+				</div>
+
+				<div class="col-span-12 pt-5 text-xs md:col-span-2">
+					{#if invoice === 'optional'}
+						<label class="flex items-center gap-2 text-sm">
+							<input type="checkbox" name="emitInvoice" class="h-4 w-4 rounded border-input" checked={form?.values?.emitInvoice === 'on'} />
+							Factura C
+						</label>
+					{:else if invoice === 'always'}
+						<span class="text-muted-foreground">Se factura (C)</span>
+					{:else}
+						<span class="text-muted-foreground">No se factura</span>
+					{/if}
 				</div>
 			</div>
 
-			<div class="border rounded-md p-6 bg-card mb-6">
-				<h3 class="font-bold text-lg border-b pb-2">3. Cobranza y Estado</h3>
-				<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-					<div class="space-y-2">
-						<Label for="paymentMethod">Medio de Pago *</Label>
-						<select
-							id="paymentMethod"
-							name="paymentMethod"
-							class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-							bind:value={paymentMethod}
-							{...invalid(form?.errors, "paymentMethod")}
-						>
-							<option value="CASH">Efectivo (Pago al Contado)</option>
-							<option value="TRANSFER">Transferencia Bancaria</option>
-							<option value="CARD">Tarjeta de Débito/Crédito</option>
-							<option value="QR">QR</option>
-							<option value="ACCOUNT">Cuenta Corriente (A Plazo)</option>
-						</select>
-						<FieldError errors={form?.errors} name="paymentMethod" />
-						{#if invoice === 'optional'}
-							<label class="flex items-center gap-2 pt-1 text-sm">
-								<input type="checkbox" name="emitInvoice" class="h-4 w-4 rounded border-input" checked={form?.values?.emitInvoice === 'on'} />
-								Emitir Factura C
-							</label>
-						{:else if invoice === 'always'}
-							<p class="pt-1 text-sm text-muted-foreground">Tarjeta y QR se facturan siempre (Factura C).</p>
-						{:else}
-							<p class="pt-1 text-sm text-muted-foreground">Transferencia y cuenta corriente no se facturan.</p>
-						{/if}
-					</div>
-
-					<div class="space-y-2">
-						<Label for="status">Estado del Pedido *</Label>
-						<select
-							id="status"
-							name="status"
-							class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-							value={form?.values?.status ?? "CONFIRMED"}
-							{...invalid(form?.errors, "status")}
-						>
-							<option value="CONFIRMED">Confirmado (Listo para Despacho)</option>
-							<option value="PENDING">Borrador (Pendiente)</option>
-							<option value="DELIVERED">Entregado</option>
-						</select>
-						<FieldError errors={form?.errors} name="status" />
-					</div>
-				</div>
+			<div class="space-y-1">
+				<Input
+					id="notes"
+					name="notes"
+					class="h-8"
+					value={form?.values?.notes ?? ""}
+					placeholder="Notas de entrega (opcional)"
+					aria-label="Notas del pedido"
+					onkeydown={(e) => e.key === "Enter" && e.preventDefault()}
+					{...invalid(form?.errors, "notes")}
+				/>
+				<FieldError errors={form?.errors} name="notes" />
 			</div>
 		</form>
 
-		<div class="border rounded-md p-6 space-y-4 bg-card">
-			<h3 class="font-bold text-lg border-b pb-2">4. Agregar Productos</h3>
-			<div class="flex items-end gap-2">
-				<div class="flex-1 space-y-1">
-					<label for="product-select" class="text-sm font-medium">Producto</label>
-					<EntityCombobox
-						id="product-select"
-						bind:value={selectedProductId}
-						items={productItems}
-						placeholder="Escribí SKU o nombre..."
-						emptyText="No se encontró el producto."
-					/>
-				</div>
-				<div class="w-24 space-y-1">
-					<label for="product-qty" class="text-sm font-medium">Cant.</label>
-					<Input id="product-qty" type="number" bind:value={selectedQuantity} min="1" />
-				</div>
-				<div class="w-36 space-y-1">
-					<label for="product-price" class="text-sm font-medium">Precio mayorista ($)</label>
-					<Input id="product-price" type="number" step="0.01" bind:value={selectedPrice} min="0" />
-					{#if selectedProductId}
-						<p class="text-[0.7rem] text-muted-foreground">
-							{#if selectedListPrice > 0}
-								Lista: {formatMoney(selectedListPrice)} — podés cambiarlo
-							{:else}
-								Sin precio mayorista cargado
-							{/if}
-						</p>
-					{/if}
-				</div>
-				<Button onclick={addToCart} disabled={!selectedProductId}>
-					<PlusIcon class="h-4 w-4 mr-2" /> Agregar
-				</Button>
+		<!-- Outside the form on purpose: Enter here adds a line instead of submitting the order. -->
+		<div class="flex items-end gap-2 rounded-md border bg-card p-3">
+			<div class="flex-1 space-y-1">
+				<label for="product-select" class="text-xs font-medium">Producto</label>
+				<EntityCombobox
+					id="product-select"
+					bind:value={selectedProductId}
+					items={productItems}
+					placeholder="SKU, código o nombre..."
+					emptyText="No se encontró el producto."
+				/>
 			</div>
+			<div class="w-20 space-y-1">
+				<label for="product-qty" class="text-xs font-medium">Cant.</label>
+				<Input id="product-qty" class="h-8" type="number" bind:value={selectedQuantity} min="1" onfocus={selectAll} onkeydown={addOnEnter} />
+			</div>
+			<div class="w-28 space-y-1">
+				<label for="product-price" class="text-xs font-medium" title={selectedListPrice > 0 ? `Lista: ${formatMoney(selectedListPrice)}` : undefined}>
+					Precio ($)
+				</label>
+				<Input id="product-price" class="h-8" type="number" step="0.01" bind:value={selectedPrice} min="0" onfocus={selectAll} onkeydown={addOnEnter} />
+			</div>
+			<Button class="h-8" onclick={addToCart} disabled={!selectedProductId}>
+				<PlusIcon class="mr-1 h-4 w-4" /> Agregar
+			</Button>
 		</div>
+		{#if selectedProductId}
+			<p class="-mt-2 px-1 text-xs text-muted-foreground">
+				{#if selectedListPrice > 0}
+					Precio mayorista de lista: {formatMoney(selectedListPrice)} — podés cambiarlo. Enter agrega.
+				{:else}
+					Sin precio mayorista cargado. Enter agrega.
+				{/if}
+			</p>
+		{/if}
 
-	</div>
-
-	<!-- Columna Derecha: Carrito -->
-	<div class="border rounded-md bg-card flex flex-col h-fit sticky top-6">
-		<div class="p-4 border-b bg-muted/50 rounded-t-md">
-			<h3 class="font-bold text-lg">Resumen del Pedido</h3>
-		</div>
-		
-		<div class="p-0 overflow-y-auto max-h-[400px]">
+		<div class="rounded-md border bg-card">
 			<Table.Root>
+				<Table.Header>
+					<Table.Row>
+						<Table.Head>Producto</Table.Head>
+						<Table.Head class="w-24">Cant.</Table.Head>
+						<Table.Head class="text-right">P. unit.</Table.Head>
+						<Table.Head class="text-right">Subtotal</Table.Head>
+						<Table.Head class="w-10"></Table.Head>
+					</Table.Row>
+				</Table.Header>
 				<Table.Body>
-					{#each cart as item}
+					{#each cart as item (item.product.id)}
 						<Table.Row>
-							<Table.Cell class="py-3">
-								<div class="font-medium text-sm">{item.product.name}</div>
-								<div class="text-xs text-muted-foreground">
-									{item.quantity} x {formatMoney(charged(item.unitPrice))}
-									{#if item.listPrice > 0 && Math.abs(item.unitPrice - item.listPrice) > 0.009}
-										<span class="text-amber-700"> (lista {formatMoney(item.listPrice)})</span>
-									{/if}
-									{#if surchargePct}
-										<span class="text-blue-700"> (+{surchargePct}% reparto)</span>
-									{/if}
-								</div>
+							<Table.Cell class="py-1.5 text-sm">
+								<div class="font-medium">{item.product.name}</div>
+								{#if item.listPrice > 0 && Math.abs(item.unitPrice - item.listPrice) > 0.009}
+									<div class="text-xs text-amber-700">lista {formatMoney(item.listPrice)}</div>
+								{/if}
 							</Table.Cell>
-							<Table.Cell class="text-right font-bold py-3">
+							<Table.Cell class="py-1.5">
+								<Input
+									type="number"
+									min="1"
+									class="h-7 w-20"
+									aria-label={`Cantidad de ${item.product.name}`}
+									bind:value={item.quantity}
+									onfocus={selectAll}
+									onchange={() => {
+										if (!(item.quantity > 0)) item.quantity = 1;
+									}}
+								/>
+							</Table.Cell>
+							<Table.Cell class="py-1.5 text-right text-sm">
+								{formatMoney(charged(item.unitPrice))}
+								{#if surchargePct}
+									<div class="text-xs text-blue-700">+{surchargePct}% reparto</div>
+								{/if}
+							</Table.Cell>
+							<Table.Cell class="py-1.5 text-right text-sm font-bold">
 								{formatMoney(item.quantity * charged(item.unitPrice))}
 							</Table.Cell>
-							<Table.Cell class="w-10 py-3">
-								<Button variant="ghost" size="icon" class="h-8 w-8 text-destructive" onclick={() => removeFromCart(item.product.id)}>
+							<Table.Cell class="py-1.5">
+								<Button variant="ghost" size="icon" class="h-7 w-7 text-destructive" aria-label={`Quitar ${item.product.name}`} onclick={() => removeFromCart(item.product.id)}>
 									<TrashIcon class="h-4 w-4" />
 								</Button>
 							</Table.Cell>
 						</Table.Row>
 					{:else}
 						<Table.Row>
-							<Table.Cell colspan={3} class="h-32 text-center text-muted-foreground">
-								El carrito está vacío
+							<Table.Cell colspan={5} class="h-16 text-center text-sm text-muted-foreground">
+								Sin productos. Buscá uno arriba y apretá Enter.
 							</Table.Cell>
 						</Table.Row>
 					{/each}
 				</Table.Body>
 			</Table.Root>
 		</div>
+	</div>
 
-		<div class="p-6 border-t mt-auto">
-			<div class="mb-4 flex items-center gap-2">
-				<Button type="button" variant={surchargeOn ? "default" : "outline"} size="sm" aria-pressed={surchargeOn} onclick={() => (surchargeOn = !surchargeOn)}>
-					<TruckIcon class="h-4 w-4 mr-2" /> {surchargeOn ? "Quitar recargo reparto" : "Recargo reparto"}
-				</Button>
-				{#if surchargeOn}
-					<Input type="number" min="5" max="10" step="0.5" bind:value={surchargeInput} class="w-20 h-9" aria-label="Porcentaje de recargo (5 a 10)" />
-					<span class="text-sm text-muted-foreground">%</span>
-				{/if}
-			</div>
-			<div class="flex items-center justify-between mb-4">
-				<span class="text-lg font-bold">Total a Facturar</span>
-				<span class="text-2xl font-black text-primary">{formatMoney(cartTotal)}</span>
-			</div>
-			
-			<!-- Relacionamos este botón con el form mediante el atributo form -->
-			<Button type="submit" form="order-form" class="w-full text-lg h-12" disabled={cart.length === 0}>
-				{#if paymentMethod === 'ACCOUNT'}
-					Confirmar Pedido (Cta. Cte)
-				{:else}
-					Registrar Venta (Pago Contado)
-				{/if}
+	<div class="sticky top-4 h-fit space-y-3 rounded-md border bg-card p-4">
+		<div class="flex items-center gap-2">
+			<Button type="button" variant={surchargeOn ? "default" : "outline"} size="sm" aria-pressed={surchargeOn} onclick={() => (surchargeOn = !surchargeOn)}>
+				<TruckIcon class="mr-2 h-4 w-4" /> {surchargeOn ? "Quitar recargo reparto" : "Recargo reparto"}
 			</Button>
-			<p class="text-xs text-center text-muted-foreground mt-2">
-				{#if paymentMethod === 'ACCOUNT'}
-					El monto se imputará a la cuenta del cliente.
-				{:else}
-					El pedido se registrará como pago al contado ({paymentMethod === 'CASH' ? 'Efectivo' : paymentMethod === 'TRANSFER' ? 'Transferencia' : 'Tarjeta'}).
-				{/if}
-			</p>
+			{#if surchargeOn}
+				<Input type="number" min="5" max="10" step="0.5" bind:value={surchargeInput} class="h-8 w-20" aria-label="Porcentaje de recargo (5 a 10)" />
+				<span class="text-sm text-muted-foreground">%</span>
+			{/if}
 		</div>
+		<div class="flex items-center justify-between">
+			<span class="font-bold">Total ({cart.length} {cart.length === 1 ? "ítem" : "ítems"})</span>
+			<span class="text-2xl font-black text-primary">{formatMoney(cartTotal)}</span>
+		</div>
+
+		<!-- Submit button is tied to the form through the form attribute -->
+		<Button type="submit" form="order-form" class="h-11 w-full text-base" disabled={cart.length === 0}>
+			{#if paymentMethod === 'ACCOUNT'}
+				Confirmar pedido (Cta. Cte.)
+			{:else}
+				Registrar venta (contado)
+			{/if}
+		</Button>
+		<p class="text-center text-xs text-muted-foreground">
+			{#if paymentMethod === 'ACCOUNT'}
+				El monto se imputará a la cuenta del cliente.
+			{:else}
+				Pago al contado: {paymentLabels[paymentMethod]}.
+			{/if}
+		</p>
 	</div>
 </div>
