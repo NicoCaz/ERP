@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { enhance } from "$app/forms";
+	import { onMount } from "svelte";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import * as Table from "$lib/components/ui/table/index.js";
@@ -31,6 +32,32 @@
 	}>>([
 		{ productId: '', quantity: '', unitCost: '' }
 	]);
+
+	// Draft survives leaving the page (e.g. to check a price) until the purchase is saved.
+	const DRAFT_KEY = "erp:purchase-draft";
+	let reference = $state("");
+	let draftReady = $state(false);
+
+	onMount(() => {
+		try {
+			const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
+			if (d && !form && d.items?.length) {
+				reference = d.reference ?? "";
+				items = d.items;
+			}
+		} catch {
+			localStorage.removeItem(DRAFT_KEY);
+		}
+		draftReady = true;
+	});
+
+	$effect(() => {
+		const draft = JSON.stringify({ reference, items });
+		if (!draftReady) return;
+		const filled = reference || items.some((i) => i.productId || i.quantity || i.unitCost);
+		if (filled) localStorage.setItem(DRAFT_KEY, draft);
+		else localStorage.removeItem(DRAFT_KEY);
+	});
 
 	// Modal de escaneo inteligente
 	let scanModalOpen = $state(false);
@@ -161,7 +188,8 @@
 		class="space-y-6"
 		use:enhance={() => {
 			submitting = true;
-			return async ({ update }) => {
+			return async ({ result, update }) => {
+				if (result.type === "redirect") localStorage.removeItem(DRAFT_KEY);
 				// Keep the loaded rows and reference when the server rejects the purchase.
 				await update({ reset: false });
 				submitting = false;
@@ -184,7 +212,8 @@
 				</label>
 				<Input 
 					id="reference" 
-					name="reference" 
+					name="reference"
+					bind:value={reference} 
 					placeholder="Ej. Factura A 0001-4929 - Cervecería Quilmes" 
 				/>
 				<p class="text-xs text-muted-foreground">
@@ -216,6 +245,8 @@
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
+							<!-- Remount once after the draft restores: the combobox reads its label only on mount. -->
+							{#key draftReady}
 							{#each items as item, index}
 								<Table.Row>
 									<Table.Cell>
@@ -287,6 +318,7 @@
 									</Table.Cell>
 								</Table.Row>
 							{/each}
+							{/key}
 						</Table.Body>
 					</Table.Root>
 				</div>
@@ -307,7 +339,7 @@
 		</div>
 
 		<div class="flex justify-end gap-4">
-			<Button variant="outline" href="/inventario/compras">Cancelar</Button>
+			<Button variant="outline" href="/inventario/compras" onclick={() => localStorage.removeItem(DRAFT_KEY)}>Cancelar</Button>
 			<Button type="submit" size="lg" class="font-semibold" disabled={submitting}>
 				{submitting ? "Guardando..." : "Guardar Compra"}
 			</Button>
