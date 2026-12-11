@@ -190,6 +190,8 @@
 			<div class="grid grid-cols-12 items-start gap-2">
 				<div class="col-span-12 space-y-1 md:col-span-5">
 					<Label for="clientId" class="text-xs">Cliente *</Label>
+					<!-- Remount once after the draft restores: the combobox reads its label only on mount. -->
+					{#key draftReady}
 					<EntityCombobox
 						id="clientId"
 						name="clientId"
@@ -200,6 +202,7 @@
 						required
 						{...invalid(form?.errors, "clientId")}
 					/>
+					{/key}
 					<FieldError errors={form?.errors} name="clientId" />
 				</div>
 
