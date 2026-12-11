@@ -35,6 +35,14 @@ Todo por `load` + form actions del backoffice. **No hay endpoints REST de invent
 | Movimientos | `/inventario/movimientos` | Audit trail completo |
 | Valorizado | `/inventario/valorizado` | Stock × costo y stock × precio |
 
+### Sugerencias de reposición
+
+En `/inventario/reposicion` se muestran los productos activos con stock
+gestionado y sus unidades vendidas en los últimos 30 días. Las ventas
+confirmadas y entregadas cuentan para la demanda. La cobertura divide el stock
+por la venta diaria promedio. Se sugiere reponer hasta cubrir otros 30 días al
+ritmo observado y se puede descargar el pedido sugerido para compartirlo.
+
 ### Sin pantalla
 
 | Método | Estado |

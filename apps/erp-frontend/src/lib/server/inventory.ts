@@ -3,6 +3,7 @@ import { db, schema, type DB, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { endOfDay } from './date';
 import { round2 } from '$lib/utils';
+import { RESTOCK_WINDOW_DAYS, restockEstimate } from '$lib/restock.js';
 
 type MovementType = (typeof schema.movementTypeEnum.enumValues)[number];
 
@@ -170,6 +171,44 @@ export const inventoryService = {
 
   async getByProductId(productId: string) {
     return get(db, productId);
+  },
+
+  async getRestockSuggestions(now = new Date()) {
+    const { orderItems, orders, products, inventory } = schema;
+    const since = new Date(now.getTime() - RESTOCK_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    const recentSales = db
+      .select({
+        productId: orderItems.productId,
+        units: sql`sum(${orderItems.quantity})`.as('units'),
+      })
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .where(and(
+        inArray(orders.status, ['CONFIRMED', 'DELIVERED']),
+        gte(orders.createdAt, since),
+        lte(orders.createdAt, now),
+      ))
+      .groupBy(orderItems.productId)
+      .as('recentSales');
+
+    const rows = await db
+      .select({
+        id: products.id,
+        name: products.name,
+        sku: products.sku,
+        unitLabel: products.unitLabel,
+        stock: sql<number>`coalesce(${inventory.quantity}, 0)`,
+        sold: sql`coalesce(${recentSales.units}, 0)`.mapWith(Number),
+      })
+      .from(products)
+      .leftJoin(inventory, eq(inventory.productId, products.id))
+      .leftJoin(recentSales, eq(recentSales.productId, products.id))
+      .where(and(eq(products.isActive, true), eq(products.isStockManaged, true)))
+      .orderBy(asc(products.name), asc(products.id));
+
+    return rows
+      .map((row) => ({ ...row, ...restockEstimate(row.sold, row.stock) }))
+      .sort((a, b) => b.suggested - a.suggested);
   },
 
   async findAll(filters: { search?: string; page?: number; limit?: number; desc?: boolean } = {}) {

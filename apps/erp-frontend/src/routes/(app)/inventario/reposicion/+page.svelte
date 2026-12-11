@@ -1,0 +1,73 @@
+<script lang="ts">
+	import { Button } from '$lib/components/ui/button';
+	import * as Table from '$lib/components/ui/table';
+	import PageHeader from '$lib/components/page-header.svelte';
+	import { RESTOCK_WINDOW_DAYS } from '$lib/restock.js';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+	let suggestions = $derived(data.items.filter((item) => item.suggested > 0));
+	const formatNumber = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+
+	function exportSuggestions() {
+		const lines = suggestions.map((item) =>
+			`${item.name}${item.sku ? ` (${item.sku})` : ''} · ${item.suggested} × ${item.unitLabel}`
+		);
+		const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }));
+		const link = document.createElement('a');
+		link.href = url;
+		link.download = 'sugerencias-de-reposicion.txt';
+		link.click();
+		URL.revokeObjectURL(url);
+	}
+</script>
+
+<PageHeader
+	title="Sugerencias de reposición"
+	description={`Usa las ventas de los últimos ${RESTOCK_WINDOW_DAYS} días para estimar cuánto pedir para los próximos ${RESTOCK_WINDOW_DAYS}.`}
+	back="/inventario"
+>
+	<Button onclick={exportSuggestions} disabled={suggestions.length === 0} variant="outline">
+		Descargar lista para proveedor
+	</Button>
+</PageHeader>
+
+<p class="mb-3 text-sm text-muted-foreground">
+	La estimación usa el stock registrado. Confirmá las existencias antes de hacer el pedido.
+</p>
+
+<div class="rounded-md border bg-card">
+	<Table.Root>
+		<Table.Header>
+			<Table.Row>
+				<Table.Head>Producto</Table.Head>
+				<Table.Head class="text-right">Stock registrado</Table.Head>
+				<Table.Head class="text-right">Vendido en {RESTOCK_WINDOW_DAYS} días</Table.Head>
+				<Table.Head class="text-right">Días de cobertura</Table.Head>
+				<Table.Head class="text-right">Cantidad sugerida</Table.Head>
+			</Table.Row>
+		</Table.Header>
+		<Table.Body>
+			{#each data.items as item (item.id)}
+				<Table.Row>
+					<Table.Cell>
+						<div class="font-medium">{item.name}</div>
+						<div class="text-xs text-muted-foreground">{item.sku ?? item.unitLabel}</div>
+					</Table.Cell>
+					<Table.Cell class="text-right">{formatNumber.format(item.stock)}</Table.Cell>
+					<Table.Cell class="text-right">{formatNumber.format(item.sold)}</Table.Cell>
+					<Table.Cell class="text-right">
+						{item.coverageDays === null ? 'Sin ventas' : formatNumber.format(item.coverageDays)}
+					</Table.Cell>
+					<Table.Cell class="text-right font-medium">{formatNumber.format(item.suggested)}</Table.Cell>
+				</Table.Row>
+			{:else}
+				<Table.Row>
+					<Table.Cell colspan={5} class="h-24 text-center">
+						No hay productos activos con gestión de stock.
+					</Table.Cell>
+				</Table.Row>
+			{/each}
+		</Table.Body>
+	</Table.Root>
+</div>
