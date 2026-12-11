@@ -5,6 +5,12 @@ import { clientService } from '$lib/server/clients';
 import { settingsService } from '$lib/server/settings';
 import type { Actions, PageServerLoad } from './$types';
 
+const CLIENT_PAGE = 200;
+
+// Consumidor Final (CUIT 00000000000) es de la caja local, no se le vende mayorista.
+const withoutFinalConsumer = <T extends { cuit: string | null }>(list: T[]) =>
+	list.filter((c) => c.cuit !== '00000000000');
+
 export const load: PageServerLoad = async ({ locals }) => {
 	const [session, settings, clients] = await Promise.all([
 		cashSessionService.getActive('DISTRIBUIDORA').catch(() => null),
@@ -15,17 +21,23 @@ export const load: PageServerLoad = async ({ locals }) => {
 			ticketFooter: null,
 			cardSurchargePercent: 0
 		})),
-		// Consumidor Final (CUIT 00000000000) es de la caja local, no se le vende mayorista.
 		clientService
-			.findAll({ active: true, limit: 200 })
-			.then((r) => r.data.filter((c) => c.cuit !== '00000000000'))
-			.catch(() => [])
+			.findAll({ active: true, limit: CLIENT_PAGE })
+			.then((r) => ({ clients: withoutFinalConsumer(r.data), truncated: r.total > r.data.length }))
+			.catch(() => ({ clients: [], truncated: true }))
 	]);
 
-	return { session, settings, clients };
+	return { session, settings, ...clients };
 };
 
 export const actions = {
+	// The load only ships the first CLIENT_PAGE clients; past that the page searches here.
+	searchClients: async ({ request }) => {
+		const q = String((await request.formData()).get('q') ?? '').trim();
+		if (!q) return { clients: [] };
+		const r = await clientService.findAll({ active: true, search: q, limit: 50 });
+		return { clients: withoutFinalConsumer(r.data) };
+	},
 	open: async ({ request, locals }) => {
 		const openingCash = parseFloat(String((await request.formData()).get('openingCash')));
 		if (!Number.isFinite(openingCash) || openingCash < 0) return fail(400, { openError: 'Ingresá un monto válido.' });

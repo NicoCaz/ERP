@@ -20,6 +20,7 @@
 	import { invoiceMode } from '$lib/pos-invoicing';
 	import { round2 } from '$lib/utils';
 	import { invalidateAll } from '$app/navigation';
+	import { deserialize } from '$app/forms';
 	import CircleMinusIcon from '@lucide/svelte/icons/circle-minus';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
@@ -52,7 +53,7 @@
 	let clientQuery = $state('');
 	let selectedClient = $state<Client | null>(null);
 
-	let filteredClients = $derived(
+	let localClients = $derived(
 		clientQuery.trim().length === 0
 			? data.clients
 			: data.clients.filter((c) =>
@@ -61,6 +62,34 @@
 					(c.cuit ?? '').includes(clientQuery)
 				)
 	);
+
+	// The load ships only the first clients; when truncated, search the rest on the server.
+	let remote = $state<{ q: string; clients: Client[] } | null>(null);
+	let remoteFailed = $state(false);
+	$effect(() => {
+		const q = clientQuery.trim();
+		if (!data.truncated || !q) return;
+		remoteFailed = false;
+		const timer = setTimeout(async () => {
+			try {
+				const body = new FormData();
+				body.set('q', q);
+				const res = await fetch('?/searchClients', { method: 'POST', body, headers: { accept: 'application/json', 'x-sveltekit-action': 'true' } });
+				const result = deserialize(await res.text());
+				if (result.type !== 'success') throw new Error(result.type);
+				if (clientQuery.trim() === q) remote = { q, clients: (result.data?.clients ?? []) as Client[] };
+			} catch {
+				if (clientQuery.trim() === q) remoteFailed = true;
+			}
+		}, 300);
+		return () => clearTimeout(timer);
+	});
+	let remoteReady = $derived(remote !== null && remote.q === clientQuery.trim());
+	let filteredClients = $derived(
+		data.truncated && clientQuery.trim() && remoteReady ? remote!.clients : localClients
+	);
+	// Only claim "no results" when the answer covers every client.
+	let searchPending = $derived(data.truncated && (clientQuery.trim() ? !remoteReady && !remoteFailed : false));
 
 	function selectClient(client: Client) {
 		selectedClient = client;
@@ -246,8 +275,12 @@
 								</button>
 							{/each}
 						</div>
+					{:else if searchPending}
+						<p class="mt-8 text-center text-sm text-gray-400">Buscando clientes…</p>
+					{:else if remoteFailed}
+						<p class="mt-8 text-center text-sm text-gray-400">No se pudo buscar en todos los clientes. Reintentá.</p>
 					{:else}
-						<p class="mt-8 text-center text-sm text-gray-400">No se encontraron clientes</p>
+						<p class="mt-8 text-center text-sm text-gray-400">{data.truncated && !clientQuery.trim() ? 'Escribí para buscar un cliente' : 'No se encontraron clientes'}</p>
 					{/if}
 				</div>
 			{:else}

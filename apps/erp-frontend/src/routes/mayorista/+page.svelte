@@ -54,7 +54,7 @@
 
 	function copyLink() {
 		if (typeof window !== "undefined") {
-			navigator.clipboard.writeText(window.location.href);
+			navigator.clipboard.writeText(data.shareUrl);
 			copied = true;
 			setTimeout(() => (copied = false), 2000);
 		}
