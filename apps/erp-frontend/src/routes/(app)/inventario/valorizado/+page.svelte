@@ -5,11 +5,7 @@
 
 	let { data } = $props();
 
-	// Sale value has no server-side total: it is a sum of the loaded rows only.
 	let truncated = $derived(data.items.length < data.total);
-	let totalSaleValue = $derived(
-		data.items.reduce((sum, item) => sum + item.saleValue, 0)
-	);
 </script>
 
 <PageHeader
@@ -56,15 +52,15 @@
 					<Table.Cell class="text-right">{formatMoney(data.totalCostValue)}</Table.Cell>
 					<Table.Cell></Table.Cell>
 					<Table.Cell class="text-right">
-						{formatMoney(totalSaleValue)}
-						{#if truncated}
-							<div class="text-xs font-normal text-muted-foreground">
-								Solo los primeros {data.items.length} de {data.total} productos
-							</div>
-						{/if}
+						{formatMoney(data.totalSaleValue)}
 					</Table.Cell>
 				</Table.Row>
 			{/if}
 		</Table.Body>
 	</Table.Root>
+	{#if truncated}
+		<p class="p-3 text-xs text-muted-foreground">
+			Se muestran {data.items.length} de {data.total} productos. Los totales incluyen todos.
+		</p>
+	{/if}
 </div>

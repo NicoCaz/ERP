@@ -12,6 +12,11 @@ export const load: PageServerLoad = async () => {
 		salePrice: Number(row.salePrice),
 		saleValue: Number(row.saleValue)
 	}));
-	// Global cost total comes from SQL over every product, not from the 500 loaded rows.
-	return { items, total: res.total, totalCostValue: Number(res.totalCostValue) };
+	// Global totals come from SQL over every product, not from the 500 loaded rows.
+	return {
+		items,
+		total: res.total,
+		totalCostValue: Number(res.totalCostValue),
+		totalSaleValue: Number(res.totalSaleValue)
+	};
 };

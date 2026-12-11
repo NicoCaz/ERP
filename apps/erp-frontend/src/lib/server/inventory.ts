@@ -253,10 +253,13 @@ export const inventoryService = {
         },
       },
     });
-    const [{ total, totalCostValue }] = await db
+    // Same price rule as each row below: default tier price, else any price, else 0.
+    const tierFilter = defaultTier ? sql`and ${schema.productPrices.priceTierId} = ${defaultTier.id}` : sql``;
+    const [{ total, totalCostValue, totalSaleValue }] = await db
       .select({
         total: count(),
         totalCostValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * ${schema.inventory.avgCost}), 0)`,
+        totalSaleValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * coalesce((select ${schema.productPrices.price} from ${schema.productPrices} where ${schema.productPrices.productId} = ${schema.inventory.productId} ${tierFilter} limit 1), 0)), 0)`,
       })
       .from(schema.inventory);
 
@@ -274,7 +277,14 @@ export const inventoryService = {
       };
     });
 
-    return { data, total, page, limit, totalCostValue: Number(totalCostValue).toFixed(2) };
+    return {
+      data,
+      total,
+      page,
+      limit,
+      totalCostValue: Number(totalCostValue).toFixed(2),
+      totalSaleValue: Number(totalSaleValue).toFixed(2),
+    };
   },
 
   /** Stock adjustment; if avgCost is given and differs from the current one, it is corrected in the same transaction. */
