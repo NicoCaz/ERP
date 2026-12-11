@@ -15,6 +15,7 @@
 	import { formatMoney } from "$lib/format-price";
 	import { round2 } from "$lib/utils";
 	import { listPrice } from "../list-price";
+	import { isPositivePrice, onEnter, promoAutoName } from "$lib/offer-form";
 	import type { PageData } from "./$types";
 
 	type Product = PageData["products"][number];
@@ -46,9 +47,21 @@
 
 	$effect(() => {
 		if (mode === "PROMO_PAY_X" && selectedPromoProd && !promoNameManuallyEdited) {
-			name = `${promoBuyQty}x${promoPayQty} ${selectedPromoProd.name}`;
+			name = promoAutoName(promoBuyQty, promoPayQty, selectedPromoProd.name);
 		}
 	});
+
+	// Leaving promo mode drops the auto name so it never becomes the combo/scale name.
+	function selectMode(next: typeof mode) {
+		if (
+			next !== mode &&
+			selectedPromoProd &&
+			name === promoAutoName(promoBuyQty, promoPayQty, selectedPromoProd.name)
+		) {
+			name = "";
+		}
+		mode = next;
+	}
 
 	// --- Estado Combo ---
 	let comboItems = $state<ComboRow[]>([]);
@@ -89,7 +102,7 @@
 	}
 
 	function addScale() {
-		if (!selectedScaleProductId || selectedScaleQuantity <= 0) return;
+		if (!selectedScaleProductId || selectedScaleQuantity <= 0 || !isPositivePrice(selectedScalePrice)) return;
 		const prod = findProduct(selectedScaleProductId);
 		if (!prod) return;
 
@@ -154,7 +167,7 @@
 				name.trim().length >= 3 &&
 				(comboPriceMode === "PERCENTAGE"
 					? comboDiscountPercent > 0 && comboDiscountPercent <= 100
-					: comboTotalPrice >= 0)
+					: isPositivePrice(comboTotalPrice))
 			);
 		}
 		return scales.length > 0;
@@ -174,7 +187,7 @@
 			<button
 				type="button"
 				aria-pressed={mode === m.id}
-				onclick={() => { mode = m.id; }}
+				onclick={() => selectMode(m.id)}
 				class="flex flex-col items-start p-4 rounded-xl border-2 text-left transition-all {mode === m.id ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-muted-foreground/30 bg-card'}"
 			>
 				<div class="flex items-center gap-2 mb-1">
@@ -378,6 +391,9 @@
 							{...invalid(form?.errors, "totalPrice")}
 						/>
 						<FieldError errors={form?.errors} name="totalPrice" />
+						{#if !isPositivePrice(comboTotalPrice)}
+							<p class="text-xs text-destructive">El precio del combo debe ser mayor a $0.</p>
+						{/if}
 						<p class="text-xs text-muted-foreground">Precio fijo final sin importar cambios en los productos individuales.</p>
 					</div>
 				{:else}
@@ -424,7 +440,7 @@
 						</div>
 						<div class="w-24 space-y-1">
 							<label for="combo-add-qty" class="text-xs text-muted-foreground">Cant.</label>
-							<Input id="combo-add-qty" type="number" bind:value={selectedComboQuantity} min="1" />
+							<Input id="combo-add-qty" type="number" bind:value={selectedComboQuantity} min="1" onkeydown={onEnter(addComboItem)} />
 						</div>
 						<Button type="button" onclick={addComboItem} disabled={!selectedComboProductId}>
 							<PlusIcon class="h-4 w-4 mr-1.5" /> Agregar
@@ -502,7 +518,7 @@
 					</div>
 					<div class="w-24 space-y-1">
 						<label for="scale-qty" class="text-xs text-muted-foreground">Cant.</label>
-						<Input id="scale-qty" type="number" bind:value={selectedScaleQuantity} min="1" />
+						<Input id="scale-qty" type="number" bind:value={selectedScaleQuantity} min="1" onkeydown={onEnter(addScale)} />
 					</div>
 					<div class="w-32 space-y-1">
 						<label for="scale-price" class="text-xs text-muted-foreground">Precio total ($)</label>
@@ -512,12 +528,16 @@
 							step="0.01"
 							bind:value={selectedScalePrice}
 							min="0"
+							onkeydown={onEnter(addScale)}
 						/>
 					</div>
-					<Button type="button" onclick={addScale} disabled={!selectedScaleProductId}>
+					<Button type="button" onclick={addScale} disabled={!selectedScaleProductId || !isPositivePrice(selectedScalePrice)}>
 						<PlusIcon class="h-4 w-4 mr-1.5" /> Agregar escala
 					</Button>
 				</div>
+				{#if selectedScaleProductId && !isPositivePrice(selectedScalePrice)}
+					<p class="text-xs text-destructive">El precio de la escala debe ser mayor a $0.</p>
+				{/if}
 
 				<div class="rounded-md border">
 					<Table.Root>

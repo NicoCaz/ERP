@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from "svelte";
 	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
@@ -15,6 +16,7 @@
 	import { formatMoney } from "$lib/format-price";
 	import { round2 } from "$lib/utils";
 	import { listPrice } from "../list-price";
+	import { isPositivePrice, onEnter, promoAutoName } from "$lib/offer-form";
 	import type { PageData, ActionData } from "./$types";
 
 	type Product = PageData["products"][number];
@@ -58,9 +60,30 @@
 	let promoPayQty = $state(
 		data.offer.discountType === "PAY_X_GET_Y" ? (data.offer.payQuantity ?? 2) : 2
 	);
-	let promoNameManuallyEdited = $state(true);
-
 	const selectedPromoProd = $derived(promoProductId ? findProduct(promoProductId) : undefined);
+
+	// The stored name keeps following buy/pay only if it is still the auto-generated one.
+	let promoNameManuallyEdited = $state(
+		untrack(() => !selectedPromoProd || name !== promoAutoName(promoBuyQty, promoPayQty, selectedPromoProd.name))
+	);
+
+	$effect(() => {
+		if (mode === "PROMO_PAY_X" && selectedPromoProd && !promoNameManuallyEdited) {
+			name = promoAutoName(promoBuyQty, promoPayQty, selectedPromoProd.name);
+		}
+	});
+
+	// Leaving promo mode drops the auto name so it never becomes the combo/scale name.
+	function selectMode(next: typeof mode) {
+		if (
+			next !== mode &&
+			selectedPromoProd &&
+			name === promoAutoName(promoBuyQty, promoPayQty, selectedPromoProd.name)
+		) {
+			name = "";
+		}
+		mode = next;
+	}
 
 	// --- Estado Combo ---
 	const initialComboItems: ComboRow[] =
@@ -99,7 +122,7 @@
 					.filter((x): x is ScaleRow => x !== null)
 			: [];
 
-	let scales = $state<ScaleRow[]>(initialScaleItems);
+	// Editing is a single scale: these inputs are the only source of the submitted payload.
 	let selectedScaleProductId = $state(initialScaleItems[0]?.product.id ?? "");
 	let selectedScaleQuantity = $state(initialScaleItems[0]?.quantity ?? 10);
 	let selectedScalePrice = $state(initialScaleItems[0]?.totalPrice ?? 0);
@@ -122,14 +145,6 @@
 
 	function removeComboItem(productId: string) {
 		comboItems = comboItems.filter((i) => i.product.id !== productId);
-	}
-
-	function setScale() {
-		if (!selectedScaleProductId || selectedScaleQuantity <= 0) return;
-		const prod = findProduct(selectedScaleProductId);
-		if (!prod) return;
-
-		scales = [{ product: prod, quantity: selectedScaleQuantity, totalPrice: selectedScalePrice }];
 	}
 
 	// Cálculos de combo
@@ -163,11 +178,10 @@
 		if (mode === "COMBO") {
 			return JSON.stringify(comboItems.map((i) => ({ productId: i.product.id, quantity: i.quantity })));
 		}
-		const prodId = selectedScaleProductId || scales[0]?.product.id;
-		return prodId
+		return selectedScaleProductId
 			? JSON.stringify([
 					{
-						productId: prodId,
+						productId: selectedScaleProductId,
 						quantity: selectedScaleQuantity,
 						totalPrice: selectedScalePrice
 					}
@@ -185,10 +199,10 @@
 				name.trim().length >= 3 &&
 				(comboPriceMode === "PERCENTAGE"
 					? comboDiscountPercent > 0 && comboDiscountPercent <= 100
-					: comboTotalPrice >= 0)
+					: isPositivePrice(comboTotalPrice))
 			);
 		}
-		return Boolean(selectedScaleProductId && selectedScaleQuantity >= 1 && selectedScalePrice >= 0);
+		return Boolean(selectedScaleProductId && selectedScaleQuantity >= 1 && isPositivePrice(selectedScalePrice));
 	});
 </script>
 
@@ -225,7 +239,7 @@
 			<button
 				type="button"
 				aria-pressed={mode === m.id}
-				onclick={() => { mode = m.id; }}
+				onclick={() => selectMode(m.id)}
 				class="flex flex-col items-start p-4 rounded-xl border-2 text-left transition-all {mode === m.id ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-muted-foreground/30 bg-card'}"
 			>
 				<div class="flex items-center gap-2 mb-1">
@@ -336,6 +350,7 @@
 						id="promo-name"
 						name="name"
 						bind:value={name}
+						oninput={() => { promoNameManuallyEdited = true; }}
 						placeholder="Ej: Promo 3x2 Cerveza Quilmes"
 					/>
 				</div>
@@ -429,6 +444,9 @@
 							min="0"
 						/>
 						<FieldError errors={form?.errors} name="totalPrice" />
+						{#if !isPositivePrice(comboTotalPrice)}
+							<p class="text-xs text-destructive">El precio del combo debe ser mayor a $0.</p>
+						{/if}
 						{#if comboSumListPrices > 0}
 							<p class="text-xs text-muted-foreground">
 								Suma de precios de lista: {formatMoney(comboSumListPrices)}
@@ -481,7 +499,7 @@
 						</div>
 						<div class="w-24 space-y-1">
 							<label for="combo-add-qty" class="text-xs text-muted-foreground">Cant.</label>
-							<Input id="combo-add-qty" type="number" bind:value={selectedComboQuantity} min="1" />
+							<Input id="combo-add-qty" type="number" bind:value={selectedComboQuantity} min="1" onkeydown={onEnter(addComboItem)} />
 						</div>
 						<Button type="button" onclick={addComboItem} disabled={!selectedComboProductId}>
 							<PlusIcon class="h-4 w-4 mr-1.5" /> Agregar
@@ -570,7 +588,9 @@
 							bind:value={selectedScalePrice}
 							min="0"
 						/>
-						{#if selectedScaleQuantity > 0 && selectedScalePrice > 0}
+						{#if !isPositivePrice(selectedScalePrice)}
+							<p class="text-xs text-destructive">El precio de la escala debe ser mayor a $0.</p>
+						{:else if selectedScaleQuantity > 0}
 							<p class="text-xs text-muted-foreground">
 								Unitario: <strong>{formatMoney(selectedScalePrice / selectedScaleQuantity)} c/u</strong>
 							</p>

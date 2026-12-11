@@ -4,6 +4,7 @@ import { catalogService } from '$lib/server/catalog';
 import { offersService } from '$lib/server/offers';
 import { round2 } from '$lib/utils';
 import { listPrice } from '../list-price';
+import { isPositivePrice, promoAutoName } from '$lib/offer-form';
 import type { PageServerLoad, Actions } from './$types';
 
 type QtyScaleInput = { productId: string; quantity: number; totalPrice: number };
@@ -33,6 +34,9 @@ const offerSchema = z
 			(!data.discountPercent || data.discountPercent <= 0 || data.discountPercent > 100)
 		) {
 			ctx.addIssue({ code: 'custom', path: ['discountPercent'], message: 'El descuento debe ser entre 1% y 100%' });
+		}
+		if (data.mode === 'COMBO' && data.comboPriceMode === 'FIXED' && !isPositivePrice(data.totalPrice)) {
+			ctx.addIssue({ code: 'custom', path: ['totalPrice'], message: 'El precio del combo debe ser mayor a $0' });
 		}
 	});
 
@@ -67,7 +71,7 @@ export const actions: Actions = {
 				const payQty = form.payQuantity || 1;
 
 				await offersService.createOffer({
-					name: form.name.trim() || `${item.quantity}x${payQty} ${prod?.name ?? 'Producto'}`,
+					name: form.name.trim() || promoAutoName(item.quantity, payQty, prod?.name ?? 'Producto'),
 					type: 'QTY_BREAK',
 					discountType: 'PAY_X_GET_Y',
 					payQuantity: payQty,
@@ -80,10 +84,10 @@ export const actions: Actions = {
 					return fail(400, { values, error: 'Agregá al menos una escala de cantidad.' });
 				}
 				const invalid = scales.some(
-					(s) => !s.productId || !Number.isFinite(s.quantity) || s.quantity < 1 || s.totalPrice < 0
+					(s) => !s.productId || !Number.isFinite(s.quantity) || s.quantity < 1 || !isPositivePrice(s.totalPrice)
 				);
 				if (invalid) {
-					return fail(400, { values, error: 'Cada escala necesita producto, cantidad ≥ 1 y precio.' });
+					return fail(400, { values, error: 'Cada escala necesita producto, cantidad ≥ 1 y precio mayor a $0.' });
 				}
 
 				const multiple = scales.length > 1;
