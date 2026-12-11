@@ -1,7 +1,7 @@
 // Run: node --test-reporter=tap src/lib/order-status.test.ts (Node >= 22.6)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { canCancel, canTransition, nextStatuses } from './order-status.ts';
+import { canCancel, canTransition, cancelBlockReason, nextStatuses } from './order-status.ts';
 
 describe('canTransition', () => {
 	it('rejects every move out of CANCELLED', () => {
@@ -38,5 +38,24 @@ describe('canCancel', () => {
 		assert.equal(canCancel('CONFIRMED'), true);
 		assert.equal(canCancel('DELIVERED'), false);
 		assert.equal(canCancel('CANCELLED'), false);
+	});
+});
+
+describe('cancelBlockReason', () => {
+	it('blocks an order with an ISSUED invoice', () => {
+		assert.match(cancelBlockReason('CONFIRMED', { hasIssuedInvoice: true }) ?? '', /factura emitida/);
+		assert.equal(canCancel('PENDING', { hasIssuedInvoice: true }), false);
+	});
+
+	it('blocks an order whose cash session is CLOSED', () => {
+		assert.match(cancelBlockReason('PENDING', { sessionClosed: true }) ?? '', /caja.*cerrada/);
+		assert.equal(canCancel('CONFIRMED', { sessionClosed: true }), false);
+	});
+
+	it('allows PENDING/CONFIRMED without invoice and with open or no session', () => {
+		for (const from of ['PENDING', 'CONFIRMED'] as const) {
+			assert.equal(cancelBlockReason(from, { hasIssuedInvoice: false, sessionClosed: false }), null, from);
+			assert.equal(canCancel(from, { hasIssuedInvoice: false, sessionClosed: false }), true, from);
+		}
 	});
 });

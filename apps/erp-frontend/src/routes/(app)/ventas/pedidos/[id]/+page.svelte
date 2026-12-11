@@ -31,7 +31,7 @@
 
 	const statusOptions = $derived([
 		...nextStatuses(order.status),
-		...(canCancel(order.status) ? (['CANCELLED'] as const) : [])
+		...(canCancel(order.status, { hasIssuedInvoice: order.invoices.some((i) => i.status === 'ISSUED') }) ? (['CANCELLED'] as const) : [])
 	]);
 
 	function confirmStatus(e: SubmitEvent) {

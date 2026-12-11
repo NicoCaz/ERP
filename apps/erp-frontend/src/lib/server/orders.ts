@@ -6,7 +6,7 @@ import { ledgerService } from './ledger';
 import { arcaService } from './arca';
 import { shouldEmitInvoice } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
-import { canCancel, canTransition } from '$lib/order-status';
+import { cancelBlockReason, canTransition } from '$lib/order-status';
 
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
 
@@ -191,16 +191,31 @@ export const orderService = {
 
   async cancelOrder(id: string, reason: string | undefined, userId?: string) {
     return db.transaction(async (tx: Tx) => {
+      // Row lock first: a concurrent cancel waits here and then sees CANCELLED.
+      const [locked] = await tx
+        .select({ id: schema.orders.id })
+        .from(schema.orders)
+        .where(eq(schema.orders.id, id))
+        .for('update');
+      if (!locked) throw OrderNotFoundError();
       const order = await tx.query.orders.findFirst({
         where: eq(schema.orders.id, id),
-        with: { items: true, payments: true },
+        with: { items: true, payments: true, invoices: true },
       });
       if (!order) throw OrderNotFoundError();
-      if (!canCancel(order.status)) throw new BusinessError(
-        'El pedido no puede ser cancelado (ya fue entregado o está cancelado)',
-        409,
-        'ORDER_NOT_CANCELLABLE',
-      );
+      // Share lock keeps the session from closing while this cancel is in flight.
+      const [session] = order.cashSessionId
+        ? await tx
+            .select({ status: schema.cashSessions.status })
+            .from(schema.cashSessions)
+            .where(eq(schema.cashSessions.id, order.cashSessionId))
+            .for('share')
+        : [];
+      const blocked = cancelBlockReason(order.status, {
+        hasIssuedInvoice: order.invoices.some((i) => i.status === 'ISSUED'),
+        sessionClosed: session?.status === 'CLOSED',
+      });
+      if (blocked) throw new BusinessError(blocked, 409, 'ORDER_NOT_CANCELLABLE');
 
       // Devolver stock
       await inventoryService.incrementStock(
