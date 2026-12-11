@@ -3,7 +3,7 @@ import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { arcaService } from './arca';
-import { NoCashSessionOpenError, openSessionWhere, type SalesChannel } from './cash-session';
+import { NoCashSessionOpenError, lockOpenSession, openSessionWhere, type SalesChannel } from './cash-session';
 import { PaymentMismatchError, PriceNotFoundError } from './orders';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { applyOffersToCart } from '$lib/pos-offers';
@@ -70,9 +70,7 @@ export const posService = {
     assertPosPayments(input.payments);
 
     const order = await db.transaction(async (tx: Tx) => {
-      const session = await tx.query.cashSessions.findFirst({
-        where: openSessionWhere('LOCAL', input.cajaNumber ?? 1),
-      });
+      const session = await lockOpenSession(tx, 'LOCAL', input.cajaNumber ?? 1);
       if (!session) throw NoCashSessionOpenError();
 
       const consumidorFinal = await tx.query.clients.findFirst({

@@ -23,6 +23,18 @@ export function openSessionWhere(channel: SalesChannel, cajaNumber: number = 1) 
 
 export const NoCashSessionOpenError = () =>
   new BusinessError('No hay una sesión de caja abierta. Abrí una sesión antes de vender.', 400, 'NO_CASH_SESSION_OPEN');
+export const CashSessionAlreadyClosedError = () =>
+  new BusinessError('La caja ya está cerrada.', 409, 'CASH_SESSION_ALREADY_CLOSED');
+/** Reads the open session inside `tx` with FOR SHARE, so a concurrent close waits for this write. */
+export async function lockOpenSession(tx: Tx, channel: SalesChannel, cajaNumber: number = 1) {
+  const [session] = await tx
+    .select()
+    .from(schema.cashSessions)
+    .where(openSessionWhere(channel, cajaNumber))
+    .limit(1)
+    .for('share');
+  return session;
+}
 export const InvalidCashMovementError = (msg: string) =>
   new BusinessError(msg, 400, 'INVALID_CASH_MOVEMENT');
 export const CashMovementNotCancellableError = () =>
@@ -65,12 +77,23 @@ export const cashSessionService = {
     const session = await getActive(data.channel, cajaNumber);
     if (!session) throw NoCashSessionOpenError();
 
-    const [updated] = await db
-      .update(schema.cashSessions)
-      .set({ status: 'CLOSED', closingCash: String(data.closingCash), closedAt: new Date(), updatedAt: new Date() })
-      .where(eq(schema.cashSessions.id, session.id))
-      .returning();
-    return updated;
+    // Lock order: session row first. Sales/movements hold FOR SHARE on it, so close waits for them.
+    return db.transaction(async (tx: Tx) => {
+      const [locked] = await tx
+        .select({ status: schema.cashSessions.status })
+        .from(schema.cashSessions)
+        .where(eq(schema.cashSessions.id, session.id))
+        .for('update');
+      if (locked?.status !== 'OPEN') throw CashSessionAlreadyClosedError();
+
+      const [updated] = await tx
+        .update(schema.cashSessions)
+        .set({ status: 'CLOSED', closingCash: String(data.closingCash), closedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(schema.cashSessions.id, session.id), eq(schema.cashSessions.status, 'OPEN')))
+        .returning();
+      if (!updated) throw CashSessionAlreadyClosedError();
+      return updated;
+    });
   },
 
   async createMovement(
@@ -106,9 +129,7 @@ export const cashSessionService = {
     }
 
     return db.transaction(async (tx: Tx) => {
-      const session = await tx.query.cashSessions.findFirst({
-        where: openSessionWhere(data.channel, data.cajaNumber ?? 1),
-      });
+      const session = await lockOpenSession(tx, data.channel, data.cajaNumber ?? 1);
       if (!session) throw NoCashSessionOpenError();
 
       const payee = data.type === 'SALARY' ? data.payee : data.payee?.trim() || null;
@@ -177,17 +198,24 @@ export const cashSessionService = {
 
   async cancelMovement(userId: string, movementId: string) {
     return db.transaction(async (tx: Tx) => {
-      const movement = await tx.query.cashMovements.findFirst({
-        where: eq(schema.cashMovements.id, movementId),
-      });
-      if (!movement) throw new BusinessError('Movimiento de caja no encontrado', 404, 'CASH_MOVEMENT_NOT_FOUND');
+      // Read the movement's session id unlocked, then lock in the same order as sales and
+      // movements (session row first) so a concurrent close waits for this cancel.
+      const [ref] = await tx
+        .select({ cashSessionId: schema.cashMovements.cashSessionId })
+        .from(schema.cashMovements)
+        .where(eq(schema.cashMovements.id, movementId));
+      if (!ref) throw new BusinessError('Movimiento de caja no encontrado', 404, 'CASH_MOVEMENT_NOT_FOUND');
 
-      const session = await tx.query.cashSessions.findFirst({
-        where: and(
-          eq(schema.cashSessions.id, movement.cashSessionId),
-          eq(schema.cashSessions.status, 'OPEN'),
-        ),
-      });
+      const [session] = await tx
+        .select({ id: schema.cashSessions.id })
+        .from(schema.cashSessions)
+        .where(and(eq(schema.cashSessions.id, ref.cashSessionId), eq(schema.cashSessions.status, 'OPEN')))
+        .for('share');
+      const [movement] = await tx
+        .select()
+        .from(schema.cashMovements)
+        .where(eq(schema.cashMovements.id, movementId))
+        .for('update');
       if (!session) throw CashMovementNotCancellableError();
       if (movement.status === 'CANCELLED') throw CashMovementNotCancellableError();
 
