@@ -42,7 +42,7 @@ export const actions: Actions = {
 				await orderService.updateStatus(id, status as any);
 			}
 		} catch (err: any) {
-			return fail(400, { error: err.message || 'Error al actualizar el estado.' });
+			return fail(err instanceof BusinessError ? err.status : 400, { error: err.message || 'Error al actualizar el estado.' });
 		}
 
 		return { success: true };

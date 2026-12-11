@@ -14,6 +14,7 @@
 		WHOLESALE_WHATSAPP_DISPLAY
 	} from '$lib/invoice-doc';
 	import { enhance } from '$app/forms';
+	import { canCancel, nextStatuses } from '$lib/order-status';
 
 	let { data, form } = $props();
 	let facturando = $state(false);
@@ -27,6 +28,21 @@
 		DELIVERED: { label: 'Entregado' },
 		CANCELLED: { label: 'Cancelado' }
 	};
+
+	const statusOptions = $derived([
+		...nextStatuses(order.status),
+		...(canCancel(order.status) ? (['CANCELLED'] as const) : [])
+	]);
+
+	function confirmStatus(e: SubmitEvent) {
+		const status = new FormData(e.currentTarget as HTMLFormElement).get('status');
+		if (
+			status === 'CANCELLED' &&
+			!confirm('¿Cancelar el pedido? Se devuelve el stock y se anula la deuda en cuenta corriente.')
+		) {
+			e.preventDefault();
+		}
+	}
 
 	const issued = $derived(order.invoices.find((i) => i.status === 'ISSUED') ?? null);
 	const lastError = $derived(order.invoices.find((i) => i.status === 'ERROR') ?? null);
@@ -81,19 +97,26 @@
 	class="mb-6 print:hidden"
 >
 	<div class="flex items-center space-x-3">
-		<form method="POST" action="?/updateStatus" class="flex items-center space-x-2">
-			<select
-				name="status"
-				aria-label="Estado del pedido"
-				class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-				value={order.status}
-				onchange={(e) => e.currentTarget.form?.submit()}
+		<span class="text-sm text-muted-foreground">Estado: {STATUS[order.status]?.label ?? order.status}</span>
+		{#if statusOptions.length > 0}
+			<form
+				method="POST"
+				action="?/updateStatus"
+				class="flex items-center space-x-2"
+				onsubmit={confirmStatus}
 			>
-				{#each Object.entries(STATUS) as [value, s] (value)}
-					<option {value}>{s.label}</option>
-				{/each}
-			</select>
-		</form>
+				<select
+					name="status"
+					aria-label="Nuevo estado del pedido"
+					class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+				>
+					{#each statusOptions as value (value)}
+						<option {value}>{STATUS[value].label}</option>
+					{/each}
+				</select>
+				<Button type="submit" variant="outline">Aplicar</Button>
+			</form>
+		{/if}
 
 		{#if canInvoice}
 			<form

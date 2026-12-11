@@ -6,6 +6,7 @@ import { ledgerService } from './ledger';
 import { arcaService } from './arca';
 import { shouldEmitInvoice } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
+import { canCancel, canTransition } from '$lib/order-status';
 
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
 
@@ -195,7 +196,7 @@ export const orderService = {
         with: { items: true, payments: true },
       });
       if (!order) throw OrderNotFoundError();
-      if (order.status !== 'PENDING' && order.status !== 'CONFIRMED') throw new BusinessError(
+      if (!canCancel(order.status)) throw new BusinessError(
         'El pedido no puede ser cancelado (ya fue entregado o está cancelado)',
         409,
         'ORDER_NOT_CANCELLABLE',
@@ -233,12 +234,22 @@ export const orderService = {
   },
 
   async updateStatus(id: string, status: OrderStatus) {
+    const order = await db.query.orders.findFirst({ where: eq(schema.orders.id, id) });
+    if (!order) throw OrderNotFoundError();
+    if (!canTransition(order.status, status)) throw new BusinessError(
+      status === 'CANCELLED'
+        ? 'Para cancelar el pedido usá la opción Cancelar.'
+        : 'Cambio de estado no permitido: un pedido no puede volver atrás ni salir de Cancelado.',
+      409,
+      'INVALID_ORDER_TRANSITION',
+    );
+    // Guard on the read status so a concurrent change cannot slip past the check.
     const [updated] = await db
       .update(schema.orders)
       .set({ status, updatedAt: new Date() })
-      .where(eq(schema.orders.id, id))
+      .where(and(eq(schema.orders.id, id), eq(schema.orders.status, order.status)))
       .returning();
-    if (!updated) throw OrderNotFoundError();
+    if (!updated) throw new BusinessError('El pedido cambió de estado. Recargá la página.', 409, 'ORDER_STATUS_CHANGED');
     return updated;
   },
 
