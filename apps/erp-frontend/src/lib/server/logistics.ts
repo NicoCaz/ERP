@@ -1,5 +1,5 @@
 import { and, desc, eq, ne } from 'drizzle-orm';
-import { db, schema, type DB, type Tx } from './db';
+import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { parseLocalDate } from './date';
 
@@ -14,8 +14,14 @@ export const RouteNotModifiableError = () =>
     'ROUTE_NOT_MODIFIABLE',
   );
 
-async function assertModifiable(q: DB | Tx, routeId: string) {
-  const route = await q.query.deliveryRoutes.findFirst({ where: eq(schema.deliveryRoutes.id, routeId) });
+// Locks the route row for the rest of the transaction, so a concurrent complete/cancel
+// cannot slip in between this check and the caller's writes.
+async function assertModifiable(tx: Tx, routeId: string) {
+  const [route] = await tx
+    .select({ status: schema.deliveryRoutes.status })
+    .from(schema.deliveryRoutes)
+    .where(eq(schema.deliveryRoutes.id, routeId))
+    .for('update');
   if (!route) throw RouteNotFoundError();
   if (route.status === 'COMPLETED' || route.status === 'CANCELLED') throw RouteNotModifiableError();
 }
@@ -146,14 +152,16 @@ export const deliveryRouteService = {
   },
 
   async removeOrder(routeId: string, orderId: string) {
-    await assertModifiable(db, routeId);
+    return db.transaction(async (tx) => {
+      await assertModifiable(tx, routeId);
 
-    const removed = await db
-      .update(schema.orders)
-      .set({ deliveryRouteId: null, updatedAt: new Date() })
-      .where(and(eq(schema.orders.id, orderId), eq(schema.orders.deliveryRouteId, routeId)))
-      .returning({ id: schema.orders.id });
-    if (removed.length === 0)
-      throw new BusinessError('El pedido no pertenece a esta hoja de ruta', 409, 'ORDER_NOT_IN_ROUTE');
+      const removed = await tx
+        .update(schema.orders)
+        .set({ deliveryRouteId: null, updatedAt: new Date() })
+        .where(and(eq(schema.orders.id, orderId), eq(schema.orders.deliveryRouteId, routeId)))
+        .returning({ id: schema.orders.id });
+      if (removed.length === 0)
+        throw new BusinessError('El pedido no pertenece a esta hoja de ruta', 409, 'ORDER_NOT_IN_ROUTE');
+    });
   },
 };
