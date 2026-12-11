@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from "$app/forms";
-	import { tick } from "svelte";
+	import { onMount, tick } from "svelte";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Label } from "$lib/components/ui/label/index.js";
@@ -13,6 +13,7 @@
 	import FieldError, { invalid } from "$lib/components/field-error.svelte";
 	import { formatMoney } from "$lib/format-price";
 	import { invoiceMode } from "$lib/pos-invoicing";
+	import { priceOrderCart } from "$lib/order-cart";
 
 	let { data, form } = $props();
 
@@ -37,7 +38,16 @@
 	const surchargePct = $derived(surchargeOn ? Math.min(10, Math.max(5, Number(surchargeInput) || 5)) : 0);
 	const charged = (price: number) => (surchargePct ? Math.round(price * (100 + surchargePct)) / 100 : price);
 
-	let cartTotal = $derived(cart.reduce((acc, item) => acc + (item.quantity * charged(item.unitPrice)), 0));
+	// Same offer engine as the POS: wholesale promos (e.g. "2 cajones") apply automatically.
+	const priced = $derived(
+		priceOrderCart(
+			cart.map((i) => ({ productId: i.product.id, name: i.product.name, quantity: i.quantity, unitPrice: i.unitPrice })),
+			data.offers,
+			paymentMethod,
+			charged
+		)
+	);
+	let cartTotal = $derived(priced.total);
 
 	function mayoristaPrice(prod: {
 		prices?: Array<{ price: string | number; priceTier?: { name: string; isDefault: boolean } | null }>;
@@ -50,9 +60,53 @@
 		return 0;
 	}
 
-	const cartJson = $derived(
-		JSON.stringify(cart.map((i) => ({ productId: i.product.id, quantity: i.quantity, unitPrice: charged(i.unitPrice) })))
-	);
+	const cartJson = $derived(JSON.stringify(priced.lines));
+
+	// Draft survives leaving the page (e.g. to check promos) until the sale is registered.
+	const DRAFT_KEY = "erp:order-draft";
+	let clientId = $state(form?.values?.clientId ?? "");
+	let status = $state(form?.values?.status ?? "CONFIRMED");
+	let notes = $state(form?.values?.notes ?? "");
+	let draftReady = $state(false);
+
+	onMount(() => {
+		try {
+			const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
+			if (d && !form) {
+				clientId = d.clientId ?? "";
+				paymentMethod = d.paymentMethod ?? "CASH";
+				status = d.status ?? "CONFIRMED";
+				notes = d.notes ?? "";
+				surchargeOn = !!d.surchargeOn;
+				surchargeInput = d.surchargeInput ?? 5;
+				cart = (d.cart ?? []).flatMap((i: { productId: string; quantity: number; unitPrice: number; listPrice: number }) => {
+					const product = data.products.find((p: { id: string }) => p.id === i.productId);
+					return product ? [{ product, quantity: i.quantity, unitPrice: i.unitPrice, listPrice: i.listPrice }] : [];
+				});
+			}
+		} catch {
+			localStorage.removeItem(DRAFT_KEY);
+		}
+		draftReady = true;
+	});
+
+	$effect(() => {
+		const draft = {
+			clientId, paymentMethod, status, notes, surchargeOn, surchargeInput,
+			cart: cart.map((i) => ({ productId: i.product.id, quantity: i.quantity, unitPrice: i.unitPrice, listPrice: i.listPrice }))
+		};
+		if (!draftReady) return;
+		if (draft.cart.length || draft.clientId || draft.notes) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+		else localStorage.removeItem(DRAFT_KEY);
+	});
+
+	function clearDraft() {
+		cart = [];
+		clientId = "";
+		notes = "";
+		surchargeOn = false;
+		localStorage.removeItem(DRAFT_KEY);
+	}
 
 	$effect(() => {
 		if (selectedProductId === lastSelectedProductId) return;
@@ -117,7 +171,13 @@
 
 <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
 	<div class="space-y-3 lg:col-span-2">
-		<form method="POST" use:enhance id="order-form" class="space-y-2 rounded-md border bg-card p-3">
+		<form
+			method="POST"
+			id="order-form"
+			use:enhance={() => async ({ result, update }) => {
+				if (result.type === "redirect") localStorage.removeItem(DRAFT_KEY);
+				await update();
+			}} class="space-y-2 rounded-md border bg-card p-3">
 			{#if form?.error}
 				<div class="rounded-md border border-destructive/20 bg-destructive/10 p-2 text-sm font-medium text-destructive">
 					{form.error}
@@ -133,7 +193,7 @@
 					<EntityCombobox
 						id="clientId"
 						name="clientId"
-						value={form?.values?.clientId ?? ""}
+						bind:value={clientId}
 						items={clientItems}
 						placeholder="Nombre o CUIT..."
 						emptyText="No se encontró el cliente."
@@ -167,7 +227,7 @@
 						id="status"
 						name="status"
 						class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-						value={form?.values?.status ?? "CONFIRMED"}
+						bind:value={status}
 						{...invalid(form?.errors, "status")}
 					>
 						<option value="CONFIRMED">Confirmado</option>
@@ -196,7 +256,7 @@
 					id="notes"
 					name="notes"
 					class="h-8"
-					value={form?.values?.notes ?? ""}
+					bind:value={notes}
 					placeholder="Notas de entrega (opcional)"
 					aria-label="Notas del pedido"
 					onkeydown={(e) => e.key === "Enter" && e.preventDefault()}
@@ -261,6 +321,9 @@
 								{#if item.listPrice > 0 && Math.abs(item.unitPrice - item.listPrice) > 0.009}
 									<div class="text-xs text-amber-700">lista {formatMoney(item.listPrice)}</div>
 								{/if}
+								{#each priced.byProduct.get(item.product.id)?.offers ?? [] as offerName}
+									<div class="text-xs font-medium text-green-700">Promo: {offerName}</div>
+								{/each}
 							</Table.Cell>
 							<Table.Cell class="py-1.5">
 								<Input
@@ -275,13 +338,13 @@
 								/>
 							</Table.Cell>
 							<Table.Cell class="py-1.5 text-right text-sm">
-								{formatMoney(charged(item.unitPrice))}
+								{formatMoney((priced.byProduct.get(item.product.id)?.subtotal ?? 0) / item.quantity)}
 								{#if surchargePct}
 									<div class="text-xs text-blue-700">+{surchargePct}% reparto</div>
 								{/if}
 							</Table.Cell>
 							<Table.Cell class="py-1.5 text-right text-sm font-bold">
-								{formatMoney(item.quantity * charged(item.unitPrice))}
+								{formatMoney(priced.byProduct.get(item.product.id)?.subtotal ?? 0)}
 							</Table.Cell>
 							<Table.Cell class="py-1.5">
 								<Button variant="ghost" size="icon" class="h-7 w-7 text-destructive" aria-label={`Quitar ${item.product.name}`} onclick={() => removeFromCart(item.product.id)}>
@@ -316,6 +379,14 @@
 			<span class="text-2xl font-black text-primary">{formatMoney(cartTotal)}</span>
 		</div>
 
+		{#if priced.applied.length}
+			<div class="space-y-0.5 text-xs text-green-700">
+				{#each priced.applied as offer (offer.offerId)}
+					<div class="flex justify-between"><span>Promo {offer.name}</span><span>-{formatMoney(offer.discount)}</span></div>
+				{/each}
+			</div>
+		{/if}
+
 		<!-- Submit button is tied to the form through the form attribute -->
 		<Button type="submit" form="order-form" class="h-11 w-full text-base" disabled={cart.length === 0}>
 			{#if paymentMethod === 'ACCOUNT'}
@@ -331,5 +402,11 @@
 				Pago al contado: {paymentLabels[paymentMethod]}.
 			{/if}
 		</p>
+		{#if cart.length || clientId || notes}
+			<p class="text-center text-xs text-muted-foreground">
+				El pedido queda guardado si salís de esta pantalla.
+				<button type="button" class="underline" onclick={clearDraft}>Vaciar</button>
+			</p>
+		{/if}
 	</div>
 </div>

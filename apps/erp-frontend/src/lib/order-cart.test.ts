@@ -1,0 +1,39 @@
+// Run with (Node >= 22.6): node src/lib/order-cart.test.ts
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { priceOrderCart } from './order-cart.ts';
+
+const brahma = { productId: 'brahma-1l', name: 'BRAHMA 1 LITRO', unitPrice: 3316 };
+const twoCrates = {
+	id: 'o1',
+	name: '2 cajones Brahma',
+	type: 'QTY_BREAK',
+	discountType: 'FIXED',
+	totalPrice: 75960, // 3165 c/u
+	items: [{ productId: 'brahma-1l', quantity: 24 }]
+};
+
+describe('priceOrderCart', () => {
+	it('applies a quantity offer once the threshold is reached', () => {
+		const r = priceOrderCart([{ ...brahma, quantity: 24 }], [twoCrates], 'CASH');
+		assert.deepEqual(r.lines, [{ productId: 'brahma-1l', quantity: 24, unitPrice: 3165 }]);
+		assert.deepEqual(r.byProduct.get('brahma-1l'), { subtotal: 75960, offers: ['2 cajones Brahma'] });
+		assert.equal(r.total, 75960);
+	});
+
+	it('keeps the wholesale list price below the threshold', () => {
+		const r = priceOrderCart([{ ...brahma, quantity: 12 }], [twoCrates], 'CASH');
+		assert.deepEqual(r.lines, [{ productId: 'brahma-1l', quantity: 12, unitPrice: 3316 }]);
+		assert.deepEqual(r.byProduct.get('brahma-1l')?.offers, []);
+	});
+
+	it('follows the offer payment-method rule (cash only by default)', () => {
+		const r = priceOrderCart([{ ...brahma, quantity: 24 }], [twoCrates], 'ACCOUNT');
+		assert.equal(r.total, 24 * 3316);
+	});
+
+	it('applies the delivery surcharge on top of the offer price', () => {
+		const r = priceOrderCart([{ ...brahma, quantity: 24 }], [twoCrates], 'CASH', (p) => Math.round(p * 105) / 100);
+		assert.equal(r.lines[0].unitPrice, 3323.25);
+	});
+});

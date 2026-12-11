@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { orderService } from '$lib/server/orders';
 import { clientService } from '$lib/server/clients';
 import { catalogService } from '$lib/server/catalog';
+import { offersService } from '$lib/server/offers';
 import type { PageServerLoad, Actions } from './$types';
 
 const createOrderSchema = z.object({
@@ -20,12 +21,13 @@ export const load: PageServerLoad = async ({ locals }) => {
 	}
 
 	// Los dos son selectores: necesitan la lista completa, no la primera pagina.
-	const [{ data: clients }, { data: products }] = await Promise.all([
+	const [{ data: clients }, { data: products }, offers] = await Promise.all([
 		clientService.findAll({ active: true, limit: 10_000 }),
-		catalogService.getProducts({ limit: 10_000 })
+		catalogService.getProducts({ limit: 10_000 }),
+		offersService.getOffers()
 	]);
 
-	return { clients, products };
+	return { clients, products, offers };
 };
 
 export const actions: Actions = {
