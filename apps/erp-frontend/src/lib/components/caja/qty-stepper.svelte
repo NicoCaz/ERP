@@ -8,7 +8,8 @@
 </script>
 
 <div class="flex items-center gap-1.5">
-	<button onclick={() => onchange(quantity - 1)} class={btn}>−</button>
+	<!-- preventDefault on mousedown: buttons never take focus, so the scanner's Enter stays in the search box. -->
+	<button onmousedown={(e) => e.preventDefault()} onclick={() => onchange(quantity - 1)} class={btn}>−</button>
 	<input
 		type="number"
 		value={quantity}
@@ -21,5 +22,5 @@
 			if (!isNaN(v)) onchange(v);
 		}}
 	/>
-	<button onclick={() => onchange(quantity + 1)} class={btn}>+</button>
+	<button onmousedown={(e) => e.preventDefault()} onclick={() => onchange(quantity + 1)} class={btn}>+</button>
 </div>

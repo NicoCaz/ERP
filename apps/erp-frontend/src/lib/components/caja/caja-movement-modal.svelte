@@ -62,6 +62,7 @@
 	void load();
 
 	async function submitMovement() {
+		if (isSavingMovement) return;
 		const amount = parseFloat(movementAmount);
 		if (isNaN(amount) || amount <= 0) {
 			movementError = 'Ingresá un monto válido.';

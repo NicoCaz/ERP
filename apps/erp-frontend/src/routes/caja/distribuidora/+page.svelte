@@ -89,7 +89,7 @@
 
 	function updatePrice(item: CartItem, input: HTMLInputElement) {
 		const price = input.valueAsNumber;
-		if (Number.isFinite(price) && round2(price) > 0) item.unitPrice = price;
+		if (Number.isFinite(price) && round2(price) > 0) item.unitPrice = round2(price);
 		else input.value = String(item.unitPrice);
 	}
 
@@ -134,7 +134,7 @@
 			lastOrder = await salesService.createOrder({
 				clientId: selectedClient.id,
 				items,
-				payments: [{ method: payMethod, amount: cart.total }],
+				payments: [{ method: payMethod, amount: round2(cart.total) }],
 				status: 'CONFIRMED',
 				emitInvoice
 			});

@@ -24,6 +24,7 @@
 	let closingCashInput = $state('');
 	let closeError = $state('');
 	let isLoadingSummary = $state(true);
+	let isClosing = $state(false);
 
 	// Modo asistente contador de billetes
 	let showBillCounter = $state(false);
@@ -58,17 +59,28 @@
 	void loadSummary();
 
 	async function closeSession() {
+		if (isClosing) return;
 		const amount = parseFloat(closingCashInput);
 		if (isNaN(amount) || amount < 0) {
 			closeError = 'Por favor ingresá el total de efectivo que contaste.';
 			return;
 		}
+		// Same 0.01 tolerance as the "¡Caja perfecta!" indicator.
+		const diff = closeSummary ? amount - closeSummary.expectedCash : 0;
+		if (
+			Math.abs(diff) >= 0.01 &&
+			!confirm(`${diff < 0 ? 'Faltan' : 'Sobran'} ${formatMoney(Math.abs(diff))} en el cajón. ¿Cerrar la caja igual?`)
+		)
+			return;
+		isClosing = true;
 		closeError = '';
 		try {
 			await posService.closeCashSession({ closingCash: amount, channel, cajaNumber });
 			onclosed();
 		} catch (err) {
 			closeError = err instanceof Error ? err.message : 'Error al cerrar la caja.';
+		} finally {
+			isClosing = false;
 		}
 	}
 </script>
@@ -259,9 +271,10 @@
 			<button
 				type="button"
 				onclick={closeSession}
-				class="flex-1 rounded-xl bg-red-600 py-3 text-base font-black text-white hover:bg-red-700 transition-colors shadow-sm"
+				disabled={isClosing}
+				class="flex-1 rounded-xl bg-red-600 py-3 text-base font-black text-white hover:bg-red-700 transition-colors shadow-sm disabled:opacity-40"
 			>
-				Confirmar Cierre de Caja
+				{isClosing ? 'Cerrando...' : 'Confirmar Cierre de Caja'}
 			</button>
 		</div>
 	</Dialog.Content>

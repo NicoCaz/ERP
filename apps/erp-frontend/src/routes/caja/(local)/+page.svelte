@@ -101,10 +101,17 @@
 		Number(useWholesale && Number(p.wholesalePrice) > 0 ? p.wholesalePrice : p.price);
 	// Sin precio mayorista cargado: se cobra el minorista, pero el cajero tiene que verlo.
 	const missingWholesale = (p: PosProduct | null) => wholesale && !!p && Number(p.wholesalePrice) <= 0;
+	// Last query whose search resolved, and an Enter pressed before it resolved.
+	let resolvedQuery = '';
+	let enterPending = false;
 	const cart = new Cart<PosProduct, CartItem>(posService.searchProducts, (results, query) => {
+		resolvedQuery = query;
+		const pending = enterPending;
+		enterPending = false;
 		// Escáner: un barcode con un único resultado se agrega solo.
 		if (isBarcodeQuery(query) && results.length === 1 && !consultarPrecio) addToCart(results[0]);
 		else if (consultarPrecio) searchInputEl?.select();
+		else if (pending && query === cart.query.trim()) addEnterTarget();
 	});
 	let searchInputEl = $state<HTMLInputElement | null>(null);
 
@@ -548,12 +555,18 @@
 				// antes: el Enter burbujeaba al handler global, que ya veía el cobro abierto.
 				startPayment();
 				confirmSale();
-			} else if (enterTarget?.type === 'offer') {
-				addOfferToCart(enterTarget.item);
-			} else if (enterTarget?.type === 'product') {
-				addToCart(enterTarget.item);
+			} else if (cart.isSearching || cart.query.trim() !== resolvedQuery) {
+				// Results are stale (search pending or in flight): act when this query resolves.
+				enterPending = true;
+			} else {
+				addEnterTarget();
 			}
 		}
+	}
+
+	function addEnterTarget() {
+		if (enterTarget?.type === 'offer') addOfferToCart(enterTarget.item);
+		else if (enterTarget?.type === 'product') addToCart(enterTarget.item);
 	}
 </script>
 
@@ -644,6 +657,7 @@
 						placeholder={consultarPrecio ? 'Escaneá o buscá para consultar precio...' : 'Escaneá código de barras o buscá producto / promo...'}
 						bind:value={cart.query}
 						oninput={() => {
+							enterPending = false;
 							if (consultarPrecio) {
 								const q = cart.query.trim();
 								if (/^\d{16,28}$/.test(q)) cart.query = q.slice(-13);
@@ -819,9 +833,9 @@
 										>{item.wholesale ? 'Mayorista' : 'Local'}</button>
 									{/if}
 								</div>
-								<QtyStepper quantity={item.quantity} onchange={(qty) => cart.setQuantity(i, qty)} />
+								<QtyStepper quantity={item.quantity} onchange={(qty) => { cart.setQuantity(i, qty); focusSearch(); }} />
 								<span class="w-20 text-right text-sm font-bold text-gray-900">{formatMoney(item.product ? chargedByProduct.get(item.product.id) : item.unitPrice * item.quantity)}</span>
-								<button onclick={() => cart.remove(i)} class="ml-1 flex h-6 w-6 items-center justify-center rounded text-gray-300 hover:bg-red-50 hover:text-red-500" title="Quitar">
+								<button onmousedown={(e) => e.preventDefault()} onclick={() => { cart.remove(i); focusSearch(); }} class="ml-1 flex h-6 w-6 items-center justify-center rounded text-gray-300 hover:bg-red-50 hover:text-red-500" title="Quitar">
 									<XIcon class="h-4 w-4" />
 								</button>
 							</div>
