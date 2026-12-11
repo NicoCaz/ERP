@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { env } from "./env";
 import { ADMIN_ROLES } from "$lib/labels";
+import { canUseCajaChannel, type CajaChannel } from "$lib/caja-channel";
 
 export type SessionUser = {
   id: string;
@@ -72,4 +73,9 @@ export async function login(
 /** Defensa en profundidad para /api/*: hooks.server.ts ya saca a los no-admin del backoffice. */
 export function requireAdmin(locals: App.Locals) {
   if (!locals.user || !ADMIN_ROLES.includes(locals.user.role)) error(403, "No tenés permisos.");
+}
+
+/** /caja/api/*: the channel comes from the client, the role decides if it may use it. */
+export function requireCajaChannel(locals: App.Locals, channel: CajaChannel) {
+  if (!locals.user || !canUseCajaChannel(locals.user.role, channel)) error(403, "Tu usuario no tiene acceso a esta caja.");
 }

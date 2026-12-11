@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { cashSessionService, parseSalesChannel } from '$lib/server/cash-session';
 import { run } from '$lib/server/catalog';
+import { requireCajaChannel } from '$lib/server/auth';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, locals, cookies }) => {
@@ -8,8 +9,10 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 	const cajaNumber = Number(body.cajaNumber || cookies.get('caja_terminal')) || 1;
 	return json(
 		await run(async () => {
+			const channel = parseSalesChannel(body.channel);
+			requireCajaChannel(locals, channel);
 			const created = await cashSessionService.createMovement(locals.user!.id, {
-				channel: parseSalesChannel(body.channel),
+				channel,
 				type: body.type,
 				amount: Number(body.amount),
 				description: body.description,

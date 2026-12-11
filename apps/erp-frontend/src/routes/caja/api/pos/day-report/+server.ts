@@ -2,12 +2,14 @@ import { error } from '@sveltejs/kit';
 import { posService } from '$lib/server/pos';
 import { run } from '$lib/server/catalog';
 import { settingsService } from '$lib/server/settings';
+import { requireCajaChannel } from '$lib/server/auth';
 import { isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
 import { buildDetailedCsv, saleSource } from '$lib/day-report';
 import type { RequestHandler } from './$types';
 
 /** CSV de comprobantes de la caja local. El resumen del dia se imprime en /caja/resumen. */
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ url, locals }) => {
+	requireCajaChannel(locals, 'LOCAL');
 	const date = url.searchParams.get('date') || todayInArgentina();
 	if (!isIsoDate(date)) error(400, 'Fecha invalida. Usa YYYY-MM-DD.');
 
