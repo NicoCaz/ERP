@@ -25,15 +25,13 @@
 		OTHER: 'Otro'
 	};
 
-	const totalActivo = $derived(
-		data.expenses.filter((e) => e.status === 'ACTIVE').reduce((sum, e) => sum + Number(e.amount), 0)
-	);
+	let submitting = $state(false);
 </script>
 
 <PageHeader title="Gastos" description="Registrá los gastos operativos del negocio.">
 	<div class="text-right">
 		<p class="text-sm text-muted-foreground">Total activo</p>
-		<p class="text-2xl font-bold">{formatMoney(totalActivo)}</p>
+		<p class="text-2xl font-bold">{formatMoney(data.activeTotal)}</p>
 	</div>
 </PageHeader>
 
@@ -85,7 +83,18 @@
 
 	<div class="rounded-md border p-4 bg-card h-fit">
 		<h3 class="font-bold text-lg mb-4">Nuevo Gasto</h3>
-		<form method="POST" action="?/create" use:enhance class="space-y-4">
+		<form
+			method="POST"
+			action="?/create"
+			use:enhance={() => {
+				submitting = true;
+				return async ({ update }) => {
+					await update();
+					submitting = false;
+				};
+			}}
+			class="space-y-4"
+		>
 			{#if form?.error}
 				<div class="p-3 rounded bg-destructive/10 text-destructive text-sm font-medium">
 					{form.error}
@@ -126,7 +135,7 @@
 				<FieldError errors={form?.errors} name="date" />
 			</div>
 
-			<Button type="submit" class="w-full">
+			<Button type="submit" class="w-full" disabled={submitting}>
 				<PlusIcon class="mr-2 h-4 w-4" />
 				Registrar Gasto
 			</Button>

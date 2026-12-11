@@ -4,10 +4,9 @@ import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
 	const today = todayInArgentina();
-	const now = new Date();
-	const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+	const thirtyDaysAgo = todayInArgentina(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
 
-	const from = url.searchParams.get('from') || thirtyDaysAgo.toISOString().split('T')[0];
+	const from = url.searchParams.get('from') || thirtyDaysAgo;
 	const to = url.searchParams.get('to') || today;
 	const day = url.searchParams.get('day') || today;
 

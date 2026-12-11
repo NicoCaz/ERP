@@ -1,20 +1,21 @@
-import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 import { argentineDayRangeUtc, hasElectronicPayment } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
-import { endOfDay } from './date';
 import { summarizeCajas } from '$lib/day-report';
 
 const PAYMENT_METHODS = schema.paymentMethodEnum.enumValues;
 const SEGMENTS = ['GOBIERNO', 'MAYORISTA', 'EFECTIVO', 'POSNET'] as const;
+// Single source of truth for which orders count as sales (period and day totals).
+const SOLD_STATUSES = ['CONFIRMED', 'DELIVERED'] as const;
 export type DailySalesSegment = (typeof SEGMENTS)[number];
 
 export const reportsService = {
   async getSalesSummary(from: string, to: string) {
     const inRange = and(
-      inArray(schema.orders.status, ['CONFIRMED', 'DELIVERED']),
-      gte(schema.orders.createdAt, new Date(from)),
-      lte(schema.orders.createdAt, endOfDay(to)),
+      inArray(schema.orders.status, [...SOLD_STATUSES]),
+      gte(schema.orders.createdAt, argentineDayRangeUtc(from).from),
+      lt(schema.orders.createdAt, argentineDayRangeUtc(to).to),
     );
     const revenue = sql<string>`sum(${schema.orderItems.subtotal})`;
 
@@ -87,7 +88,7 @@ export const reportsService = {
     const [orders, daySessions] = await Promise.all([
       db.query.orders.findMany({
         where: and(
-          ne(schema.orders.status, 'CANCELLED'),
+          inArray(schema.orders.status, [...SOLD_STATUSES]),
           gte(schema.orders.createdAt, from),
           lt(schema.orders.createdAt, to),
         ),

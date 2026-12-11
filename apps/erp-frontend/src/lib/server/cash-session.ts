@@ -1,9 +1,9 @@
-import { and, desc, eq, gte, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, ne, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
-import { endOfDay } from './date';
 import { isCashEmployee } from '$lib/cash-employees';
 import { computeMovementCashSnapshot } from '$lib/cash-voucher';
+import { argentineDayRangeUtc } from '$lib/pos-invoicing';
 
 export type SalesChannel = (typeof schema.salesChannelEnum.enumValues)[number];
 type CashMovementType = (typeof schema.cashMovementTypeEnum.enumValues)[number];
@@ -213,8 +213,8 @@ export const cashSessionService = {
       eq(schema.cashMovements.status, 'ACTIVE' as const),
     ];
     if (filters.payee) conditions.push(eq(schema.cashMovements.payee, filters.payee));
-    if (filters.from) conditions.push(gte(schema.cashMovements.createdAt, new Date(filters.from)));
-    if (filters.to) conditions.push(lte(schema.cashMovements.createdAt, endOfDay(filters.to)));
+    if (filters.from) conditions.push(gte(schema.cashMovements.createdAt, argentineDayRangeUtc(filters.from).from));
+    if (filters.to) conditions.push(lt(schema.cashMovements.createdAt, argentineDayRangeUtc(filters.to).to));
 
     const rows = await db.query.cashMovements.findMany({
       where: and(...conditions),

@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
 
@@ -29,8 +29,13 @@ export const expenseService = {
       offset,
     });
     const total = await db.$count(schema.expenses);
+    // Sum over every active expense, not just the current page.
+    const [{ activeTotal }] = await db
+      .select({ activeTotal: sql<string>`coalesce(sum(${schema.expenses.amount}), 0)` })
+      .from(schema.expenses)
+      .where(eq(schema.expenses.status, 'ACTIVE'));
 
-    return { data, total, page, limit };
+    return { data, total, activeTotal: Number(activeTotal), page, limit };
   },
 
   async cancel(id: string) {

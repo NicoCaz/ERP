@@ -13,8 +13,8 @@ const expenseSchema = z.object({
 
 export const load: PageServerLoad = async ({ url }) => {
 	const { page, limit } = listParams(url);
-	const { data: expenses, total } = await expenseService.findAll({ page, limit });
-	return { expenses, total, limit };
+	const { data: expenses, total, activeTotal } = await expenseService.findAll({ page, limit });
+	return { expenses, total, activeTotal, limit };
 };
 
 export const actions: Actions = {
@@ -29,7 +29,8 @@ export const actions: Actions = {
 			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al registrar el gasto' });
 		}
 
-		redirect(303, '/gastos');
+		// Success (not redirect) so use:enhance resets the form fields.
+		return { created: true };
 	},
 	cancel: async ({ request }) => {
 		const data = await request.formData();
