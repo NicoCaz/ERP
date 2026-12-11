@@ -11,6 +11,11 @@ const escapeHtml = (text: string) =>
 const md = new Marked({
 	breaks: true,
 	gfm: true,
+	// After an opening <kbd>/<code>/<pre>, marked flags the following text as already
+	// escaped and emits it raw; force escaping so `<svg/onload=...>` stays text.
+	walkTokens(token) {
+		if (token.type === 'text' && 'escaped' in token && token.escaped) token.escaped = false;
+	},
 	renderer: {
 		html: ({ text }) => escapeHtml(text),
 		image: ({ text }) => escapeHtml(text),

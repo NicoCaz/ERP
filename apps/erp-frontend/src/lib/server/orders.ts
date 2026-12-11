@@ -7,6 +7,7 @@ import { arcaService } from './arca';
 import { shouldEmitInvoice } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
 import { cancelBlockReason, canTransition } from '$lib/order-status';
+import { lockOpenSession, NoCashSessionOpenError } from './cash-session';
 
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
 
@@ -51,6 +52,12 @@ interface CreateOrderInput {
 export const orderService = {
   async createOrder(input: CreateOrderInput, userId?: string) {
     const order = await db.transaction(async (tx: Tx) => {
+      // Hold the cash session (FOR SHARE) so a concurrent close cannot slip between
+      // the route's check and this insert.
+      if (input.cashSessionId) {
+        const session = await lockOpenSession(tx, 'DISTRIBUIDORA');
+        if (!session || session.id !== input.cashSessionId) throw NoCashSessionOpenError();
+      }
       const client = await tx.query.clients.findFirst({
         where: and(eq(schema.clients.id, input.clientId), eq(schema.clients.isActive, true)),
       });

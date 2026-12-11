@@ -32,4 +32,10 @@ describe('renderSafeMarkdown', () => {
 		assert.ok(out.includes('<li>a</li>'), out);
 		assert.ok(out.includes('href="https://sededebebidas.com.ar"'), out);
 	});
+	it('escapes tag-like text after kbd/code/pre openers', () => {
+		for (const opener of ['<kbd>', '<code>x', '<pre>']) {
+			const out = renderSafeMarkdown(`${opener}<svg/onload=alert(1)>`);
+			assert.ok(!out.includes('<svg'), `${opener}: ${out}`);
+		}
+	});
 });
