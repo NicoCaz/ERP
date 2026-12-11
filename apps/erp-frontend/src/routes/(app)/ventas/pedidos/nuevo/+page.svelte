@@ -101,8 +101,6 @@
 		addToCart();
 	}
 
-	const selectAll = (e: FocusEvent) => (e.currentTarget as HTMLInputElement).select();
-
 	const paymentLabels: Record<string, string> = {
 		CASH: "Efectivo",
 		TRANSFER: "Transferencia",
@@ -222,13 +220,13 @@
 			</div>
 			<div class="w-20 space-y-1">
 				<label for="product-qty" class="text-xs font-medium">Cant.</label>
-				<Input id="product-qty" class="h-8" type="number" bind:value={selectedQuantity} min="1" onfocus={selectAll} onkeydown={addOnEnter} />
+				<Input id="product-qty" class="h-8" type="number" bind:value={selectedQuantity} min="1" onkeydown={addOnEnter} />
 			</div>
 			<div class="w-28 space-y-1">
 				<label for="product-price" class="text-xs font-medium" title={selectedListPrice > 0 ? `Lista: ${formatMoney(selectedListPrice)}` : undefined}>
 					Precio ($)
 				</label>
-				<Input id="product-price" class="h-8" type="number" step="0.01" bind:value={selectedPrice} min="0" onfocus={selectAll} onkeydown={addOnEnter} />
+				<Input id="product-price" class="h-8" type="number" step="0.01" bind:value={selectedPrice} min="0" onkeydown={addOnEnter} />
 			</div>
 			<Button class="h-8" onclick={addToCart} disabled={!selectedProductId}>
 				<PlusIcon class="mr-1 h-4 w-4" /> Agregar
@@ -271,7 +269,6 @@
 									class="h-7 w-20"
 									aria-label={`Cantidad de ${item.product.name}`}
 									bind:value={item.quantity}
-									onfocus={selectAll}
 									onchange={() => {
 										if (!(item.quantity > 0)) item.quantity = 1;
 									}}
