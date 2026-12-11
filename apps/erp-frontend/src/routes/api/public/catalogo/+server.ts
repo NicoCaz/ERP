@@ -55,7 +55,9 @@ export const GET: RequestHandler = async () => {
 				unitLabel: p.unitLabel || "unidad",
 				imageUrl: p.imageUrl || null,
 				price: retailPrice,
-				wholesalePrice: wholesalePrice,
+				// Wholesale prices are private (see /mayorista). The public site only checks
+				// `wholesalePrice > 0` to filter its wholesale mode, so send a flag-like value.
+				wholesalePrice: wholesalePrice ? 1 : null,
 				inStock: (p.inventory?.quantity ?? 0) > 0
 			};
 		});

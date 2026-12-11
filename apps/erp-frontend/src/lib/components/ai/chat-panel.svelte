@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { marked } from 'marked';
+	import { renderSafeMarkdown } from '$lib/safe-markdown';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import SendIcon from '@lucide/svelte/icons/arrow-up';
@@ -127,15 +127,6 @@
 			setTimeout(scrollToBottom, 50);
 		}
 	});
-
-	function renderMarkdown(raw: string | null): string {
-		if (!raw) return '';
-		try {
-			return marked.parse(raw, { breaks: true, gfm: true }) as string;
-		} catch {
-			return raw;
-		}
-	}
 
 	async function send(overrideText?: string): Promise<string> {
 		const text = (overrideText !== undefined ? overrideText : input).trim();
@@ -360,7 +351,7 @@
 							<BotIcon class="size-4 sm:size-4.5" />
 						</div>
 						<div class="ai-prose max-w-[92%] sm:max-w-[85%] rounded-2xl rounded-tl-xs border bg-card p-3 sm:p-4 text-xs sm:text-sm leading-relaxed shadow-xs text-foreground overflow-x-auto break-words">
-							{@html renderMarkdown(msg.content)}
+							{@html renderSafeMarkdown(msg.content)}
 						</div>
 					</div>
 				{/if}
