@@ -1,12 +1,13 @@
 import { applyOffersToCart, type OfferLike } from './pos-offers.ts';
 import { round2 } from './utils.ts';
 
-export type OrderCartItem = { productId: string; name: string; quantity: number; unitPrice: number };
+export type OrderCartItem = { productId: string; name: string; quantity: number; unitPrice: number; noPromo?: boolean };
 
 /**
  * Prices a wholesale order with the same offer engine as the POS.
  * `lines` is what gets submitted (an offer may split a product into several lines);
  * `byProduct` is the per-row view: effective subtotal and offer names.
+ * Items marked `noPromo` keep their typed price (e.g. clients who pay days later).
  */
 export function priceOrderCart(
 	cart: OrderCartItem[],
@@ -14,11 +15,15 @@ export function priceOrderCart(
 	paymentMethod: string,
 	charged: (price: number) => number = (p) => p
 ) {
-	const { lines, applied } = applyOffersToCart(
-		cart.map((i) => ({ product: { id: i.productId }, quantity: i.quantity, description: i.name, unitPrice: i.unitPrice })),
+	const { lines: offerLines, applied } = applyOffersToCart(
+		cart.filter((i) => !i.noPromo).map((i) => ({ product: { id: i.productId }, quantity: i.quantity, description: i.name, unitPrice: i.unitPrice })),
 		offers,
 		paymentMethod
 	);
+	const lines = [
+		...offerLines,
+		...cart.filter((i) => i.noPromo).map((i) => ({ productId: i.productId, quantity: i.quantity, unitPrice: i.unitPrice, offerName: undefined }))
+	];
 	const submit = lines
 		.filter((l) => l.productId && l.quantity > 0)
 		.map((l) => ({ productId: l.productId as string, quantity: l.quantity, unitPrice: charged(l.unitPrice) }));

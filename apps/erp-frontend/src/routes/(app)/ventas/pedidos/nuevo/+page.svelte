@@ -25,12 +25,14 @@
 	const invoice = $derived(invoiceMode([{ method: paymentMethod, amount: 1 }]));
 
 	// Estado del carrito (Point of Sale logic)
-	let cart = $state<{ product: any; quantity: number; unitPrice: number; listPrice: number }[]>([]);
+	let cart = $state<{ product: any; quantity: number; unitPrice: number; listPrice: number; noPromo?: boolean }[]>([]);
 	let selectedProductId = $state("");
 	let selectedQuantity = $state(1);
 	let selectedPrice = $state(0);
 	let selectedListPrice = $state(0);
 	let lastSelectedProductId = $state("");
+	// Sticky per order: some clients (pay days later) never get promos.
+	let selectedNoPromo = $state(false);
 
 	// Recargo por reparto a domicilio: se aplica a todos los ítems, incluso los que se agreguen después.
 	let surchargeOn = $state(false);
@@ -41,7 +43,7 @@
 	// Same offer engine as the POS: wholesale promos (e.g. "2 cajones") apply automatically.
 	const priced = $derived(
 		priceOrderCart(
-			cart.map((i) => ({ productId: i.product.id, name: i.product.name, quantity: i.quantity, unitPrice: i.unitPrice })),
+			cart.map((i) => ({ productId: i.product.id, name: i.product.name, quantity: i.quantity, unitPrice: i.unitPrice, noPromo: i.noPromo })),
 			data.offers,
 			paymentMethod,
 			charged
@@ -79,9 +81,9 @@
 				notes = d.notes ?? "";
 				surchargeOn = !!d.surchargeOn;
 				surchargeInput = d.surchargeInput ?? 5;
-				cart = (d.cart ?? []).flatMap((i: { productId: string; quantity: number; unitPrice: number; listPrice: number }) => {
+				cart = (d.cart ?? []).flatMap((i: { productId: string; quantity: number; unitPrice: number; listPrice: number; noPromo?: boolean }) => {
 					const product = data.products.find((p: { id: string }) => p.id === i.productId);
-					return product ? [{ product, quantity: i.quantity, unitPrice: i.unitPrice, listPrice: i.listPrice }] : [];
+					return product ? [{ product, quantity: i.quantity, unitPrice: i.unitPrice, listPrice: i.listPrice, noPromo: i.noPromo }] : [];
 				});
 			}
 		} catch {
@@ -93,7 +95,7 @@
 	$effect(() => {
 		const draft = {
 			clientId, paymentMethod, status, notes, surchargeOn, surchargeInput,
-			cart: cart.map((i) => ({ productId: i.product.id, quantity: i.quantity, unitPrice: i.unitPrice, listPrice: i.listPrice }))
+			cart: cart.map((i) => ({ productId: i.product.id, quantity: i.quantity, unitPrice: i.unitPrice, listPrice: i.listPrice, noPromo: i.noPromo }))
 		};
 		if (!draftReady) return;
 		if (draft.cart.length || draft.clientId || draft.notes) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -105,6 +107,7 @@
 		clientId = "";
 		notes = "";
 		surchargeOn = false;
+		selectedNoPromo = false;
 		localStorage.removeItem(DRAFT_KEY);
 	}
 
@@ -132,12 +135,14 @@
 		if (existing) {
 			existing.quantity += selectedQuantity;
 			existing.unitPrice = selectedPrice;
+			existing.noPromo = selectedNoPromo;
 		} else {
 			cart.push({
 				product: prod,
 				quantity: selectedQuantity,
 				unitPrice: selectedPrice,
-				listPrice: selectedListPrice
+				listPrice: selectedListPrice,
+				noPromo: selectedNoPromo
 			});
 		}
 
@@ -291,6 +296,10 @@
 				</label>
 				<Input id="product-price" class="h-8" type="number" step="0.01" bind:value={selectedPrice} min="0" onkeydown={addOnEnter} />
 			</div>
+			<label class="flex h-8 items-center gap-1.5 whitespace-nowrap text-xs font-medium" title="Precio de lista sin promos (clientes que pagan después)">
+				<input type="checkbox" class="h-4 w-4" bind:checked={selectedNoPromo} />
+				Sin promo
+			</label>
 			<Button class="h-8" onclick={addToCart} disabled={!selectedProductId}>
 				<PlusIcon class="mr-1 h-4 w-4" /> Agregar
 			</Button>
@@ -327,6 +336,11 @@
 								{#each priced.byProduct.get(item.product.id)?.offers ?? [] as offerName}
 									<div class="text-xs font-medium text-green-700">Promo: {offerName}</div>
 								{/each}
+								{#if item.noPromo}
+									<button type="button" class="text-xs text-muted-foreground underline" onclick={() => (item.noPromo = false)}>Sin promo · aplicar promos</button>
+								{:else if priced.byProduct.get(item.product.id)?.offers.length}
+									<button type="button" class="text-xs text-muted-foreground underline" onclick={() => (item.noPromo = true)}>Quitar promo</button>
+								{/if}
 							</Table.Cell>
 							<Table.Cell class="py-1.5">
 								<Input

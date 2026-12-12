@@ -36,4 +36,11 @@ describe('priceOrderCart', () => {
 		const r = priceOrderCart([{ ...brahma, quantity: 24 }], [twoCrates], 'CASH', (p) => Math.round(p * 105) / 100);
 		assert.equal(r.lines[0].unitPrice, 3323.25);
 	});
+
+	it('skips offers for an item marked noPromo and keeps its typed price', () => {
+		const r = priceOrderCart([{ ...brahma, unitPrice: 3299.9, quantity: 24, noPromo: true }], [twoCrates], 'CASH');
+		assert.deepEqual(r.lines, [{ productId: 'brahma-1l', quantity: 24, unitPrice: 3299.9 }]);
+		assert.deepEqual(r.byProduct.get('brahma-1l'), { subtotal: 79197.6, offers: [] });
+		assert.deepEqual(r.applied, []);
+	});
 });
