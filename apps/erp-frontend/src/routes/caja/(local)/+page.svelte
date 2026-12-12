@@ -357,12 +357,20 @@
 	}
 
 	// --- Carrito ---
+	// Last scanned product: highlighted and scrolled into view so the cashier sees it landed.
+	let lastAddedId = $state<string | null>(null);
+	function showAdded(id: string) {
+		lastAddedId = id;
+		setTimeout(() => document.querySelector(`[data-line-id="${id}"]`)?.scrollIntoView({ block: 'nearest' }));
+	}
+
 	function addToCart(product: PosProduct) {
 		if (consultarPrecio) return;
 		cart.add(product, {
 			product, quantity: 1, description: product.name, unitPrice: linePrice(product),
 			wholesale: wholesale && Number(product.wholesalePrice) > 0
 		});
+		showAdded(product.id);
 		focusSearch();
 	}
 
@@ -401,6 +409,8 @@
 		}
 		cart.query = '';
 		cart.results = [];
+		const last = offer.items?.findLast((oi) => oi.product)?.product as { id: string } | undefined;
+		if (last) showAdded(last.id);
 		focusSearch();
 	}
 
@@ -651,7 +661,7 @@
 	<!-- data-wholesale también lo lee el header del layout (group-has) para teñirse. -->
 	<div class="flex flex-1 print:hidden" data-wholesale={wholesale || undefined}>
 		<!-- Panel izquierdo: búsqueda y resultados -->
-		<div class="flex w-[55%] flex-col border-r {wholesale ? 'border-amber-300 bg-amber-100' : 'bg-gray-50'}">
+		<div class="flex w-[40%] flex-col border-r {wholesale ? 'border-amber-300 bg-amber-100' : 'bg-gray-50'}">
 			<div class="border-b p-3 {wholesale ? 'border-amber-300 bg-amber-50' : 'bg-white'}">
 				{#if wholesale}
 					<div class="mb-2 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-white">
@@ -804,7 +814,7 @@
 		</div>
 
 		<!-- Panel derecho: carrito -->
-		<div class="flex w-[45%] flex-col {wholesale ? 'bg-amber-50' : 'bg-white'}">
+		<div class="flex w-[60%] flex-col {wholesale ? 'bg-amber-50' : 'bg-white'}">
 			<div class="flex items-center justify-between border-b px-4 py-3">
 				<h3 class="text-sm font-bold text-gray-900">
 					Ticket {#if cart.items.length > 0}<span class="ml-1 text-xs font-normal text-gray-400">({cartItemCount} items)</span>{/if}
@@ -829,7 +839,7 @@
 				{:else}
 					<div class="divide-y">
 						{#each cart.items as item, i (i)}
-							<div class="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50">
+							<div data-line-id={item.product?.id} class="flex items-center gap-3 px-4 py-2.5 {item.product && item.product.id === lastAddedId ? 'bg-green-100 ring-2 ring-inset ring-green-500' : 'hover:bg-gray-50'}">
 								<div class="min-w-0 flex-1">
 									<p class="truncate text-sm font-medium text-gray-900">{item.description}</p>
 									<p class="text-xs text-gray-400">{formatMoney(item.unitPrice)} c/u {#if !item.product}<span class="text-amber-500">(temporal)</span>{/if}
