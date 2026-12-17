@@ -431,7 +431,22 @@
 	function addMontoSuelto() {
 		const amount = parseFloat(montoAmount);
 		const qty = Number(montoQty);
-		if (isNaN(amount) || amount <= 0 || !Number.isInteger(qty) || qty < 1 || !montoDescription.trim()) return;
+		// Enter submits the form: an empty current field keeps the cursor there (no accidental
+		// double Enter skips it); otherwise jump to the first incomplete field, no mouse needed.
+		const invalid = {
+			'monto-desc': !montoDescription.trim(),
+			'monto-qty': !Number.isInteger(qty) || qty < 1,
+			'monto-amount': isNaN(amount) || amount <= 0
+		};
+		const current = document.activeElement?.id as keyof typeof invalid | undefined;
+		const missing = current && invalid[current] ? current
+			: (Object.keys(invalid) as (keyof typeof invalid)[]).find((id) => invalid[id]);
+		if (missing) {
+			const field = document.getElementById(missing) as HTMLInputElement | null;
+			field?.focus();
+			field?.select();
+			return;
+		}
 		cart.items.push({ product: null, quantity: qty, description: montoDescription.trim(), unitPrice: amount });
 		showMontoModal = false;
 		montoDescription = '';
