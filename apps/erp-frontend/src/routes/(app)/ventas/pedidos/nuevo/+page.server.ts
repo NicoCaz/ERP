@@ -29,12 +29,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		offersService.getOffers()
 	]);
 
-	// "Confirmar pedido" on a quote: prefill the form with it.
+	// "Confirmar pedido" / "Editar presupuesto" on a quote: prefill the form with it.
 	const quoteId = url.searchParams.get('quote');
 	const found = quoteId ? await orderService.findById(quoteId).catch(() => null) : null;
 	const quote = found?.status === 'QUOTE'
 		? {
 				id: found.id,
+				// Editing keeps it a quote; otherwise the form opens ready to confirm.
+				edit: url.searchParams.get('edit') === '1',
 				clientId: found.clientId,
 				notes: found.notes ?? '',
 				items: found.items.map((i) => ({ productId: i.productId, quantity: i.quantity }))

@@ -67,7 +67,7 @@
 	// Draft survives leaving the page (e.g. to check promos) until the sale is registered.
 	const DRAFT_KEY = "erp:order-draft";
 	let clientId = $state(form?.values?.clientId ?? "");
-	let status = $state(form?.values?.status ?? (data.quote ? "CONFIRMED" : "QUOTE"));
+	let status = $state(form?.values?.status ?? (data.quote && !data.quote.edit ? "CONFIRMED" : "QUOTE"));
 	let notes = $state(form?.values?.notes ?? "");
 	let draftReady = $state(false);
 	// One save at a time: a double click used to create the order twice.
@@ -221,7 +221,8 @@
 			<input type="hidden" name="quoteId" value={data.quote?.id ?? ""} />
 			{#if data.quote}
 				<p class="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
-					Confirmando un presupuesto: sacá lo que falte y guardá. Los precios se tomaron de la lista actual; revisá los precios especiales.
+					{data.quote.edit ? 'Editando un presupuesto: agregá o sacá productos y guardá; no se cobra nada.' : 'Confirmando un presupuesto: sacá lo que falte y guardá.'}
+					Los precios se tomaron de la lista actual; revisá los precios especiales.
 					{#if droppedQuoteItems > 0}
 						<strong class="block">{droppedQuoteItems === 1 ? '1 producto del presupuesto ya no está en el catálogo y no se cargó.' : `${droppedQuoteItems} productos del presupuesto ya no están en el catálogo y no se cargaron.`}</strong>
 					{/if}

@@ -127,7 +127,8 @@
 			>
 				<Button type="submit" variant="outline">Eliminar presupuesto</Button>
 			</form>
-			<!-- Confirming re-opens the order form so the cashier can drop missing items first. -->
+			<!-- Both re-open the order form prefilled; saving replaces this quote. -->
+			<Button href="/ventas/pedidos/nuevo?quote={order.id}&edit=1" variant="outline">Editar presupuesto</Button>
 			<Button href="/ventas/pedidos/nuevo?quote={order.id}" variant="outline">Confirmar pedido</Button>
 		{/if}
 
