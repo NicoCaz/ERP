@@ -46,7 +46,7 @@
 					<Table.Cell>{formatMoney(client.balance)}</Table.Cell>
 					<Table.Cell><ActiveBadge active={client.isActive} /></Table.Cell>
 					<Table.Cell class="text-right">
-						<Button variant="ghost" size="sm" href="/clientes/{client.id}" target="_blank">
+						<Button variant="ghost" size="sm" href="/clientes/{client.id}">
 							Ver / Editar
 						</Button>
 					</Table.Cell>

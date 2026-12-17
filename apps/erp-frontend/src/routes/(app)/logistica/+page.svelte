@@ -162,7 +162,7 @@
 							<Badge variant={status.variant} class={status.class}>{status.label}</Badge>
 						</Table.Cell>
 						<Table.Cell class="text-right">
-							<Button variant="ghost" size="sm" href="/logistica/hojas/{route.id}" target="_blank">
+							<Button variant="ghost" size="sm" href="/logistica/hojas/{route.id}">
 								Ver Detalle
 							</Button>
 						</Table.Cell>

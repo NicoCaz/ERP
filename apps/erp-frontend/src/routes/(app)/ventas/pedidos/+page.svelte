@@ -156,7 +156,7 @@
 						<Badge variant={status.variant} class={status.class}>{status.label}</Badge>
 					</Table.Cell>
 					<Table.Cell class="text-right">
-						<Button variant="ghost" size="sm" href="/ventas/pedidos/{order.id}" target="_blank">
+						<Button variant="ghost" size="sm" href="/ventas/pedidos/{order.id}">
 							Ver / Imprimir
 						</Button>
 					</Table.Cell>
