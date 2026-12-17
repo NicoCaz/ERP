@@ -817,7 +817,7 @@
 		<div class="flex w-[60%] flex-col {wholesale ? 'bg-amber-50' : 'bg-white'}">
 			<div class="flex items-center justify-between border-b px-4 py-3">
 				<h3 class="text-sm font-bold text-gray-900">
-					Ticket {#if cart.items.length > 0}<span class="ml-1 text-xs font-normal text-gray-400">({cartItemCount} items)</span>{/if}
+					Ticket {#if cart.items.length > 0}<span class="ml-1 text-xs font-normal text-gray-500">({cart.items.length} {cart.items.length === 1 ? 'producto' : 'productos'} · {cartItemCount} u.)</span>{/if}
 				</h3>
 				<div class="flex items-center gap-2">
 					<div class="flex rounded-lg bg-gray-100 p-0.5 text-xs font-semibold" role="group" aria-label="Tipo de venta (F9)">
@@ -837,32 +837,49 @@
 				{#if cart.items.length === 0}
 					<div class="flex h-full items-center justify-center"><p class="text-sm text-gray-300">Agregá productos al ticket</p></div>
 				{:else}
-					<div class="divide-y">
-						{#each cart.items as item, i (i)}
-							<div data-line-id={item.product?.id} class="flex items-center gap-3 px-4 py-2.5 {item.product && item.product.id === lastAddedId ? 'bg-green-100 ring-2 ring-inset ring-green-500' : 'hover:bg-gray-50'}">
-								<div class="min-w-0 flex-1">
-									<p class="truncate text-sm font-medium text-gray-900">{item.description}</p>
-									<p class="text-xs text-gray-400">{formatMoney(item.unitPrice)} c/u {#if !item.product}<span class="text-amber-500">(temporal)</span>{/if}
-										{#if missingWholesale(item.product)}<span class="font-semibold text-red-600">sin precio mayorista — va a precio minorista</span>{/if}</p>
-									{#if item.product}
-										<button
-											type="button"
-											class="mt-1 rounded border px-1.5 py-0.5 text-xs disabled:border-transparent"
-											aria-label={`Precio mayorista para ${item.description}`}
-											aria-pressed={item.wholesale ?? false}
-											disabled={Number(item.wholesale ? item.product.price : item.product.wholesalePrice) <= 0}
-											onclick={() => setLineWholesale(item, !item.wholesale)}
-										>{item.wholesale ? 'Mayorista' : 'Local'}</button>
-									{/if}
-								</div>
-								<QtyStepper quantity={item.quantity} onchange={(qty) => { cart.setQuantity(i, qty); focusSearch(); }} />
-								<span class="w-20 text-right text-sm font-bold text-gray-900">{formatMoney(item.product ? chargedByProduct.get(item.product.id) : item.unitPrice * item.quantity)}</span>
-								<button onmousedown={(e) => e.preventDefault()} onclick={() => { cart.remove(i); focusSearch(); }} class="ml-1 flex h-6 w-6 items-center justify-center rounded text-gray-300 hover:bg-red-50 hover:text-red-500" title="Quitar">
-									<XIcon class="h-4 w-4" />
-								</button>
-							</div>
-						{/each}
-					</div>
+					<!-- One row per line, like the old POS: the whole ticket fits without scrolling. -->
+					<table class="w-full text-sm">
+						<thead class="sticky top-0 z-10 bg-gray-100 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+							<tr>
+								<th class="px-3 py-1.5 text-left">Producto</th>
+								<th class="w-28 px-2 py-1.5 text-center">Cant.</th>
+								<th class="w-24 px-2 py-1.5 text-right">P. unit.</th>
+								<th class="w-28 px-2 py-1.5 text-right">Total</th>
+								<th class="w-8"><span class="sr-only">Quitar</span></th>
+							</tr>
+						</thead>
+						<tbody class="divide-y">
+							{#each cart.items as item, i (i)}
+								<tr data-line-id={item.product?.id} class={item.product && item.product.id === lastAddedId ? 'bg-green-100 ring-2 ring-inset ring-green-500' : 'hover:bg-gray-50'}>
+									<td class="max-w-0 px-3 py-1">
+										<div class="flex items-center gap-1.5">
+											<span class="truncate font-medium text-gray-900" title={item.description}>{item.description}</span>
+											{#if !item.product}<span class="shrink-0 text-xs text-amber-500">(temporal)</span>{/if}
+											{#if item.product}
+												<button
+													type="button"
+													class="shrink-0 rounded border px-1 text-[11px] leading-4 disabled:border-transparent"
+													aria-label={`Precio mayorista para ${item.description}`}
+													aria-pressed={item.wholesale ?? false}
+													disabled={Number(item.wholesale ? item.product.price : item.product.wholesalePrice) <= 0}
+													onclick={() => setLineWholesale(item, !item.wholesale)}
+												>{item.wholesale ? 'Mayorista' : 'Local'}</button>
+											{/if}
+											{#if missingWholesale(item.product)}<span class="shrink-0 text-xs font-semibold text-red-600" title="Sin precio mayorista: va a precio minorista">sin mayorista<span class="sr-only">: va a precio minorista</span></span>{/if}
+										</div>
+									</td>
+									<td class="px-2 py-1"><div class="flex justify-center"><QtyStepper quantity={item.quantity} onchange={(qty) => { cart.setQuantity(i, qty); focusSearch(); }} /></div></td>
+									<td class="px-2 py-1 text-right tabular-nums text-gray-600">{formatMoney(item.unitPrice)}</td>
+									<td class="px-2 py-1 text-right font-bold tabular-nums text-gray-900">{formatMoney(item.product ? chargedByProduct.get(item.product.id) : item.unitPrice * item.quantity)}</td>
+									<td class="py-1 pr-2">
+										<button onmousedown={(e) => e.preventDefault()} onclick={() => { cart.remove(i); focusSearch(); }} class="flex h-6 w-6 items-center justify-center rounded text-gray-300 hover:bg-red-50 hover:text-red-500" title="Quitar">
+											<XIcon class="h-4 w-4" />
+										</button>
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
 				{/if}
 			</div>
 
