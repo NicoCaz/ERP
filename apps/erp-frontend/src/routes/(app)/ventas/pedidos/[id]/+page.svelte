@@ -280,7 +280,7 @@
 		</section>
 
 		<!-- Detalle de Productos -->
-		<section class="mt-5">
+		<section class="invoice-items mt-5">
 			<table class="w-full border-collapse text-sm">
 				<thead>
 					<tr class="bg-[#0D0D0F] text-white">
@@ -454,8 +454,10 @@
 			display: table-header-group;
 		}
 
+		/* The items section may split across pages: keeping it whole pushed long
+		   orders to page 2 and left page 1 blank. Rows still never split. */
 		#printable-invoice tr,
-		#printable-invoice section,
+		#printable-invoice section:not(.invoice-items),
 		#printable-invoice footer {
 			break-inside: avoid;
 		}
