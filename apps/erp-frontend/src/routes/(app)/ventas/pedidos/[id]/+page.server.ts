@@ -48,6 +48,16 @@ export const actions: Actions = {
 		return { success: true };
 	},
 
+	deleteQuote: async ({ params }) => {
+		try {
+			await orderService.deleteQuote(params.id);
+		} catch (err) {
+			if (err instanceof BusinessError) return fail(err.status, { error: err.message });
+			throw err;
+		}
+		redirect(303, '/ventas/pedidos');
+	},
+
 	// Factura un pedido ya cargado (o reintenta uno cuya factura quedó en ERROR).
 	// emitFacturaC rechaza pedidos cancelados y los que ya tienen una ISSUED.
 	facturar: async ({ params }) => {

@@ -14,6 +14,7 @@
 	let { data } = $props();
 
 	const STATUS: Record<string, { label: string; variant: BadgeVariant; class?: string }> = {
+		QUOTE: { label: 'Presupuesto', variant: 'outline' },
 		PENDING: { label: 'Borrador', variant: 'secondary' },
 		CONFIRMED: { label: 'Confirmado', variant: 'default', class: 'bg-blue-600 hover:bg-blue-700' },
 		DELIVERED: { label: 'Entregado', variant: 'default', class: 'bg-green-600 hover:bg-green-700' },

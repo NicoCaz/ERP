@@ -12,10 +12,12 @@ const createOrderSchema = z.object({
 	notes: z.string().optional().transform((v) => v || undefined),
 	paymentMethod: z.enum(['CASH', 'CARD', 'QR', 'TRANSFER', 'ACCOUNT']).default('CASH'),
 	emitInvoice: z.literal('on').optional(),
-	status: z.enum(['PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED']).default('CONFIRMED')
+	// Default is a quote: nothing is charged until the order is explicitly confirmed.
+	status: z.enum(['QUOTE', 'PENDING', 'CONFIRMED', 'DELIVERED']).default('QUOTE'),
+	quoteId: z.string().uuid().optional().or(z.literal('').transform(() => undefined))
 });
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	if (locals.user?.role === 'ADMIN') {
 		redirect(303, '/ventas/pedidos?error=no_access');
 	}
@@ -27,7 +29,19 @@ export const load: PageServerLoad = async ({ locals }) => {
 		offersService.getOffers()
 	]);
 
-	return { clients, products, offers };
+	// "Confirmar pedido" on a quote: prefill the form with it.
+	const quoteId = url.searchParams.get('quote');
+	const found = quoteId ? await orderService.findById(quoteId).catch(() => null) : null;
+	const quote = found?.status === 'QUOTE'
+		? {
+				id: found.id,
+				clientId: found.clientId,
+				notes: found.notes ?? '',
+				items: found.items.map((i) => ({ productId: i.productId, quantity: i.quantity }))
+			}
+		: null;
+
+	return { clients, products, offers, quote };
 };
 
 export const actions: Actions = {
@@ -37,6 +51,7 @@ export const actions: Actions = {
 		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 		const form = parsed.data;
 
+		let order;
 		try {
 			const items = JSON.parse(form.cartJson);
 			if (!Array.isArray(items) || items.length === 0) {
@@ -46,13 +61,14 @@ export const actions: Actions = {
 			// Calcular total provisorio (el servidor hace el cálculo final, pero requerimos el pago)
 			const total = items.reduce((acc: number, item: { quantity: number; unitPrice?: number }) => acc + (item.quantity * (item.unitPrice || 0)), 0);
 
-			await orderService.createOrder(
+			order = await orderService.createOrder(
 				{
 					clientId: form.clientId,
 					items,
 					notes: form.notes,
 					status: form.status,
 					emitInvoice: form.emitInvoice === 'on',
+					fromQuoteId: form.quoteId,
 					payments: [
 						{
 							method: form.paymentMethod,
@@ -66,6 +82,7 @@ export const actions: Actions = {
 			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al procesar la orden' });
 		}
 
-		redirect(303, '/ventas/pedidos');
+		// A saved quote opens so it can be printed and sent to the client.
+		redirect(303, form.status === 'QUOTE' && order ? `/ventas/pedidos/${order.id}` : '/ventas/pedidos');
 	}
 };

@@ -67,11 +67,26 @@
 	// Draft survives leaving the page (e.g. to check promos) until the sale is registered.
 	const DRAFT_KEY = "erp:order-draft";
 	let clientId = $state(form?.values?.clientId ?? "");
-	let status = $state(form?.values?.status ?? "CONFIRMED");
+	let status = $state(form?.values?.status ?? (data.quote ? "CONFIRMED" : "QUOTE"));
 	let notes = $state(form?.values?.notes ?? "");
 	let draftReady = $state(false);
 
 	onMount(() => {
+		if (data.quote && !form) {
+			// ponytail: re-priced from the current list (offers re-apply); typed prices and the
+			// delivery surcharge of the quote are not kept. Store the cart with the quote if that bites.
+			clientId = data.quote.clientId;
+			notes = data.quote.notes;
+			const qty = new Map<string, number>();
+			for (const i of data.quote.items) qty.set(i.productId, (qty.get(i.productId) ?? 0) + i.quantity);
+			cart = [...qty].flatMap(([productId, quantity]) => {
+				const product = data.products.find((p: { id: string }) => p.id === productId);
+				const price = mayoristaPrice(product);
+				return product ? [{ product, quantity, unitPrice: price, listPrice: price }] : [];
+			});
+			draftReady = true;
+			return;
+		}
 		try {
 			const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
 			if (d && !form) {
@@ -97,7 +112,8 @@
 			clientId, paymentMethod, status, notes, surchargeOn, surchargeInput,
 			cart: cart.map((i) => ({ productId: i.product.id, quantity: i.quantity, unitPrice: i.unitPrice, listPrice: i.listPrice, noPromo: i.noPromo }))
 		};
-		if (!draftReady) return;
+		// A quote being confirmed is not a local draft: leaving keeps the quote as it was.
+		if (!draftReady || data.quote) return;
 		if (draft.cart.length || draft.clientId || draft.notes) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
 		else localStorage.removeItem(DRAFT_KEY);
 	});
@@ -191,6 +207,12 @@
 			<FieldError errors={form?.errors} name="cartJson" />
 
 			<input type="hidden" name="cartJson" value={cartJson} />
+			<input type="hidden" name="quoteId" value={data.quote?.id ?? ""} />
+			{#if data.quote}
+				<p class="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+					Confirmando un presupuesto: sacá lo que falte y guardá. Los precios se tomaron de la lista actual; revisá los precios especiales.
+				</p>
+			{/if}
 
 			<div class="grid grid-cols-12 items-start gap-2">
 				<div class="col-span-12 space-y-1 md:col-span-5">
@@ -238,8 +260,8 @@
 						bind:value={status}
 						{...invalid(form?.errors, "status")}
 					>
+						<option value="QUOTE">Presupuesto</option>
 						<option value="CONFIRMED">Confirmado</option>
-						<option value="PENDING">Borrador</option>
 						<option value="DELIVERED">Entregado</option>
 					</select>
 					<FieldError errors={form?.errors} name="status" />
@@ -406,14 +428,18 @@
 
 		<!-- Submit button is tied to the form through the form attribute -->
 		<Button type="submit" form="order-form" class="h-11 w-full text-base" disabled={cart.length === 0}>
-			{#if paymentMethod === 'ACCOUNT'}
+			{#if status === 'QUOTE'}
+				Guardar presupuesto
+			{:else if paymentMethod === 'ACCOUNT'}
 				Confirmar pedido (Cta. Cte.)
 			{:else}
 				Registrar venta (contado)
 			{/if}
 		</Button>
 		<p class="text-center text-xs text-muted-foreground">
-			{#if paymentMethod === 'ACCOUNT'}
+			{#if status === 'QUOTE'}
+				No registra pago, deuda ni factura hasta confirmarlo.
+			{:else if paymentMethod === 'ACCOUNT'}
 				El monto se imputará a la cuenta del cliente.
 			{:else}
 				Pago al contado: {paymentLabels[paymentMethod]}.

@@ -23,6 +23,7 @@
 	const paymentsToDisplay = $derived(order.payments.filter((p) => p.method !== 'ACCOUNT'));
 
 	const STATUS: Record<string, { label: string }> = {
+		QUOTE: { label: 'Presupuesto' },
 		PENDING: { label: 'Borrador' },
 		CONFIRMED: { label: 'Confirmado' },
 		DELIVERED: { label: 'Entregado' },
@@ -47,7 +48,7 @@
 	const issued = $derived(order.invoices.find((i) => i.status === 'ISSUED') ?? null);
 	const lastError = $derived(order.invoices.find((i) => i.status === 'ERROR') ?? null);
 	const canInvoice = $derived(
-		!issued && order.status !== 'CANCELLED' && shouldEmitInvoice(order.payments, true)
+		!issued && order.status !== 'CANCELLED' && order.status !== 'QUOTE' && shouldEmitInvoice(order.payments, true)
 	);
 
 	const docMeta = $derived(resolveInvoiceDocMeta(order, issued));
@@ -116,6 +117,18 @@
 				</select>
 				<Button type="submit" variant="outline">Aplicar</Button>
 			</form>
+		{/if}
+
+		{#if order.status === 'QUOTE'}
+			<form
+				method="POST"
+				action="?/deleteQuote"
+				onsubmit={(e) => { if (!confirm('¿Eliminar el presupuesto?')) e.preventDefault(); }}
+			>
+				<Button type="submit" variant="outline">Eliminar presupuesto</Button>
+			</form>
+			<!-- Confirming re-opens the order form so the cashier can drop missing items first. -->
+			<Button href="/ventas/pedidos/nuevo?quote={order.id}" variant="outline">Confirmar pedido</Button>
 		{/if}
 
 		{#if canInvoice}
