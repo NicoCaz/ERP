@@ -70,6 +70,8 @@
 	let status = $state(form?.values?.status ?? (data.quote ? "CONFIRMED" : "QUOTE"));
 	let notes = $state(form?.values?.notes ?? "");
 	let draftReady = $state(false);
+	// Quote lines whose product is no longer sold: shown so they are not lost silently.
+	let droppedQuoteItems = $state(0);
 
 	onMount(() => {
 		if (data.quote && !form) {
@@ -84,6 +86,7 @@
 				const price = mayoristaPrice(product);
 				return product ? [{ product, quantity, unitPrice: price, listPrice: price }] : [];
 			});
+			droppedQuoteItems = qty.size - cart.length;
 			draftReady = true;
 			return;
 		}
@@ -92,7 +95,8 @@
 			if (d && !form) {
 				clientId = d.clientId ?? "";
 				paymentMethod = d.paymentMethod ?? "CASH";
-				status = d.status ?? "CONFIRMED";
+				// Drafts from before quotes may carry PENDING, which the form no longer offers.
+				status = ["QUOTE", "CONFIRMED", "DELIVERED"].includes(d.status) ? d.status : "QUOTE";
 				notes = d.notes ?? "";
 				surchargeOn = !!d.surchargeOn;
 				surchargeInput = d.surchargeInput ?? 5;
@@ -211,6 +215,9 @@
 			{#if data.quote}
 				<p class="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
 					Confirmando un presupuesto: sacá lo que falte y guardá. Los precios se tomaron de la lista actual; revisá los precios especiales.
+					{#if droppedQuoteItems > 0}
+						<strong class="block">{droppedQuoteItems === 1 ? '1 producto del presupuesto ya no está en el catálogo y no se cargó.' : `${droppedQuoteItems} productos del presupuesto ya no están en el catálogo y no se cargaron.`}</strong>
+					{/if}
 				</p>
 			{/if}
 

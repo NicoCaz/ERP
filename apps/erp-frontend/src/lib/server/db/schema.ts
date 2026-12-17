@@ -16,10 +16,10 @@ import { sql, relations } from "drizzle-orm";
 
 export const orderStatusEnum = pgEnum("OrderStatus", [
   "PENDING",
-  "QUOTE",
   "CONFIRMED",
   "DELIVERED",
   "CANCELLED",
+  "QUOTE",
 ]);
 export const paymentMethodEnum = pgEnum("PaymentMethod", [
   "CASH",
