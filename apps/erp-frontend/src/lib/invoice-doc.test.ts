@@ -37,6 +37,13 @@ describe('resolveInvoiceDocMeta', () => {
 		assert.equal(meta.showReceivedConform, false);
 	});
 
+	it('renders PRESUPUESTO for quotes', () => {
+		const meta = resolveInvoiceDocMeta({ id: 'ed7ebf9c-6aff-4188-ae2f-7a631b6aebe7', status: 'QUOTE' }, null);
+		assert.equal(meta.kind, 'PRESUPUESTO');
+		assert.equal(meta.title, 'PRESUPUESTO');
+		assert.equal(meta.showReceivedConform, false);
+	});
+
 	it('renders PRESUPUESTO for pending orders without invoice', () => {
 		const meta = resolveInvoiceDocMeta(
 			{ id: 'ed7ebf9c-6aff-4188-ae2f-7a631b6aebe7', status: 'PENDING' },

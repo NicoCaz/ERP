@@ -1,15 +1,24 @@
-export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
+export type OrderStatus = 'QUOTE' | 'PENDING' | 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
 
 // Plain status changes are forward-only and carry no side effects: account debt is
 // charged at creation for every status, and stock is not touched by status changes.
 // CANCELLED is excluded on purpose: it must go through orderService.cancelOrder,
 // which returns stock and reverses account debt.
+// QUOTE (presupuesto) has no plain moves: confirming re-creates it through the order
+// form so payments and account debt are applied exactly once.
 const NEXT: Record<OrderStatus, OrderStatus[]> = {
+	QUOTE: [],
 	PENDING: ['CONFIRMED', 'DELIVERED'],
 	CONFIRMED: ['DELIVERED'],
 	DELIVERED: [],
 	CANCELLED: []
 };
+
+// A quote records no payment, debt or invoice when saved.
+export const chargesOnCreate = (status: OrderStatus): boolean => status !== 'QUOTE';
+
+// Statuses that never count as a sale (dashboard, day report).
+export const NOT_SOLD_STATUSES = ['CANCELLED', 'QUOTE'] as const satisfies readonly OrderStatus[];
 
 export const nextStatuses = (from: OrderStatus): OrderStatus[] => NEXT[from] ?? [];
 

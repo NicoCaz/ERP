@@ -1,6 +1,7 @@
-import { and, asc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
 import { argentineDayRangeUtc, todayInArgentina } from '$lib/pos-invoicing';
+import { NOT_SOLD_STATUSES } from '$lib/order-status';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
@@ -9,7 +10,7 @@ export const load: PageServerLoad = async () => {
 	const todaySales = and(
 		gte(schema.orders.createdAt, from),
 		lt(schema.orders.createdAt, to),
-		ne(schema.orders.status, 'CANCELLED')
+		notInArray(schema.orders.status, [...NOT_SOLD_STATUSES])
 	);
 	const active = inArray(schema.orders.status, ['PENDING', 'CONFIRMED']);
 

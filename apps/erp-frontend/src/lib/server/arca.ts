@@ -38,7 +38,7 @@ export const arcaService = {
         with: { client: true },
       });
       if (!order) throw OrderNotInvoiceableError(orderId);
-      if (order.status === 'CANCELLED') throw OrderNotInvoiceableError(orderId);
+      if (order.status === 'CANCELLED' || order.status === 'QUOTE') throw OrderNotInvoiceableError(orderId);
 
       const existingIssued = await tx.query.invoices.findFirst({
         where: and(eq(schema.invoices.orderId, orderId), eq(schema.invoices.status, 'ISSUED')),

@@ -38,7 +38,7 @@ export function resolveInvoiceDocMeta(
 		};
 	}
 
-	if (order.status === 'PENDING') {
+	if (order.status === 'PENDING' || order.status === 'QUOTE') {
 		return {
 			kind: 'PRESUPUESTO',
 			title: 'PRESUPUESTO',

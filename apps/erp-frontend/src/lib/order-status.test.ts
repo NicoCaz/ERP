@@ -1,7 +1,7 @@
 // Run: node --test-reporter=tap src/lib/order-status.test.ts (Node >= 22.6)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { canCancel, canTransition, cancelBlockReason, nextStatuses } from './order-status.ts';
+import { NOT_SOLD_STATUSES, canCancel, canTransition, cancelBlockReason, chargesOnCreate, nextStatuses } from './order-status.ts';
 
 describe('canTransition', () => {
 	it('rejects every move out of CANCELLED', () => {
@@ -57,5 +57,25 @@ describe('cancelBlockReason', () => {
 			assert.equal(cancelBlockReason(from, { hasIssuedInvoice: false, sessionClosed: false }), null, from);
 			assert.equal(canCancel(from, { hasIssuedInvoice: false, sessionClosed: false }), true, from);
 		}
+	});
+});
+
+describe('QUOTE (presupuesto)', () => {
+	it('has no plain status change in or out: confirming goes through the order form', () => {
+		assert.deepEqual(nextStatuses('QUOTE'), []);
+		for (const from of ['PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED'] as const) {
+			assert.equal(canTransition(from, 'QUOTE'), false, from);
+		}
+	});
+
+	it('is not cancelled (it is deleted instead)', () => assert.equal(canCancel('QUOTE'), false));
+
+	it('charges nothing on create; every other status does', () => {
+		assert.equal(chargesOnCreate('QUOTE'), false);
+		for (const s of ['PENDING', 'CONFIRMED', 'DELIVERED'] as const) assert.equal(chargesOnCreate(s), true, s);
+	});
+
+	it('is never counted as a sale', () => {
+		assert.deepEqual([...NOT_SOLD_STATUSES].sort(), ['CANCELLED', 'QUOTE']);
 	});
 });

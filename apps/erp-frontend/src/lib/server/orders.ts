@@ -6,7 +6,7 @@ import { ledgerService } from './ledger';
 import { arcaService } from './arca';
 import { shouldEmitInvoice } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
-import { cancelBlockReason, canTransition } from '$lib/order-status';
+import { cancelBlockReason, canTransition, chargesOnCreate } from '$lib/order-status';
 import { lockOpenSession, NoCashSessionOpenError } from './cash-session';
 
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
@@ -47,11 +47,32 @@ interface CreateOrderInput {
   channel?: (typeof schema.salesChannelEnum.enumValues)[number];
   cashSessionId?: string;
   emitInvoice?: boolean;
+  /** Quote being confirmed or re-saved: deleted in the same transaction. */
+  fromQuoteId?: string;
+}
+
+export const QuoteNotFoundError = () =>
+  new BusinessError('El presupuesto ya no existe o ya fue confirmado', 404, 'QUOTE_NOT_FOUND');
+
+// Locks the quote row and removes it with its items. A quote has no payments,
+// account entries or invoices (chargesOnCreate), so nothing else references it.
+async function deleteQuoteTx(tx: Tx, id: string) {
+  const [quote] = await tx
+    .select({ id: schema.orders.id })
+    .from(schema.orders)
+    .where(and(eq(schema.orders.id, id), eq(schema.orders.status, 'QUOTE')))
+    .for('update');
+  if (!quote) throw QuoteNotFoundError();
+  await tx.delete(schema.orderItems).where(eq(schema.orderItems.orderId, id));
+  await tx.delete(schema.orders).where(eq(schema.orders.id, id));
 }
 
 export const orderService = {
   async createOrder(input: CreateOrderInput, userId?: string) {
+    const status = input.status || 'PENDING';
+    const charges = chargesOnCreate(status);
     const order = await db.transaction(async (tx: Tx) => {
+      if (input.fromQuoteId) await deleteQuoteTx(tx, input.fromQuoteId);
       // Hold the cash session (FOR SHARE) so a concurrent close cannot slip between
       // the route's check and this insert.
       if (input.cashSessionId) {
@@ -135,7 +156,7 @@ export const orderService = {
           priceTierId,
           subtotal: String(total),
           total: String(total),
-          status: input.status || 'PENDING',
+          status,
           channel: input.channel,
           cashSessionId: input.cashSessionId,
           notes: input.notes,
@@ -165,11 +186,12 @@ export const orderService = {
       );
       */
 
-      // Procesar pagos
-      const paymentTotal = input.payments.reduce((sum, p) => sum + p.amount, 0);
-      if (Math.abs(paymentTotal - total) > 0.001) throw PaymentMismatchError(total, paymentTotal);
+      // Procesar pagos (un presupuesto no registra pago, deuda ni factura)
+      const payments = charges ? input.payments : [];
+      const paymentTotal = payments.reduce((sum, p) => sum + p.amount, 0);
+      if (charges && Math.abs(paymentTotal - total) > 0.001) throw PaymentMismatchError(total, paymentTotal);
 
-      for (const payment of input.payments) {
+      for (const payment of payments) {
         await tx.insert(schema.payments).values({
           orderId: order.id,
           method: payment.method,
@@ -189,11 +211,15 @@ export const orderService = {
 
     // Misma regla que la caja local (pos-invoicing): tarjeta/QR facturan siempre,
     // efectivo solo si el operador lo pidió, transferencia/cuenta corriente nunca.
-    if (order && shouldEmitInvoice(input.payments, input.emitInvoice)) {
+    if (order && charges && shouldEmitInvoice(input.payments, input.emitInvoice)) {
       await arcaService.emitFacturaC(order.id);
     }
 
     return order;
+  },
+
+  async deleteQuote(id: string) {
+    await db.transaction((tx: Tx) => deleteQuoteTx(tx, id));
   },
 
   async cancelOrder(id: string, reason: string | undefined, userId?: string) {

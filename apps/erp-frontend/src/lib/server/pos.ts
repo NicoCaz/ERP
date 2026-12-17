@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, gte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, gte, ne, notInArray, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
@@ -8,6 +8,7 @@ import { PaymentMismatchError, PriceNotFoundError } from './orders';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { applyOffersToCart } from '$lib/pos-offers';
 import { round2 } from '$lib/utils';
+import { NOT_SOLD_STATUSES } from '$lib/order-status';
 
 interface PosSaleItem {
   productId?: string;
@@ -288,7 +289,7 @@ export const posService = {
 
     return db.query.orders.findMany({
       where: and(
-        ne(schema.orders.status, 'CANCELLED'),
+        notInArray(schema.orders.status, [...NOT_SOLD_STATUSES]),
         gte(schema.orders.createdAt, from),
         lt(schema.orders.createdAt, to),
       ),
