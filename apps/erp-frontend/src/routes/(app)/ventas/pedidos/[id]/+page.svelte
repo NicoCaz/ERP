@@ -8,6 +8,7 @@
 	import { shouldEmitInvoice } from '$lib/pos-invoicing';
 	import {
 		buildInvoiceFilename,
+		buildQuoteWhatsAppUrl,
 		buildRepeatOrderWhatsAppUrl,
 		computeVerifiableDiscount,
 		resolveInvoiceDocMeta,
@@ -61,6 +62,15 @@
 	const businessAddress = $derived(settings?.address?.trim() || 'Berutti 6306 · Mar del Plata');
 	const clientDisplayName = $derived(order.client.businessName || order.client.name);
 	const repeatOrderUrl = $derived(buildRepeatOrderWhatsAppUrl(docMeta.orderCode));
+	const quoteWhatsAppUrl = $derived(
+		buildQuoteWhatsAppUrl({
+			phone: order.client.phone,
+			clientName: clientDisplayName,
+			orderCode: docMeta.orderCode,
+			total: order.total,
+			items: order.items.map((i) => ({ name: i.product?.name ?? i.description ?? 'Producto', quantity: i.quantity, subtotal: i.subtotal }))
+		})
+	);
 
 	const paymentSummary = $derived.by(() => {
 		if (paymentsToDisplay.length === 0) return 'Cuenta corriente / A convenir';
@@ -97,7 +107,8 @@
 	back="/ventas/pedidos"
 	class="mb-6 print:hidden"
 >
-	<div class="flex items-center space-x-3">
+	<!-- Wraps: a quote shows five actions. -->
+	<div class="flex flex-wrap items-center justify-end gap-3">
 		<span class="text-sm text-muted-foreground">Estado: {STATUS[order.status]?.label ?? order.status}</span>
 		{#if statusOptions.length > 0}
 			<form
@@ -130,6 +141,8 @@
 			<!-- Both re-open the order form prefilled; saving replaces this quote. -->
 			<Button href="/ventas/pedidos/nuevo?quote={order.id}&edit=1" variant="outline">Editar presupuesto</Button>
 			<Button href="/ventas/pedidos/nuevo?quote={order.id}" variant="outline">Confirmar pedido</Button>
+			<!-- External: WhatsApp opens in its own tab. Text only; wa.me links cannot attach the PDF. -->
+			<Button href={quoteWhatsAppUrl} target="_blank" rel="noopener noreferrer" variant="outline">Enviar por WhatsApp</Button>
 		{/if}
 
 		{#if canInvoice}

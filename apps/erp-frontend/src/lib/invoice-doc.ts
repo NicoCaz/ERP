@@ -1,3 +1,5 @@
+import { formatMoney } from './format-price.ts';
+
 export type InvoiceDocKind = 'FACTURA_C' | 'PRESUPUESTO' | 'REMITO';
 
 export interface InvoiceDocMeta {
@@ -139,4 +141,50 @@ export function buildRepeatOrderWhatsAppUrl(
 ): string {
 	const msg = `Hola, quiero repetir el pedido #${orderCode}. ¿Me confirman stock y precio?`;
 	return `https://wa.me/${phoneDigits}?text=${encodeURIComponent(msg)}`;
+}
+
+// Mar del Plata: local numbers without area code get 223.
+const LOCAL_AREA_CODE = '223';
+
+/**
+ * Client phone (free text) -> wa.me digits (549 + area + number, no 0 / 15).
+ * ponytail: only the usual Argentine mobile shapes; anything else returns null
+ * and WhatsApp asks for the contact instead of opening a wrong chat.
+ */
+export function whatsAppPhone(phone: string | null | undefined): string | null {
+	let d = (phone ?? '').replace(/\D/g, '');
+	if (d.startsWith('54')) d = d.slice(2).replace(/^9/, '');
+	d = d.replace(/^0/, '');
+	if (d.length === 9 && d.startsWith('15')) d = LOCAL_AREA_CODE + d.slice(2);
+	// "15" after a 2-, 3- or 4-digit area code leaves 12 digits.
+	if (d.length === 12) {
+		const at = [2, 3, 4].find((i) => d.slice(i, i + 2) === '15');
+		if (at !== undefined) d = d.slice(0, at) + d.slice(at + 2);
+	}
+	return d.length === 10 ? `549${d}` : null;
+}
+
+/** wa.me link with the quote as text: one line per product (offer splits merged) and the total. */
+export function buildQuoteWhatsAppUrl(quote: {
+	phone: string | null | undefined;
+	clientName: string;
+	orderCode: string;
+	total: string | number;
+	items: Array<{ name: string; quantity: number; subtotal: string | number }>;
+}): string {
+	const lines = new Map<string, { quantity: number; subtotal: number }>();
+	for (const i of quote.items) {
+		const row = lines.get(i.name) ?? { quantity: 0, subtotal: 0 };
+		row.quantity += i.quantity;
+		row.subtotal += Number(i.subtotal);
+		lines.set(i.name, row);
+	}
+	const msg = [
+		`Hola ${quote.clientName}! Te paso el Presupuesto #${quote.orderCode} de Sede de Bebidas:`,
+		'',
+		...[...lines].map(([name, r]) => `• ${r.quantity} x ${name} — ${formatMoney(r.subtotal)}`),
+		'',
+		`Total: ${formatMoney(quote.total)}`
+	].join('\n');
+	return `https://wa.me/${whatsAppPhone(quote.phone) ?? ''}?text=${encodeURIComponent(msg)}`;
 }

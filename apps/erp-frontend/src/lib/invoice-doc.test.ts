@@ -4,9 +4,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	buildInvoiceFilename,
+	buildQuoteWhatsAppUrl,
 	buildRepeatOrderWhatsAppUrl,
 	computeVerifiableDiscount,
-	resolveInvoiceDocMeta
+	resolveInvoiceDocMeta,
+	whatsAppPhone
 } from './invoice-doc.ts';
 
 describe('resolveInvoiceDocMeta', () => {
@@ -145,5 +147,50 @@ describe('filename and WhatsApp URL helpers', () => {
 		const url = buildRepeatOrderWhatsAppUrl('ED7EBF9C');
 		assert.match(url, /^https:\/\/wa\.me\/5492233051070\?text=/);
 		assert.match(decodeURIComponent(url), /ED7EBF9C/);
+	});
+});
+
+describe('whatsAppPhone', () => {
+	it('turns local Argentine mobile formats into wa.me digits', () => {
+		assert.equal(whatsAppPhone('223 555-1234'), '5492235551234');
+		assert.equal(whatsAppPhone('0223 15 555-1234'), '5492235551234');
+		assert.equal(whatsAppPhone('15 555-1234'), '5492235551234'); // Mar del Plata local mobile
+		assert.equal(whatsAppPhone('11 15 5555-1234'), '5491155551234');
+		assert.equal(whatsAppPhone('+54 9 223 555-1234'), '5492235551234');
+		assert.equal(whatsAppPhone('+54 223 555-1234'), '5492235551234');
+	});
+
+	it('returns null when the number cannot be trusted (WhatsApp then asks for the contact)', () => {
+		assert.equal(whatsAppPhone(null), null);
+		assert.equal(whatsAppPhone(''), null);
+		assert.equal(whatsAppPhone('495-1234'), null);
+	});
+});
+
+describe('buildQuoteWhatsAppUrl', () => {
+	const quote = {
+		clientName: 'LAUTARO LOCAL',
+		orderCode: '45F5396E',
+		total: '15594',
+		items: [
+			{ name: 'SIDRA DEL VALLE 720', quantity: 4, subtotal: '10396' },
+			{ name: 'SIDRA DEL VALLE 720', quantity: 2, subtotal: '5198' }
+		]
+	};
+
+	it('opens the client chat with one line per product (offer splits merged) and the total', () => {
+		const url = new URL(buildQuoteWhatsAppUrl({ ...quote, phone: '223 555-1234' }));
+		assert.equal(url.origin + url.pathname, 'https://wa.me/5492235551234');
+		const text = url.searchParams.get('text') ?? '';
+		assert.match(text, /Presupuesto #45F5396E/);
+		assert.match(text, /6 x SIDRA DEL VALLE 720 — \$15\.594,00/);
+		assert.equal(text.match(/SIDRA DEL VALLE/g)?.length, 1);
+		assert.match(text, /Total: \$15\.594,00/);
+	});
+
+	it('without a usable phone lets WhatsApp pick the contact', () => {
+		const url = new URL(buildQuoteWhatsAppUrl({ ...quote, phone: null }));
+		assert.equal(url.origin + url.pathname, 'https://wa.me/');
+		assert.match(url.searchParams.get('text') ?? '', /Total: \$15\.594,00/);
 	});
 });
