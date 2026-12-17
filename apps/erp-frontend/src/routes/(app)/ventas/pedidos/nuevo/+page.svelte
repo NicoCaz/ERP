@@ -70,6 +70,8 @@
 	let status = $state(form?.values?.status ?? (data.quote ? "CONFIRMED" : "QUOTE"));
 	let notes = $state(form?.values?.notes ?? "");
 	let draftReady = $state(false);
+	// One save at a time: a double click used to create the order twice.
+	let submitting = $state(false);
 	// Quote lines whose product is no longer sold: shown so they are not lost silently.
 	let droppedQuoteItems = $state(0);
 
@@ -199,9 +201,14 @@
 		<form
 			method="POST"
 			id="order-form"
-			use:enhance={() => async ({ result, update }) => {
-				if (result.type === "redirect") localStorage.removeItem(DRAFT_KEY);
-				await update();
+			use:enhance={({ cancel }) => {
+				if (submitting) return cancel();
+				submitting = true;
+				return async ({ result, update }) => {
+					if (result.type === "redirect") localStorage.removeItem(DRAFT_KEY);
+					await update();
+					submitting = false;
+				};
 			}} class="space-y-2 rounded-md border bg-card p-3">
 			{#if form?.error}
 				<div class="rounded-md border border-destructive/20 bg-destructive/10 p-2 text-sm font-medium text-destructive">
@@ -434,8 +441,10 @@
 		{/if}
 
 		<!-- Submit button is tied to the form through the form attribute -->
-		<Button type="submit" form="order-form" class="h-11 w-full text-base" disabled={cart.length === 0}>
-			{#if status === 'QUOTE'}
+		<Button type="submit" form="order-form" class="h-11 w-full text-base" disabled={cart.length === 0 || submitting}>
+			{#if submitting}
+				Guardando...
+			{:else if status === 'QUOTE'}
 				Guardar presupuesto
 			{:else if paymentMethod === 'ACCOUNT'}
 				Confirmar pedido (Cta. Cte.)
