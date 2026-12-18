@@ -9,6 +9,7 @@
 		<div class="bg-primary text-primary-foreground flex size-10 items-center justify-center rounded-xl shadow-xs">
 			<GalleryVerticalEndIcon class="size-5" />
 		</div>
+		<strong>Sede de Bebidas</strong>
 		<div>
 			<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Error {page.status}</span>
 			<h1 class="mt-1 text-2xl font-bold tracking-tight text-foreground">
@@ -20,6 +21,7 @@
 		</div>
 
 		<div class="flex flex-wrap items-center justify-center gap-3 w-full pt-2">
+			<Button variant="outline" onclick={() => window.history.back()}>Volver atrás</Button>
 			<Button variant="default" href="/" class="w-full sm:w-auto">
 				Volver al inicio
 			</Button>

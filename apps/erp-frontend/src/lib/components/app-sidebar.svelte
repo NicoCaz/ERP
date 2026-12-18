@@ -5,6 +5,7 @@
 	import BoxesIcon from "@lucide/svelte/icons/boxes";
 	import ShoppingCartIcon from "@lucide/svelte/icons/shopping-cart";
 	import TruckIcon from "@lucide/svelte/icons/truck";
+	import CalculatorIcon from "@lucide/svelte/icons/calculator";
 	import ReceiptIcon from "@lucide/svelte/icons/receipt";
 	import UserCogIcon from "@lucide/svelte/icons/user-cog";
 	import ChartColumnIcon from "@lucide/svelte/icons/chart-column";
@@ -102,7 +103,7 @@
 				{
 					title: "Cierre Diario",
 					url: "/ventas/resumen",
-					icon: ReceiptIcon
+					icon: CalculatorIcon
 				},
 				{
 					title: "Gastos",
@@ -297,7 +298,7 @@
 									</div>
 
 									<!-- Acordeón CSS Fluido -->
-									<div
+									<div inert={!open}
 										class={cn(
 											"grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
 											open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
@@ -335,6 +336,7 @@
 				</Sidebar.GroupContent>
 			</Sidebar.Group>
 		{/each}
+		<a href="/caja" class="mx-2 rounded-md p-3 text-sm font-medium hover:bg-sidebar-accent md:hidden">Abrir caja</a>
 	</Sidebar.Content>
 
 	<Sidebar.Rail />

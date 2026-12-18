@@ -89,6 +89,18 @@
 }
 
 @media print {
+  @page ticket {
+    size: 80mm auto;
+    margin: 0;
+  }
+
+  #ticket-print {
+    page: ticket;
+    width: 72mm;
+    max-width: none;
+    overflow: visible;
+  }
+
   #ticket-print,
   #ticket-print * {
     color: #000 !important;

@@ -13,18 +13,36 @@
 	};
 
 	let { count = 0 }: { count?: number } = $props();
-	let n = $state(count);
+	let n = $derived(count);
+	let loading = $state(false);
+	let saving = $state('');
+	let error = $state('');
 	let pending = $state<Row[]>([]);
 	let history = $state<Row[]>([]);
 	let dlg = $state<HTMLDialogElement | null>(null);
 
-	async function loadList() {
-		const res = await fetch('/caja/api/price-signs');
-		if (!res.ok) return;
-		const data = await res.json();
-		pending = data.pending;
-		history = data.history;
-		n = data.pending.length;
+	async function refresh(id?: string) {
+		if (loading || saving) return;
+		error = '';
+		loading = !id;
+		saving = id ?? '';
+		try {
+			const res = await fetch('/caja/api/price-signs', id ? {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ id })
+			} : { cache: 'no-store' });
+			if (!res.ok) throw new Error();
+			const data = await res.json();
+			pending = data.pending;
+			history = data.history;
+			n = pending.length;
+		} catch {
+			error = id ? 'No se pudo confirmar el cambio.' : 'No se pudieron cargar los carteles.';
+		} finally {
+			loading = false;
+			saving = '';
+		}
 	}
 
 	// Solo el numerito. No toca la página de la caja ni el modal.
@@ -36,30 +54,17 @@
 	}
 
 	$effect(() => {
-		const t = setInterval(pollCount, 20000);
+		const t = setInterval(() => pollCount().catch(() => {}), 20000);
 		return () => clearInterval(t);
 	});
 
-	async function open() {
-		await loadList();
+	function open() {
 		dlg?.showModal();
-	}
-
-	async function ack(id: string) {
-		const res = await fetch('/caja/api/price-signs', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ id })
-		});
-		if (!res.ok) return;
-		const data = await res.json();
-		pending = data.pending;
-		history = data.history;
-		n = data.pending.length;
+		void refresh();
 	}
 </script>
 
-<button type="button" class="relative text-gray-500 hover:text-gray-900" onclick={open} aria-label="Carteles de precio">
+<button type="button" class="relative grid size-9 place-items-center rounded focus-visible:ring-3 text-gray-500 hover:text-gray-900" onclick={open} aria-label="Carteles de precio">
 	<Bell size={18} />
 	{#if n > 0}
 		<span class="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">{n}</span>
@@ -75,7 +80,12 @@
 		<button type="button" class="text-xs text-gray-500" onclick={() => dlg?.close()}>Cerrar</button>
 	</div>
 	<div class="max-h-[70vh] overflow-y-auto px-4 py-3">
-		{#if pending.length === 0}
+		{#if error}
+			<p role="alert" class="text-sm text-destructive">{error}</p>
+		{/if}
+		{#if loading}
+			<p role="status">Cargando carteles…</p>
+		{:else if pending.length === 0 && !error}
 			<p class="text-sm text-gray-500">Nada pendiente.</p>
 		{:else}
 			<ul class="space-y-3">
@@ -88,14 +98,14 @@
 							<span class="mx-1">→</span>
 							<span class="font-bold">{formatMoney(row.newPrice)}</span>
 						</p>
-						<button type="button" class="mt-2 rounded bg-gray-900 px-2 py-1 text-xs text-white" onclick={() => ack(row.id)}>
-							Ya cambié el cartel
+						<button type="button" class="mt-2 min-h-9 rounded focus-visible:ring-3 disabled:opacity-60 bg-gray-900 px-2 py-1 text-xs text-white" disabled={!!saving} onclick={() => refresh(row.id)}>
+							{saving === row.id ? 'Guardando…' : 'Ya cambié el cartel'}
 						</button>
 					</li>
 				{/each}
 			</ul>
 		{/if}
-		{#if history.length > 0}
+		{#if !loading && history.length > 0}
 			<h3 class="mt-4 text-xs font-semibold text-gray-400">Historial</h3>
 			<ul class="mt-2 space-y-2">
 				{#each history as row (row.id)}

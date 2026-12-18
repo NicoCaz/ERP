@@ -126,9 +126,9 @@
 </PageHeader>
 
 <!-- SECCIÓN 1: CONTROL DIARIO CAJA POR CAJA -->
-<div class="space-y-6 mb-10">
+<div class="space-y-6 mb-10 tabular-nums">
 	<!-- Selector de fecha para el día analizado -->
-	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border bg-card shadow-xs">
+	<div class="flex flex-wrap flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border bg-card shadow-xs">
 		<div class="flex items-center gap-2.5">
 			<CalendarIcon class="size-5 text-primary" />
 			<div>
@@ -137,14 +137,14 @@
 			</div>
 		</div>
 
-		<form method="GET" class="flex items-center gap-2">
+		<form method="GET" class="flex flex-wrap items-center gap-2">
 			<input type="hidden" name="from" value={data.from} />
 			<input type="hidden" name="to" value={data.to} />
 			<div class="flex items-center gap-2">
 				<label for="day-date" class="text-xs font-semibold uppercase text-muted-foreground">Fecha:</label>
 				<Input id="day-date" name="day" type="date" value={data.dailyBreakdown.date} class="h-9 w-auto text-sm" />
 			</div>
-			<Button type="submit" size="sm">Ver Día</Button>
+			<Button type="submit" class="h-9">Ver Día</Button>
 		</form>
 	</div>
 
@@ -212,7 +212,7 @@
 						</div>
 						<div class="bg-background/80 rounded-lg p-2 md:p-0 md:bg-transparent border md:border-0">
 							<span class="text-[11px] uppercase tracking-wider text-muted-foreground block">Margen Bruto</span>
-							<span class="text-base font-semibold text-emerald-600 block">
+							<span class="text-base font-semibold {caja.marginPercent > 0 ? 'text-emerald-600' : 'text-foreground'} block">
 								{caja.marginPercent.toFixed(1)}% <span class="text-xs font-normal">({formatMoney(caja.grossProfit)})</span>
 							</span>
 						</div>
@@ -263,7 +263,7 @@
 					<!-- Control de Arqueo (si hubo sesión de caja) -->
 					{#if caja.session}
 						<div class="rounded-lg border p-3.5 bg-amber-500/5 border-amber-500/20 text-xs">
-							<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
+							<div class="flex flex-wrap flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
 								<div class="flex items-center gap-1.5 font-bold text-foreground">
 									<BanknoteIcon class="size-4 text-amber-600" />
 									<span>Control de Arqueo de Efectivo</span>
@@ -340,7 +340,7 @@
 											<Table.Cell class="text-right font-medium">{p.unitsSold}</Table.Cell>
 											<Table.Cell class="text-right font-bold">{formatMoney(p.revenue)}</Table.Cell>
 											<Table.Cell class="text-right text-muted-foreground">{formatMoney(p.cost)}</Table.Cell>
-											<Table.Cell class="text-right font-semibold text-emerald-600">
+											<Table.Cell class="text-right font-semibold {p.marginPercent > 0 ? 'text-emerald-600' : 'text-foreground'}">
 												{p.marginPercent.toFixed(1)}%
 											</Table.Cell>
 										</Table.Row>
@@ -366,8 +366,8 @@
 </div>
 
 <!-- SECCIÓN 2: RESUMEN HISTÓRICO Y ACUMULADO DEL PERÍODO -->
-<div class="pt-6 border-t space-y-6">
-	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+<div class="pt-6 border-t space-y-6 tabular-nums">
+	<div class="flex flex-wrap flex-col sm:flex-row sm:items-center justify-between gap-4">
 		<div>
 			<h2 class="text-lg font-bold">Todas las cajas juntas</h2>
 			<p class="text-xs text-muted-foreground">Para ver una sola caja: <a href="/ventas/resumen" class="underline">Ventas → Resumen por caja</a>.</p>
@@ -383,7 +383,7 @@
 				<label for="to-date" class="text-xs font-medium">Hasta</label>
 				<Input id="to-date" name="to" type="date" value={data.to} class="h-9 w-auto text-sm" />
 			</div>
-			<Button type="submit" size="sm">Filtrar Período</Button>
+			<Button type="submit" class="h-9">Filtrar Período</Button>
 		</form>
 	</div>
 
@@ -443,7 +443,7 @@
 								<Table.Cell class="font-medium">{product.name}</Table.Cell>
 								<Table.Cell class="text-right">{product.units}</Table.Cell>
 								<Table.Cell class="text-right font-bold">{formatMoney(product.revenue)}</Table.Cell>
-								<Table.Cell class="text-right font-medium text-emerald-600">{product.margin.toFixed(1)}%</Table.Cell>
+								<Table.Cell class="text-right font-medium {product.margin > 0 ? 'text-emerald-600' : 'text-foreground'}">{product.margin.toFixed(1)}%</Table.Cell>
 							</Table.Row>
 						{:else}
 							<Table.Row>
