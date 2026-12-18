@@ -105,7 +105,7 @@
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
-							{#each route.orders as order}
+							{#each route.orders as order (order.id)}
 								<Table.Row>
 									<Table.Cell class="font-bold">
 										{order.client?.businessName || order.client?.name || 'Cliente'}
@@ -118,7 +118,7 @@
 									</Table.Cell>
 									<Table.Cell class="text-right print:hidden">
 										{#if route.status !== 'COMPLETED' && route.status !== 'CANCELLED'}
-											<form method="POST" action="?/removeOrder" use:enhance={confirmation.submit('¿Quitar este pedido de la hoja de ruta?')} class="inline">
+											<form method="POST" action="?/removeOrder" use:enhance={confirmation.submit(() => `¿Quitar el pedido ${order.id.split('-')[0].toUpperCase()} de la hoja de ruta?`)} class="inline">
 												<input type="hidden" name="orderId" value={order.id} />
 												<Button type="submit" disabled={confirmation.submitting} variant="ghost" size="sm" class="text-destructive hover:bg-destructive/10">
 													Quitar

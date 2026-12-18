@@ -85,7 +85,7 @@
 			.trim();
 	}
 
-	const visibleItems = $derived.by(() => {
+	const results = $derived.by(() => {
 		const q = fold(query);
 		const words = q ? q.split(" ").filter(Boolean) : [];
 		const selected = value ? items.find((item) => item.value === value) : undefined;
@@ -97,12 +97,14 @@
 				const hay = fold(`${item.label} ${item.keywords ?? ""}`);
 				if (words.every((w) => hay.includes(w))) out.push(item);
 			}
-			if (out.length >= RESULT_LIMIT) break;
+			if (out.length > RESULT_LIMIT) break;
 		}
+		const truncated = out.length > RESULT_LIMIT;
+		if (truncated) out.pop();
 		if (selected && !out.some((item) => item.value === selected.value)) {
 			out.unshift(selected);
 		}
-		return out;
+		return { items: out, truncated };
 	});
 
 	$effect(() => {
@@ -147,11 +149,10 @@
 				onkeydown={(event) => {
 					if (event.key === "Enter") {
 						const trimmed = query.trim();
-						if (!trimmed) return;
+						if (!trimmed || popup?.querySelector("[data-highlighted]")) return;
 						const exact = items.find((i) => i.barcode === trimmed || i.sku === trimmed);
-						if (!exact && popup?.querySelector("[data-highlighted]")) return;
 						event.preventDefault();
-						const match = exact ?? visibleItems[0];
+						const match = exact ?? results.items[0];
 						if (match) {
 							value = match.value;
 							query = "";
@@ -177,7 +178,7 @@
 				sideOffset={4}
 			>
 				<Combobox.Viewport bind:ref={popup} class="max-h-72 overflow-y-auto p-1">
-					{#each visibleItems as item (item.value)}
+					{#each results.items as item (item.value)}
 						<Combobox.Item
 							value={item.value}
 							label={item.label}
@@ -193,7 +194,7 @@
 					{:else}
 						<div class="text-muted-foreground py-6 text-center text-sm">{emptyText}</div>
 					{/each}
-					{#if visibleItems.length >= RESULT_LIMIT}
+					{#if results.truncated}
 						<p class="text-muted-foreground p-2 text-xs">Se muestran hasta {RESULT_LIMIT} resultados. Refiná la búsqueda.</p>
 					{/if}
 				</Combobox.Viewport>

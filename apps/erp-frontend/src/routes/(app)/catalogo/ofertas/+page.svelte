@@ -88,7 +88,7 @@
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each filteredOffers as offer}
+			{#each filteredOffers as offer (offer.id)}
 				<Table.Row>
 					<Table.Cell class="font-medium">{offer.name}</Table.Cell>
 					<Table.Cell>
@@ -149,7 +149,7 @@
 							</form>
 							<form
 								method="POST"
-								action="?/delete" use:enhance={confirmation.submit('¿Eliminar esta oferta definitivamente?')}
+								action="?/delete" use:enhance={confirmation.submit(() => `¿Eliminar la oferta “${offer.name}” definitivamente?`)}
 								class="ml-3 inline border-l pl-3"
 							>
 								<input type="hidden" name="id" value={offer.id} />

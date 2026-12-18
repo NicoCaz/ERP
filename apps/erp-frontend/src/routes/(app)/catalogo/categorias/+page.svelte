@@ -29,13 +29,13 @@
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each data.categories as category}
+				{#each data.categories as category (category.id)}
 					<Table.Row>
 						<Table.Cell class="font-medium">{category.name}</Table.Cell>
 						<Table.Cell class="text-center"><ActiveBadge active={category.isActive} /></Table.Cell>
 						<Table.Cell class="text-right">
 							{#if category.isActive}
-								<form method="POST" action="?/delete" use:enhance={confirmation.submit(`¿Eliminar la categoría ${category.name}?`)} class="inline">
+								<form method="POST" action="?/delete" use:enhance={confirmation.submit(() => `¿Eliminar la categoría ${category.name}?`)} class="inline">
 									<input type="hidden" name="id" value={category.id} />
 									<Button type="submit" disabled={confirmation.submitting} variant="ghost" size="icon" aria-label="Eliminar {category.name}" class="text-destructive hover:text-destructive hover:bg-destructive/10">
 										<Trash2Icon class="h-4 w-4" />

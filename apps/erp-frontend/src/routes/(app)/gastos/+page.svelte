@@ -52,7 +52,7 @@
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each data.expenses as expense}
+				{#each data.expenses as expense (expense.id)}
 					<Table.Row>
 						<Table.Cell>{formatDate(expense.date)}</Table.Cell>
 						<Table.Cell>{categoryLabels[expense.category] || expense.category}</Table.Cell>
@@ -63,7 +63,7 @@
 						</Table.Cell>
 						<Table.Cell class="text-right">
 							{#if expense.status === 'ACTIVE'}
-								<form method="POST" action="?/cancel" use:enhance={confirmation.submit(`¿Anular el gasto “${expense.description}”?`)} class="inline">
+								<form method="POST" action="?/cancel" use:enhance={confirmation.submit(() => `¿Anular el gasto “${expense.description}”?`)} class="inline">
 									<input type="hidden" name="id" value={expense.id} />
 									<Button type="submit" disabled={confirmation.submitting} variant="ghost" size="icon" aria-label="Anular gasto" class="text-destructive hover:text-destructive hover:bg-destructive/10">
 										<BanIcon class="h-4 w-4" />

@@ -90,7 +90,7 @@
 
 @media print {
   @page ticket {
-    size: 80mm auto;
+    size: auto;
     margin: 0;
   }
 
