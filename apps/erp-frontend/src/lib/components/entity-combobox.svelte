@@ -75,6 +75,7 @@
 	let inputEpoch = $state(0);
 	let lastValue = $state(value);
 	let open = $state(false);
+	let navigatedWithKeys = false;
 
 	function fold(text: string): string {
 		return text
@@ -109,6 +110,7 @@
 
 	$effect(() => {
 		const current = value ?? "";
+		if (!open || current !== lastValue) navigatedWithKeys = false;
 		if (lastValue && !current) {
 			inputEpoch += 1;
 			query = "";
@@ -143,13 +145,17 @@
 					className
 				)}
 				oninput={(event) => {
+					navigatedWithKeys = false;
 					query = event.currentTarget.value;
 					open = true;
 				}}
 				onkeydown={(event) => {
+					if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+						navigatedWithKeys = true;
+					}
 					if (event.key === "Enter") {
 						const trimmed = query.trim();
-						if (!trimmed || popup?.querySelector("[data-highlighted]")) return;
+						if (!trimmed || (navigatedWithKeys && popup?.querySelector("[data-highlighted]"))) return;
 						const exact = items.find((i) => i.barcode === trimmed || i.sku === trimmed);
 						event.preventDefault();
 						const match = exact ?? results.items[0];
