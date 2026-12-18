@@ -342,6 +342,13 @@ export const cashSessions = pgTable("CashSession", {
   ...timestamps,
 });
 
+export const cashEmployees = pgTable("CashEmployee", {
+  id: uuidPk(),
+  name: text("name").notNull(),
+  isActive: boolean("isActive").notNull().default(true),
+  ...timestamps,
+});
+
 export const cashMovements = pgTable("CashMovement", {
   id: uuidPk(),
   cashSessionId: uuid("cashSessionId")

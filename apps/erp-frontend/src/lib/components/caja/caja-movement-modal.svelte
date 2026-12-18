@@ -1,6 +1,5 @@
 <script lang="ts">
 	import * as Dialog from '$lib/components/ui/dialog';
-	import { CASH_EMPLOYEES, type CashEmployee } from '$lib/cash-employees';
 	import { posService, type CashMovement, type CashMovementType } from '$lib/services/pos.service';
 	import type { MovementVoucher } from '$lib/cash-voucher';
 	import { formatMoney } from '$lib/format-price';
@@ -47,17 +46,27 @@
 	let movementType = $state<CashMovementType>('WITHDRAWAL');
 	let movementAmount = $state('');
 	let movementDescription = $state('');
-	let movementPayee = $state<CashEmployee>(CASH_EMPLOYEES[0]);
+	let employees = $state<string[]>([]);
+	let movementPayee = $state('');
 	let movementPerson = $state('');
 	let movementError = $state('');
 	let isSavingMovement = $state(false);
+	let isLoadingSummary = $state(true);
 	let movements = $state<CashMovement[]>([]);
 	let movementExpectedCash = $state<number | null>(null);
 
 	async function load() {
-		const summary = await posService.getSessionSummary(channel, cajaNumber).catch(() => null);
-		movements = summary?.movements ?? [];
-		movementExpectedCash = summary?.expectedCash ?? null;
+		try {
+			const summary = await posService.getSessionSummary(channel, cajaNumber).catch(() => null);
+			movements = summary?.movements ?? [];
+			employees = summary?.employees ?? [];
+			if (!employees.includes(movementPayee)) {
+				movementPayee = employees[0] ?? '';
+			}
+			movementExpectedCash = summary?.expectedCash ?? null;
+		} finally {
+			isLoadingSummary = false;
+		}
 	}
 	void load();
 
@@ -69,6 +78,10 @@
 			return;
 		}
 		const person = movementPerson.trim();
+		if (movementType === 'SALARY' && !movementPayee) {
+			movementError = 'No hay empleados activos. Cargalos en Gastos → Pagos a Empleados.';
+			return;
+		}
 		if (movementType === 'WITHDRAWAL' && person.length < 2) {
 			movementError = 'Indicá quién retira el dinero.';
 			return;
@@ -171,15 +184,23 @@
 			{#if movementType === 'SALARY'}
 				<div>
 					<label for="mov-payee" class="mb-1 block text-xs font-medium text-gray-500">Empleado</label>
-					<select
-						id="mov-payee"
-						bind:value={movementPayee}
-						class="w-full rounded-lg border px-3 py-2.5 text-sm {focusRing}"
-					>
-						{#each CASH_EMPLOYEES as emp}
-							<option value={emp}>{emp}</option>
-						{/each}
-					</select>
+					{#if isLoadingSummary && employees.length === 0}
+						<p class="rounded-lg border px-3 py-2.5 text-sm text-gray-400">Cargando empleados...</p>
+					{:else if employees.length === 0}
+						<p class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+							No hay empleados activos. Cargalos desde Gastos → Pagos a Empleados.
+						</p>
+					{:else}
+						<select
+							id="mov-payee"
+							bind:value={movementPayee}
+							class="w-full rounded-lg border px-3 py-2.5 text-sm {focusRing}"
+						>
+							{#each employees as emp}
+								<option value={emp}>{emp}</option>
+							{/each}
+						</select>
+					{/if}
 				</div>
 			{:else}
 				<div>

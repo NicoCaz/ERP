@@ -54,6 +54,7 @@ export interface SessionSummary {
 	totalAccount: number;
 	totalWithdrawn: number;
 	movements: CashMovement[];
+	employees?: string[];
 	expectedCash: number;
 }
 

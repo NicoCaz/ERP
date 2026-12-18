@@ -325,7 +325,7 @@ Detalle y pasos para pasar a real: [`docs/features/facturacion-caja-local.md`](d
 | Descuentos visibles | `OrderItem.listPrice` se congela siempre, además del `unitPrice` cobrado | Analizar cuánto se regala y a quién |
 | Gastos operativos | `Expense` plano con categorías | Ganancia real = ventas − COGS − gastos |
 | Pagos desde caja | `CashMovement` (retiro / proveedor / sueldo). Proveedor y sueldo crean además un `Expense` | El retiro solo mueve efectivo; los otros dos sí son gasto |
-| Empleados que cobran de caja | Lista fija en `src/lib/cash-employees.ts` (Maxi, Nico, Gero) | Son tres; una tabla sería ceremonia |
+| Empleados que cobran de caja | Tabla `CashEmployee` administrable desde `/gastos/empleados` | Permite sumar personal a prueba, renombrar y desactivar sin perder historial |
 | Repartidores | `Driver` mínima (nombre, teléfono), sin login | Reportes por repartidor sin texto libre |
 | Listas de precios | **Local** (default, POS) y **Mayorista** (B2B). El ABM permite crear más, pero el negocio usa dos | Simplifica gestión |
 | Fotos de productos | `Product.imageUrl` (URL). Sin upload | Sin servidor de archivos |

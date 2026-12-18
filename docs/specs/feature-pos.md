@@ -258,8 +258,8 @@ se usan en la distribuidora.
 `SUPPLIER` y `SALARY` crean el `Expense` para que ganancia = ventas − COGS −
 gastos. **No volver a cargarlos** en Gastos del backoffice: quedarían duplicados.
 
-`SALARY` exige un `payee` de la lista fija de `src/lib/cash-employees.ts`
-(Maxi, Nico, Gero). Todo movimiento exige un motivo de al menos 3 caracteres.
+`SALARY` exige un `payee` activo en la tabla `CashEmployee` (administrable desde
+`/gastos/empleados`). Todo movimiento exige un motivo de al menos 3 caracteres.
 
 Anular un movimiento lo pasa a `CANCELLED` y cancela también su `Expense`. Solo
 se puede anular con la caja todavía abierta.

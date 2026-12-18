@@ -179,7 +179,7 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
   <tr><th>Tipo</th><th>Cuándo</th><th>Qué hace</th></tr>
   <tr><td><strong>Retiro</strong></td><td>Sacar efectivo (llevarlo al banco, a la caja fuerte)</td><td>Solo baja el efectivo esperado. <em>No</em> es un gasto</td></tr>
   <tr><td><strong>Proveedor</strong></td><td>Pagarle a un proveedor con plata de la caja</td><td>Baja el efectivo <em>y</em> carga un gasto de Proveedores</td></tr>
-  <tr><td><strong>Sueldo</strong></td><td>Pago diario a Maxi, Nico o Gero</td><td>Baja el efectivo <em>y</em> carga un gasto de Sueldos</td></tr>
+  <tr><td><strong>Sueldo</strong></td><td>Pago diario a un empleado activo</td><td>Baja el efectivo <em>y</em> carga un gasto de Sueldos</td></tr>
 </table>
 <p>Todos piden un <strong>motivo</strong>. Un movimiento cargado por error se <strong>anula</strong> desde la misma pantalla, mientras la caja siga abierta — anularlo también anula el gasto.</p>
 <div class="box warn">
@@ -326,7 +326,7 @@ Los pedidos en estado <strong>Confirmado</strong> son los que quedan disponibles
 </div>
 
 <h3>Pagos a empleados <span class="path">/gastos/empleados</span></h3>
-<p>Resumen de los sueldos diarios que salieron de la caja, por persona (Maxi, Nico, Gero) y por período. Es solo de lectura: los pagos se cargan desde la caja con <kbd>F6</kbd>.</p>
+<p>Resumen de los sueldos diarios que salieron de la caja, por persona y por período, más el listado de empleados habilitados (se pueden agregar, renombrar o desactivar desde acá). Los pagos se cargan desde la caja con <kbd>F6</kbd>.</p>
 
 <div class="box warn">
 Sin los gastos cargados, el reporte de ganancia miente: muestra el margen bruto de la mercadería, no lo que queda en el bolsillo. Cargar los gastos al menos una vez por semana.

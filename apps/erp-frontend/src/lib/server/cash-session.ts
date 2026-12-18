@@ -1,7 +1,8 @@
 import { and, desc, eq, gte, lt, ne, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
-import { isCashEmployee } from '$lib/cash-employees';
+import { buildSalaryDescription } from '$lib/cash-employees';
+import { cashEmployeeService } from './cash-employees';
 import { computeMovementCashSnapshot } from '$lib/cash-voucher';
 import { argentineDayRangeUtc } from '$lib/pos-invoicing';
 
@@ -124,16 +125,21 @@ export const cashSessionService = {
       throw InvalidCashMovementError('Indicá quién retira el dinero.');
     }
 
-    if (data.type === 'SALARY' && (!data.payee || !isCashEmployee(data.payee))) {
-      throw InvalidCashMovementError('Elegí a quién se le paga: Maxi, Nico o Gero.');
+    let salaryPayee: string | null = null;
+    if (data.type === 'SALARY') {
+      const employee = data.payee ? await cashEmployeeService.findActiveByName(data.payee) : null;
+      if (!employee) {
+        throw InvalidCashMovementError('Elegí un empleado activo para registrar el pago.');
+      }
+      salaryPayee = employee.name;
     }
 
     return db.transaction(async (tx: Tx) => {
       const session = await lockOpenSession(tx, data.channel, data.cajaNumber ?? 1);
       if (!session) throw NoCashSessionOpenError();
 
-      const payee = data.type === 'SALARY' ? data.payee : data.payee?.trim() || null;
-      const description = data.type === 'SALARY' ? `Pago diario — ${payee} — ${motivo}` : motivo;
+      const payee = data.type === 'SALARY' ? salaryPayee : data.payee?.trim() || null;
+      const description = data.type === 'SALARY' ? buildSalaryDescription(payee!, motivo) : motivo;
 
       let expenseId: string | null = null;
       if (data.type !== 'WITHDRAWAL') {
@@ -300,10 +306,13 @@ export const cashSessionService = {
       .groupBy(schema.payments.method);
     const byMethod = Object.fromEntries(paid.map((p) => [p.method, Number(p.total)]));
 
-    const movements = await db.query.cashMovements.findMany({
-      where: eq(schema.cashMovements.cashSessionId, session.id),
-      orderBy: desc(schema.cashMovements.createdAt),
-    });
+    const [movements, activeEmployees] = await Promise.all([
+      db.query.cashMovements.findMany({
+        where: eq(schema.cashMovements.cashSessionId, session.id),
+        orderBy: desc(schema.cashMovements.createdAt),
+      }),
+      cashEmployeeService.list({ activeOnly: true }),
+    ]);
 
     const totalWithdrawn = movements
       .filter((m) => m.status === 'ACTIVE')
@@ -333,6 +342,7 @@ export const cashSessionService = {
       totalAccount,
       totalWithdrawn,
       movements,
+      employees: activeEmployees.map((e) => e.name),
       expectedCash: openingCash + totalCash - totalWithdrawn,
     };
   },
