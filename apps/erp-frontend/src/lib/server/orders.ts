@@ -101,9 +101,15 @@ export const orderService = {
         unitPrice: number;
         unitCost: number;
         subtotal: number;
+        isStockManaged: boolean;
       }> = [];
 
       for (const item of input.items) {
+        const product = await tx.query.products.findFirst({
+          where: eq(schema.products.id, item.productId),
+          columns: { isStockManaged: true },
+        });
+        if (!product) throw PriceNotFoundError(item.productId);
         let listPrice: number | undefined;
 
         if (mayoristaTier && (!isDistributorSale || item.wholesale !== false)) {
@@ -144,6 +150,7 @@ export const orderService = {
           unitPrice,
           unitCost,
           subtotal: unitPrice * item.quantity,
+          isStockManaged: product.isStockManaged,
         });
       }
 
@@ -175,16 +182,16 @@ export const orderService = {
         })),
       );
 
-      // Descontar stock
-      // TEMPORAL: Bypasear límite de stock para venta mayorista (sin tiempo de cargar stock inicial)
-      /*
-      await inventoryService.decrementStock(
-        tx,
-        resolvedItems.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-        `order:${order.id}`,
-        userId,
-      );
-      */
+      // A quote never touches stock. Only stock-managed products; decrementStock skips
+      // anything without known stock.
+      if (charges) {
+        const stockItems = resolvedItems
+          .filter((i) => i.isStockManaged)
+          .map((i) => ({ productId: i.productId, quantity: i.quantity }));
+        if (stockItems.length > 0) {
+          await inventoryService.decrementStock(tx, stockItems, `order:${order.id}`, userId);
+        }
+      }
 
       // Procesar pagos (un presupuesto no registra pago, deuda ni factura)
       const payments = charges ? input.payments : [];
@@ -250,14 +257,23 @@ export const orderService = {
       });
       if (blocked) throw new BusinessError(blocked, 409, 'ORDER_NOT_CANCELLABLE');
 
-      // Devolver stock
-      await inventoryService.incrementStock(
-        tx,
-        order.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-        'RETURN',
-        `cancel-order:${order.id}`,
-        userId,
-      );
+      // Restore only what the sale really deducted (SALE movements), never the item quantities:
+      // a product skipped for unknown stock must not come back as phantom stock.
+      const saleMovements = await tx
+        .select({ productId: schema.stockMovements.productId, quantity: schema.stockMovements.quantity })
+        .from(schema.stockMovements)
+        .where(
+          and(
+            eq(schema.stockMovements.type, 'SALE'),
+            inArray(schema.stockMovements.reference, [`order:${order.id}`, `pos-sale:${order.id}`]),
+          ),
+        );
+      const restored = new Map<string, number>();
+      for (const m of saleMovements) restored.set(m.productId, (restored.get(m.productId) ?? 0) + Math.abs(m.quantity));
+      const restoreItems = [...restored].map(([productId, quantity]) => ({ productId, quantity }));
+      if (restoreItems.length > 0) {
+        await inventoryService.incrementStock(tx, restoreItems, 'RETURN', `cancel-order:${order.id}`, userId);
+      }
 
       // Revertir deuda
       for (const payment of order.payments) {

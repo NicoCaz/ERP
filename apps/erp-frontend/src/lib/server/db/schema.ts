@@ -248,6 +248,8 @@ export const orders = pgTable("Order", {
   deliveryRouteId: uuid("deliveryRouteId"),
   cashSessionId: uuid("cashSessionId"),
   notes: text("notes"),
+  /** Browser-generated idempotency key: a retried checkout returns the same order. */
+  clientRequestId: text("clientRequestId"),
   version: integer("version").notNull().default(0),
   ...timestamps,
 });

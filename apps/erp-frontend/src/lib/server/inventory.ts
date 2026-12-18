@@ -4,6 +4,7 @@ import { BusinessError } from './catalog';
 import { endOfDay } from './date';
 import { round2 } from '$lib/utils';
 import { RESTOCK_WINDOW_DAYS, restockEstimate } from '$lib/restock.js';
+import { aggregateStockItems, computeAvailableDeduction } from '$lib/stock-deduction';
 
 type MovementType = (typeof schema.movementTypeEnum.enumValues)[number];
 
@@ -49,22 +50,25 @@ async function applyAvgCost(tx: Tx, productId: string, data: { avgCost: number; 
 }
 
 export const inventoryService = {
-  /** Descuenta stock atómicamente con optimistic locking. Crea un StockMovement SALE por producto. Run inside db.transaction. */
+  /**
+   * Deducts only known stock (see computeAvailableDeduction): products without an Inventory
+   * row or with stock <= 0 are skipped with no SALE movement, and stock never goes negative.
+   * Optimistic locking per row; items are aggregated and sorted to avoid deadlocks. Run inside db.transaction.
+   */
   async decrementStock(
     tx: Tx,
     items: Array<{ productId: string; quantity: number }>,
     reference?: string,
     userId?: string,
   ): Promise<void> {
-    for (const item of items) {
+    for (const item of aggregateStockItems(items)) {
       const inv = await get(tx, item.productId);
-      if (!inv) throw ProductNotInInventoryError(item.productId);
-      // ponytail: stock puede quedar negativo a propósito — el stock inicial nunca
-      // se cargó. Para volver a frenar la venta: if (inv.quantity < item.quantity) throw.
+      const deducted = computeAvailableDeduction(inv?.quantity, item.quantity);
+      if (!inv || deducted <= 0) continue;
 
       const updated = await tx
         .update(schema.inventory)
-        .set({ quantity: inv.quantity - item.quantity, version: inv.version + 1, updatedAt: new Date() })
+        .set({ quantity: inv.quantity - deducted, version: inv.version + 1, updatedAt: new Date() })
         .where(and(eq(schema.inventory.productId, item.productId), eq(schema.inventory.version, inv.version)))
         .returning();
       if (updated.length === 0) throw StockConflictError(item.productId);
@@ -72,7 +76,7 @@ export const inventoryService = {
       await tx.insert(schema.stockMovements).values({
         productId: item.productId,
         type: 'SALE',
-        quantity: -item.quantity,
+        quantity: -deducted,
         unitCost: inv.avgCost,
         reference,
         userId,
@@ -337,7 +341,7 @@ export const inventoryService = {
       if (isPositive) {
         await inventoryService.incrementStock(tx, [{ productId: data.productId, quantity: data.quantity }], 'ADJUSTMENT', data.reference, userId);
       } else {
-        // Los ajustes manuales SÍ pueden dejar stock negativo a propósito (a diferencia de decrementStock).
+        // Manual adjustments may leave stock negative on purpose (unlike decrementStock).
         const inv = await get(tx, data.productId);
         if (!inv) {
           await tx.insert(schema.inventory).values({

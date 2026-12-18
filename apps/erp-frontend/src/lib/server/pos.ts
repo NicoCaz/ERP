@@ -223,16 +223,13 @@ export const posService = {
         })),
       );
 
-      // Descontar stock (solo productos con gestión de stock)
-      // TEMPORAL: Bypasear límite de stock para venta minorista (sin tiempo de cargar stock inicial)
-      /*
+      // Only stock-managed products; decrementStock skips anything without known stock.
       const stockItems = resolvedItems
         .filter((i) => i.isStockManaged)
         .map((i) => ({ productId: i.productId, quantity: i.quantity }));
       if (stockItems.length > 0) {
         await inventoryService.decrementStock(tx, stockItems, `pos-sale:${order.id}`, userId);
       }
-      */
 
       // Procesar pagos (montos base, deben cubrir el total del pedido)
       const paymentTotal = input.payments.reduce((sum, p) => sum + p.amount, 0);
