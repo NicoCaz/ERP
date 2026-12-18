@@ -1,21 +1,26 @@
+import { error } from '@sveltejs/kit';
 import { catalogService } from '$lib/server/catalog';
 import { inventoryService } from '$lib/server/inventory';
 import { listParams } from '$lib/list-params';
+import { isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
-	const now = new Date();
-	const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-
-	const from = url.searchParams.get('from') || thirtyDaysAgo.toISOString().split('T')[0];
-	const to = url.searchParams.get('to') || now.toISOString().split('T')[0];
+	const from = url.searchParams.get('from') || todayInArgentina(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
+	const to = url.searchParams.get('to') || todayInArgentina();
+	if (!isIsoDate(from) || !isIsoDate(to)) error(400, 'Fecha invalida. Usa YYYY-MM-DD.');
 	const { page, limit } = listParams(url);
 
-	const [result, { data: products }, categories] = await Promise.all([
+	const [result, options, stockLevels, categories] = await Promise.all([
 		inventoryService.findPurchases({ from, to, page, limit }),
-		catalogService.getProducts({ limit: 10_000 }),
+		catalogService.getProductOptions(),
+		inventoryService.getStockLevels(),
 		catalogService.getCategories()
 	]);
+
+	// The scan modal projects WAC from `inventory`; everything else stays out of the payload.
+	const stock = new Map(stockLevels.map((s) => [s.productId, s]));
+	const products = options.map((p) => ({ ...p, inventory: stock.get(p.id) ?? null }));
 
 	const purchases = result.data.map((m) => {
 		const unitCost = m.unitCost ? Number(m.unitCost) : 0;
@@ -30,7 +35,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			subtotal: unitCost * m.quantity,
 			username: m.user?.username ?? '',
 			reference: m.reference ?? '',
-			receiptImage: m.receipt?.imageBase64 ?? null
+			receiptId: m.receipt?.id ?? null
 		};
 	});
 

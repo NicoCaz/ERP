@@ -4,8 +4,18 @@ import { db, schema } from '$lib/server/db';
 import { posService } from '$lib/server/pos';
 import { run } from '$lib/server/catalog';
 import { settingsService } from '$lib/server/settings';
-import { argentineDayRangeUtc, isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
+import { argentineDayRangeUtc, daysBetweenIso, isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
 import { saleSource, sessionSource, summarizeByDay, summarizeClosings, summarizeDay } from '$lib/day-report';
+
+const MAX_RANGE_DAYS = 92;
+
+/** SQL side of sessionSource: only the sessions of this register; BO has none. */
+function sessionSourceWhere(source: string) {
+	if (source === 'DISTRIBUIDORA') return eq(schema.cashSessions.channel, 'DISTRIBUIDORA');
+	const caja = /^CAJA_(\d+)$/.exec(source);
+	if (caja) return and(eq(schema.cashSessions.channel, 'LOCAL'), eq(schema.cashSessions.cajaNumber, Number(caja[1])));
+	return sql`false`;
+}
 
 /**
  * Load compartido de los resumenes: cada caja y el backoffice ven solo lo suyo.
@@ -16,6 +26,7 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 	const to = url.searchParams.get('to') || from;
 	if (!isIsoDate(from) || !isIsoDate(to)) error(400, 'Fecha invalida. Usa YYYY-MM-DD.');
 	if (to < from) error(400, 'La fecha "hasta" es anterior a "desde".');
+	if (daysBetweenIso(from, to) > MAX_RANGE_DAYS) error(400, `El rango no puede superar ${MAX_RANGE_DAYS} días.`);
 
 	// Cierres: sesiones de esta caja abiertas en el rango.
 	// Retiros: por fecha del movimiento, asi una caja que quedo abierta de un dia
@@ -26,6 +37,7 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 			settingsService.getSettings().catch(() => null),
 			db.query.cashSessions.findMany({
 				where: and(
+					sessionSourceWhere(source),
 					gte(schema.cashSessions.openedAt, argentineDayRangeUtc(from).from),
 					lt(schema.cashSessions.openedAt, argentineDayRangeUtc(to).to)
 				),

@@ -1,11 +1,10 @@
 <script lang="ts">
 	import * as Table from "$lib/components/ui/table/index.js";
 	import PageHeader from "$lib/components/page-header.svelte";
+	import Pagination from "$lib/components/pagination.svelte";
 	import { formatMoney } from "$lib/format-price";
 
 	let { data } = $props();
-
-	let truncated = $derived(data.items.length < data.total);
 </script>
 
 <PageHeader
@@ -58,9 +57,9 @@
 			{/if}
 		</Table.Body>
 	</Table.Root>
-	{#if truncated}
-		<p class="p-3 text-xs text-muted-foreground">
-			Se muestran {data.items.length} de {data.total} productos. Los totales incluyen todos.
-		</p>
+	{#if data.total > data.items.length}
+		<p class="p-3 text-xs text-muted-foreground">Los totales incluyen todos los productos, no solo esta página.</p>
 	{/if}
 </div>
+
+<Pagination total={data.total} limit={data.limit} />

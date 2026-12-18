@@ -5,8 +5,12 @@
 	// Arma sus links desde la URL actual: conserva q/from/to/limit y solo cambia `page`.
 	let { total, limit, class: className = "" }: { total: number; limit: number; class?: string } = $props();
 
-	const current = $derived(Number(page.url.searchParams.get("page")) || 1);
 	const lastPage = $derived(Math.max(1, Math.ceil(total / limit)));
+	const requested = $derived(Math.max(1, Math.trunc(Number(page.url.searchParams.get("page"))) || 1));
+	// Clamped for the buttons; `requested` still shows a way back from a page past the end.
+	const current = $derived(Math.min(requested, lastPage));
+	const firstShown = $derived(total === 0 ? 0 : (current - 1) * limit + 1);
+	const lastShown = $derived(Math.min(total, current * limit));
 
 	function href(p: number): string {
 		const params = new URLSearchParams(page.url.searchParams);
@@ -23,10 +27,12 @@
 	}
 </script>
 
-{#if total > limit}
-	<div class="flex flex-wrap items-center justify-center gap-1 mt-4 {className}">
-		{#if current > 1}
-			<Button variant="outline" size="sm" href={href(current - 1)}>Anterior</Button>
+{#if total > limit || requested > 1}
+	<nav aria-label="Paginación" class="mt-4 flex flex-col items-center gap-2 {className}">
+		<p class="text-xs text-muted-foreground">Mostrando {firstShown}–{lastShown} de {total}</p>
+		<div class="flex flex-wrap items-center justify-center gap-1">
+		{#if requested > 1}
+			<Button variant="outline" size="sm" href={href(Math.min(requested - 1, lastPage))}>Anterior</Button>
 		{/if}
 		{#each getPages(current, lastPage) as p}
 			{#if p === "..."}
@@ -46,5 +52,6 @@
 		{#if current < lastPage}
 			<Button variant="outline" size="sm" href={href(current + 1)}>Siguiente</Button>
 		{/if}
-	</div>
+		</div>
+	</nav>
 {/if}

@@ -1,5 +1,6 @@
+import { error } from '@sveltejs/kit';
 import { reportsService } from '$lib/server/reports';
-import { todayInArgentina } from '$lib/pos-invoicing';
+import { daysBetweenIso, isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -9,6 +10,9 @@ export const load: PageServerLoad = async ({ url }) => {
 	const from = url.searchParams.get('from') || thirtyDaysAgo;
 	const to = url.searchParams.get('to') || today;
 	const day = url.searchParams.get('day') || today;
+	if (![from, to, day].every(isIsoDate)) error(400, 'Fecha invalida. Usa YYYY-MM-DD.');
+	if (to < from) error(400, 'La fecha "hasta" es anterior a "desde".');
+	if (daysBetweenIso(from, to) > 366) error(400, 'El rango no puede superar 366 días.');
 
 	const [d, r] = await Promise.all([
 		reportsService.getDailySalesBreakdown(day),

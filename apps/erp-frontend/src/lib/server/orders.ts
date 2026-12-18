@@ -1,10 +1,10 @@
-import { and, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { ledgerService } from './ledger';
 import { arcaService } from './arca';
-import { shouldEmitInvoice } from '$lib/pos-invoicing';
+import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
 import { cancelBlockReason, canTransition, chargesOnCreate } from '$lib/order-status';
 import { lockOpenSession, NoCashSessionOpenError } from './cash-session';
@@ -370,13 +370,21 @@ export const orderService = {
       status?: OrderStatus;
       source?: 'ALL' | 'LOCAL' | 'CAJA_1' | 'CAJA_2' | 'CAJA_3' | 'DISTRIBUIDORA' | 'BO';
       tier?: 'ALL' | 'MINORISTA' | 'MAYORISTA';
+      /** Argentine calendar days (YYYY-MM-DD), inclusive; validated by the caller. */
+      from?: string;
+      to?: string;
+      /** Only orders not yet assigned to a delivery route (logistics pickers). */
+      unassignedOnly?: boolean;
     } = {},
   ) {
-    const { page = 1, limit = 50, search, status, source, tier } = filters;
+    const { page = 1, limit = 50, search, status, source, tier, from, to, unassignedOnly } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
     if (status) conditions.push(eq(schema.orders.status, status));
+    if (from) conditions.push(gte(schema.orders.createdAt, argentineDayRangeUtc(from).from));
+    if (to) conditions.push(lt(schema.orders.createdAt, argentineDayRangeUtc(to).to));
+    if (unassignedOnly) conditions.push(isNull(schema.orders.deliveryRouteId));
 
     // Filtro por Caja / Origen: CAJA_1, CAJA_2, CAJA_3, LOCAL, DISTRIBUIDORA, BO
     if (source === 'CAJA_1' || source === 'CAJA_2' || source === 'CAJA_3') {
@@ -418,7 +426,8 @@ export const orderService = {
     }
 
     if (search) {
-      // Se busca por nombre de cliente (tabla de al lado, via subselect) o por id de pedido.
+      // Client name (subselect), order number ("123" or "#123") or a piece of the order id.
+      const orderNumber = /^#?\d{1,9}$/.test(search) ? Number(search.replace('#', '')) : undefined;
       conditions.push(
         or(
           inArray(
@@ -434,6 +443,7 @@ export const orderService = {
               ),
           ),
           sql`${schema.orders.id}::text ILIKE ${'%' + search + '%'}`,
+          orderNumber !== undefined ? eq(schema.orders.orderNumber, orderNumber) : undefined,
         )!,
       );
     }
@@ -441,7 +451,7 @@ export const orderService = {
 
     const data = await db.query.orders.findMany({
       where,
-      orderBy: desc(schema.orders.createdAt),
+      orderBy: [desc(schema.orders.createdAt), desc(schema.orders.id)],
       limit,
       offset,
       with: { client: true, payments: true, priceTier: true, cashSession: { columns: { cajaNumber: true, channel: true } } },

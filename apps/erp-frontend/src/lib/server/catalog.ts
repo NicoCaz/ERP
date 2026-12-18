@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { env } from "./env";
-import { and, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import { db, schema } from './db';
 import { barcodeQueryVariants } from '$lib/barcode-query';
@@ -149,6 +149,15 @@ export const catalogService = {
     const total = await db.$count(schema.products, where);
 
     return { data, total, page, limit };
+  },
+
+  /** Light list for product pickers: no relations, no count. */
+  async getProductOptions(): Promise<{ id: string; name: string; sku: string | null; barcode: string | null }[]> {
+    return db
+      .select({ id: schema.products.id, name: schema.products.name, sku: schema.products.sku, barcode: schema.products.barcode })
+      .from(schema.products)
+      .where(eq(schema.products.isActive, true))
+      .orderBy(asc(schema.products.name), asc(schema.products.id));
   },
 
   async lookupBySku(sku: string, excludeId?: string) {

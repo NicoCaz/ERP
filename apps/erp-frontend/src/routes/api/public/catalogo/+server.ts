@@ -17,9 +17,11 @@ export const OPTIONS: RequestHandler = async () => {
 
 export const GET: RequestHandler = async () => {
 	try {
+		// Tiers and products are essential: their failure is a 503, never a cached empty catalog.
+		// Offers and settings degrade to defaults.
 		const [defaultTier, mayoristaTier, rawProducts, rawOffers, settings] = await Promise.all([
-			db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.isDefault, true) }).catch(() => null),
-			db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.name, "Mayorista") }).catch(() => null),
+			db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.isDefault, true) }),
+			db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.name, "Mayorista") }),
 			db.query.products.findMany({
 				where: eq(schema.products.isActive, true),
 				with: {
@@ -28,17 +30,17 @@ export const GET: RequestHandler = async () => {
 					inventory: true
 				},
 				orderBy: (p, { asc }) => asc(p.name)
-			}).catch(() => []),
+			}),
 			offersService.getOffers().catch(() => []),
 			db.query.settings.findFirst().catch(() => null)
 		]);
 
 		const products = (rawProducts || []).map((p) => {
 			const pricesList = p.prices || [];
-			const retailPriceRow =
-				(defaultTier ? pricesList.find((pr) => pr.priceTierId === defaultTier.id) : null) ??
-				pricesList.find((pr) => pr.priceTier?.isDefault) ??
-				pricesList[0];
+			// Retail (default tier) only: a product with just a wholesale price has no public price.
+			const retailPriceRow = defaultTier
+				? pricesList.find((pr) => pr.priceTierId === defaultTier.id)
+				: pricesList.find((pr) => pr.priceTier?.isDefault);
 
 			const wholesalePriceRow =
 				(mayoristaTier ? pricesList.find((pr) => pr.priceTierId === mayoristaTier.id) : null) ??
@@ -88,16 +90,10 @@ export const GET: RequestHandler = async () => {
 			{ headers: corsHeaders }
 		);
 	} catch (err) {
+		console.error("Public catalog unavailable:", err);
 		return json(
-			{
-				businessName: "Sede de Bebidas",
-				phone: "",
-				whatsappNumber: "",
-				total: 0,
-				products: [],
-				offers: []
-			},
-			{ headers: corsHeaders }
+			{ message: "Catálogo no disponible. Probá de nuevo en unos minutos." },
+			{ status: 503, headers: { ...corsHeaders, "Cache-Control": "no-store" } }
 		);
 	}
 };

@@ -50,9 +50,24 @@ export function shouldEmitInvoice(payments, requestedByOperator) {
  */
 const AR_UTC_OFFSET_HOURS = 3;
 
-/** @param {string} value */
+/**
+ * YYYY-MM-DD that is a real calendar date (rejects 2026-02-31 via a Date.UTC round trip).
+ * @param {string} value
+ */
 export function isIsoDate(value) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Whole days from `from` to `to` (both YYYY-MM-DD); negative when `to` is earlier.
+ * @param {string} from
+ * @param {string} to
+ * @returns {number}
+ */
+export function daysBetweenIso(from, to) {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
 /**

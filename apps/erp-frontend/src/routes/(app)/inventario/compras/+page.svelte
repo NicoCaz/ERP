@@ -15,7 +15,21 @@
 	let { data } = $props();
 
 	let scanModalOpen = $state(false);
-	let viewingReceipt = $state<{ image: string; reference?: string } | null>(null);
+	// The list only carries receiptId; the photo is fetched when the viewer opens.
+	let viewingReceipt = $state<{ id: string; image?: string; reference?: string; error?: string } | null>(null);
+	async function openReceipt(id: string, reference: string) {
+		viewingReceipt = { id, reference };
+		let next: { image?: string; error?: string };
+		try {
+			const res = await fetch(`/api/inventory/receipts/${id}`);
+			if (!res.ok) throw new Error();
+			next = { image: ((await res.json()) as { imageBase64: string }).imageBase64 };
+		} catch {
+			next = { error: 'No se pudo cargar el comprobante.' };
+		}
+		// Ignore a late answer for a receipt the user already closed or replaced.
+		if (viewingReceipt?.id === id) viewingReceipt = { id, reference, ...next };
+	}
 </script>
 
 <PageHeader
@@ -49,6 +63,7 @@
 		<label for="to-date" class="text-sm font-medium">Hasta</label>
 		<Input id="to-date" name="to" type="date" value={data.to} />
 	</div>
+	{#if data.limit !== 50}<input type="hidden" name="limit" value={data.limit} />{/if}
 	<Button type="submit">Aplicar</Button>
 </form>
 
@@ -82,12 +97,12 @@
 					<Table.Cell class="text-sm">{purchase.username}</Table.Cell>
 					<Table.Cell class="text-sm text-muted-foreground">{purchase.reference || '-'}</Table.Cell>
 					<Table.Cell class="text-center">
-						{#if purchase.receiptImage}
+						{#if purchase.receiptId}
 							<Button
 								variant="ghost"
 								size="sm"
 								class="h-8 px-2 text-xs gap-1 text-primary hover:text-primary"
-								onclick={() => (viewingReceipt = { image: purchase.receiptImage!, reference: purchase.reference })}
+								onclick={() => openReceipt(purchase.receiptId!, purchase.reference)}
 							>
 								<FileImageIcon class="h-3.5 w-3.5" />
 								<span>Foto</span>
@@ -139,6 +154,10 @@
 					alt="Foto del comprobante"
 					class="max-w-full max-h-[550px] object-contain rounded shadow"
 				/>
+			{:else if viewingReceipt?.error}
+				<p class="text-sm text-destructive">{viewingReceipt.error}</p>
+			{:else}
+				<p class="text-sm text-muted-foreground">Cargando comprobante…</p>
 			{/if}
 		</div>
 		<Dialog.Footer class="pt-2">

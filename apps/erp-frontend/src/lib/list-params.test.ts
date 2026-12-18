@@ -1,0 +1,34 @@
+// Run: node --test src/lib/list-params.test.ts (Node >= 22.6)
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { listParams } from './list-params.ts';
+
+const parse = (qs: string) => listParams(new URL(`http://x/?${qs}`));
+
+describe('listParams', () => {
+	it('defaults to page 1, limit 50, ascending', () => {
+		assert.deepEqual(parse(''), { q: '', desc: false, sort: 'asc', page: 1, limit: 50 });
+	});
+
+	it('clamps page to >= 1 and truncates decimals', () => {
+		assert.equal(parse('page=-3').page, 1);
+		assert.equal(parse('page=2.7').page, 2);
+		assert.equal(parse('page=abc').page, 1);
+	});
+
+	it('clamps limit to 1..200', () => {
+		assert.equal(parse('limit=100000').limit, 200);
+		assert.equal(parse('limit=-5').limit, 1);
+		assert.equal(parse('limit=25').limit, 25);
+	});
+
+	it('only accepts desc as a descending sort', () => {
+		assert.equal(parse('sort=desc').sort, 'desc');
+		assert.equal(parse('sort=desc').desc, true);
+		assert.equal(parse('sort=drop').sort, 'asc');
+	});
+
+	it('trims the search query', () => {
+		assert.equal(parse('q=%20coca%20').q, 'coca');
+	});
+});

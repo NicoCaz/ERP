@@ -161,12 +161,28 @@ export const inventoryService = {
       with: {
         product: { columns: { name: true, sku: true, barcode: true } },
         user: { columns: { username: true } },
-        receipt: { columns: { id: true, imageBase64: true } },
+        receipt: { columns: { id: true } },
       },
     });
     const total = await db.$count(schema.stockMovements, where);
 
     return { data, total, page, limit };
+  },
+
+  /** Receipt photo for the on-demand viewer; undefined for an unknown or malformed id. */
+  async getReceipt(id: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return undefined;
+    return db.query.purchaseReceipts.findFirst({
+      where: eq(schema.purchaseReceipts.id, id),
+      columns: { id: true, reference: true, imageBase64: true },
+    });
+  },
+
+  /** Stock and avgCost per product, for pickers that project WAC without loading the catalog. */
+  async getStockLevels() {
+    return db
+      .select({ productId: schema.inventory.productId, quantity: schema.inventory.quantity, avgCost: schema.inventory.avgCost })
+      .from(schema.inventory);
   },
 
   async getStock(productId: string): Promise<number> {
@@ -283,6 +299,8 @@ export const inventoryService = {
     });
 
     const items = await db.query.inventory.findMany({
+      // Deterministic pages: highest stock value first, productId breaks ties.
+      orderBy: (inv, o) => [o.desc(sql`${inv.quantity} * ${inv.avgCost}`), o.asc(inv.productId)],
       limit,
       offset,
       with: {

@@ -5,11 +5,11 @@ import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const route = await deliveryRouteService.findById(params.id).catch(() => redirect(303, '/logistica'));
-	// Se filtra por estado en la base y sin cortar por pagina: con el limite por defecto,
-	// un pedido confirmado viejo no aparecia como asignable a esta hoja de ruta.
-	const { data: orders } = await orderService.findAll({ status: 'CONFIRMED', limit: 10_000 });
+	// Filtered in SQL and not cut by page: with the default limit an old confirmed order
+	// never showed up as assignable to this route.
+	const { data: eligibleOrders } = await orderService.findAll({ status: 'CONFIRMED', unassignedOnly: true, limit: 10_000 });
 
-	return { route, eligibleOrders: orders.filter((o) => !o.deliveryRouteId) };
+	return { route, eligibleOrders };
 };
 
 export const actions: Actions = {

@@ -10,10 +10,9 @@ export const load: PageServerLoad = async ({ url }) => {
 	const [{ data: routes, total }, drivers, { data: orders }] = await Promise.all([
 		deliveryRouteService.findAll({ page, limit }),
 		driverService.findAll(),
-		// Los pedidos sin asignar se filtran por estado en la base y sin cortar por pagina:
-		// con el limite por defecto, un pedido confirmado viejo desaparecia de esta lista
-		// y quedaba sin poder asignarse a ninguna hoja de ruta.
-		orderService.findAll({ status: 'CONFIRMED', limit: 10_000 })
+		// Unassigned orders are filtered in SQL and not cut by page: with the default limit an
+		// old confirmed order disappeared from this list and could never be assigned.
+		orderService.findAll({ status: 'CONFIRMED', unassignedOnly: true, limit: 10_000 })
 	]);
 
 	return {
@@ -21,7 +20,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		total,
 		limit,
 		drivers,
-		unassignedOrders: orders.filter((o) => !o.deliveryRouteId)
+		unassignedOrders: orders
 	};
 };
 

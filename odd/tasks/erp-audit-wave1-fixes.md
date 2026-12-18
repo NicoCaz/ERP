@@ -15,10 +15,11 @@ S7–S11. Visual fixes owned by the visual agent (T1); see its report.
 ## Tasks
 
 - T1 S7–S11 — visual agent (separate worktree) — pending
-- T2 S1–S6 — core agent, inline — in progress
+- T2 S1–S6 — core agent, inline — done (commits 1e65603 S1+S3 migration, 86f651c S2+S3 checkout, feat(lists) commit S4–S6)
 - T3 review gate — reviewer agent approves or rejects T1/T2 — pending
 
 ## Log
 
 L1 (2026-12-18) User: "Quiero que revises el ERP y busques lugares para mejorar (visuales o de funcionamiento) si existe logs de OpenObserver usalas en busqueda de errores. Lanza todos los agentes que consideres necesarios de distintos proveedores (antigravity, codex y claude) para lograr el mejor objetivo posible. busca donde podemos aplicar paginacion, filtros, etc"
 L2 (2026-12-18) User: "todavia no se cargo correctamente el stock de los productos por lo que no podemos descontar lo que no sabemos que tenemos, por eso esta deshabilitado, lo que podemos hacer es habilitarlo unicamente para productos que si tengamos stock. Teniendo eso en cuenta me gustaria avanzar con los fix, para hacer eso necesito que todo lo que tenga que ver con cambios visuales se los asignes a codex astra bajo, para el resto dividilo entre un agente para codearlo y otro para revisar los cambios y aprobarlos o no"
+L3 (2026-12-18) Core agent (T2): implemented S1–S6. Checks: `node --test src/lib/*.test.ts` 124/124 pass; `node scripts/check-pos-invoicing.mjs` ok; `node scripts/check-day-report.mjs` ok; `svelte-check` 0 errors (node_modules borrowed from the main checkout via a temporary symlink). Deviations: Caja Distribuidora keeps client balances (its picker shows "Saldo", so `withBalance: false` there would hide real data; the single `DISTINCT ON` query makes it cheap); the purchases page feeds the scan modal `getProductOptions()` plus `inventory` (quantity/avgCost) because the modal projects WAC from it. Pending: apply migration `20261218203000_audit_wave1_indexes_idempotency` in production before push; no DB-backed test for decrementStock/cancelOrder/idempotency (needs a real Postgres).

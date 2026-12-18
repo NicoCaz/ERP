@@ -1,12 +1,16 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
+import { isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
 import { cashSessionService } from '$lib/server/cash-session';
 import { cashEmployeeService } from '$lib/server/cash-employees';
 import { BusinessError } from '$lib/server/catalog';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
-	const from = url.searchParams.get('from') ?? '';
-	const to = url.searchParams.get('to') ?? '';
+	// Default: the current month in Argentina, so the page never loads every payment ever made.
+	const today = todayInArgentina();
+	const from = url.searchParams.get('from') || `${today.slice(0, 7)}-01`;
+	const to = url.searchParams.get('to') || today;
+	if (!isIsoDate(from) || !isIsoDate(to)) error(400, 'Fecha invalida. Usa YYYY-MM-DD.');
 	const payee = url.searchParams.get('payee') ?? '';
 
 	const [result, employees] = await Promise.all([

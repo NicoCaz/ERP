@@ -36,9 +36,18 @@
 		{ id: 'MAYORISTA', label: 'Mayorista' }
 	] as const;
 
-	function filterHref(newSource?: string, newTier?: string) {
+	const STATUS_FILTERS = [
+		{ id: 'ALL', label: 'Todos' },
+		...(['QUOTE', 'PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED'] as const).map((id) => ({ id, label: STATUS[id].label }))
+	];
+
+	function filterHref(newSource?: string, newTier?: string, newStatus?: string) {
 		const p = new URLSearchParams(page.url.searchParams);
 		p.delete('page');
+		if (newStatus !== undefined) {
+			if (newStatus === 'ALL') p.delete('status');
+			else p.set('status', newStatus);
+		}
 		if (newSource !== undefined) {
 			if (newSource === 'ALL') p.delete('source');
 			else p.set('source', newSource);
@@ -50,6 +59,12 @@
 		const str = p.toString();
 		return `${page.url.pathname}${str ? '?' + str : ''}`;
 	}
+
+	const clearDatesHref = $derived.by(() => {
+		const p = new URLSearchParams(page.url.searchParams);
+		for (const key of ['from', 'to', 'page']) p.delete(key);
+		return `?${p}`;
+	});
 
 	function getOrderSource(order: any): { label: string; class: string } {
 		if (order.channel === 'LOCAL') {
@@ -113,13 +128,44 @@
 	</div>
 </div>
 
-<SearchForm placeholder="Buscar por cliente o Nro..." total={data.total} noun="pedido" preserveParams={["source", "tier"]} />
+<div class="flex flex-col gap-3 border-b pb-3 mb-2 sm:flex-row sm:items-center sm:justify-between">
+	<div class="flex flex-wrap items-center gap-1.5">
+		<span class="text-xs font-semibold text-muted-foreground mr-1">Estado:</span>
+		{#each STATUS_FILTERS as st}
+			<a
+				href={filterHref(undefined, undefined, st.id)}
+				aria-current={data.status === st.id ? 'true' : undefined}
+				class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors {data.status === st.id
+					? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+					: 'bg-muted text-muted-foreground hover:bg-muted/80'}"
+			>
+				{st.label}
+			</a>
+		{/each}
+	</div>
+
+	<form method="GET" class="flex flex-wrap items-center gap-1.5 text-xs">
+		{#each ['q', 'source', 'tier', 'status', 'limit'] as key}
+			{#if page.url.searchParams.get(key)}
+				<input type="hidden" name={key} value={page.url.searchParams.get(key)} />
+			{/if}
+		{/each}
+		<label class="flex items-center gap-1">Desde <input type="date" name="from" value={data.from} class="h-7 rounded-md border bg-background px-1.5" /></label>
+		<label class="flex items-center gap-1">Hasta <input type="date" name="to" value={data.to} class="h-7 rounded-md border bg-background px-1.5" /></label>
+		<Button type="submit" variant="secondary" size="sm" class="h-7">Filtrar</Button>
+		{#if data.from || data.to}
+			<Button variant="ghost" size="sm" class="h-7" href={clearDatesHref}>Limpiar fechas</Button>
+		{/if}
+	</form>
+</div>
+
+<SearchForm placeholder="Buscar por cliente o Nro..." total={data.total} noun="pedido" preserveParams={["source", "tier", "status", "from", "to", "limit"]} />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Nro Orden (ID)</Table.Head>
+				<Table.Head>Nro</Table.Head>
 				<Table.Head>Caja / Origen</Table.Head>
 				<Table.Head>Lista</Table.Head>
 				<Table.Head>Cliente</Table.Head>
@@ -132,7 +178,7 @@
 		<Table.Body>
 			{#each data.orders as order}
 				<Table.Row>
-					<Table.Cell class="font-medium font-mono text-xs">{order.id.split('-')[0].toUpperCase()}</Table.Cell>
+					<Table.Cell class="font-medium font-mono text-xs">#{order.orderNumber}</Table.Cell>
 					<Table.Cell>
 						{@const src = getOrderSource(order)}
 						<span class="inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium {src.class}">
