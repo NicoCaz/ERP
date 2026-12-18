@@ -292,7 +292,7 @@
 		cartTotal - (parseFloat(splitFirst) || 0) - (parseFloat(splitSecond) || 0)
 	);
 
-	const defaultSurchargePercent = $derived(Number(settings.cardSurchargePercent) || 10);
+	const defaultSurchargePercent = $derived(Number(settings.cardSurchargePercent ?? 10));
 
 	const cardBaseAmount = $derived(
 		payMode === 'CARD'
@@ -454,7 +454,7 @@
 		montoAmount = '';
 	}
 
-	function clearCart() { cart.clear(); focusSearch(); }
+	function clearCart() { cart.clear(); saleRequestId = ''; focusSearch(); }
 
 	function focusSearch() { setTimeout(() => searchInputEl?.focus(), 50); }
 
@@ -465,8 +465,12 @@
 	}
 
 	// --- Cobrar ---
+	// Idempotency key: kept across retries until the cart is cleared, so a retry after a
+	// timeout returns the sale already booked instead of charging twice.
+	let saleRequestId = '';
 	function startPayment() {
 		if (cart.items.length === 0) return;
+		if (!saleRequestId) saleRequestId = crypto.randomUUID();
 		saleError = ''; payMode = 'CASH'; cashReceived = '';
 		splitPairId = 'CASH_CARD'; splitFirst = ''; splitSecond = '';
 		emitFactura = false; applyCardSurcharge = false;
@@ -524,10 +528,11 @@
 				wholesale,
 				split: payMode === 'SPLIT',
 				cajaNumber: data.cajaNumber || 1,
+				clientRequestId: saleRequestId,
 			});
 			lastPayMode = payMode;
 			lastCashReceived = payMode === 'CASH' ? (parseFloat(cashReceived) || 0) : 0;
-			showPayModal = false; showTicket = true; cart.clear(); wholesale = false;
+			showPayModal = false; showTicket = true; cart.clear(); saleRequestId = ''; wholesale = false;
 			// El POS queda abierto todo el día: sin esto, una oferta creada por el admin
 			// recién aparece cuando alguien recarga la pantalla.
 			invalidateAll();
@@ -542,8 +547,10 @@
 	function handleGlobalKeydown(e: KeyboardEvent) {
 		// Con un diálogo abierto no corre ningún atajo. Esc lo cierra bits-ui, que lo marca
 		// con preventDefault antes de llegar acá (así no limpia además la búsqueda).
+		if (e.defaultPrevented) return;
+		// F keys never reach the browser (F5 would reload and drop the cart), even with a dialog open.
+		if (/^F\d+$/.test(e.key)) e.preventDefault();
 		if (
-			e.defaultPrevented ||
 			showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal
 		) return;
 		if (activeMovementVoucher) {
@@ -604,7 +611,11 @@
 </script>
 
 <!-- Re-carga al volver el foco: el POS queda abierto todo el día y así ve las ofertas nuevas. -->
-<svelte:window onkeydown={handleGlobalKeydown} onfocus={() => invalidateAll()} />
+<svelte:window
+	onkeydown={handleGlobalKeydown}
+	onfocus={() => invalidateAll()}
+	onbeforeunload={(e) => { if (cart.items.length > 0) e.preventDefault(); }}
+/>
 
 {#if data.sessionError}
 	<div role="status" class="pointer-events-none fixed top-12 left-1/2 z-50 -translate-x-1/2 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 shadow-sm print:hidden">{data.sessionError}</div>
@@ -877,7 +888,8 @@
 													aria-label={`Precio mayorista para ${item.description}`}
 													aria-pressed={item.wholesale ?? false}
 													disabled={Number(item.wholesale ? item.product.price : item.product.wholesalePrice) <= 0}
-													onclick={() => setLineWholesale(item, !item.wholesale)}
+													onmousedown={(e) => e.preventDefault()}
+													onclick={() => { setLineWholesale(item, !item.wholesale); focusSearch(); }}
 												>{item.wholesale ? 'Mayorista' : 'Local'}</button>
 											{/if}
 											{#if missingWholesale(item.product)}<span class="shrink-0 text-xs font-semibold text-red-600" title="Sin precio mayorista: va a precio minorista">sin mayorista<span class="sr-only">: va a precio minorista</span></span>{/if}

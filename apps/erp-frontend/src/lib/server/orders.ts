@@ -49,7 +49,22 @@ interface CreateOrderInput {
   emitInvoice?: boolean;
   /** Quote being confirmed or re-saved: deleted in the same transaction. */
   fromQuoteId?: string;
+  /** Idempotency key from the browser: a retry returns the order already created. */
+  clientRequestId?: string;
 }
+
+/** True when an insert lost the race on Order_clientRequestId_key (double click / retry). */
+export function isClientRequestIdConflict(err: unknown): boolean {
+  const e = err as { code?: string; constraint_name?: string; cause?: { code?: string; constraint_name?: string } } | null;
+  const pg = e?.code ? e : e?.cause;
+  return pg?.code === '23505' && pg.constraint_name === 'Order_clientRequestId_key';
+}
+
+const findOrderByRequestId = (clientRequestId: string) =>
+  db.query.orders.findFirst({
+    where: eq(schema.orders.clientRequestId, clientRequestId),
+    with: { items: { with: { product: true } }, payments: true },
+  });
 
 export const QuoteNotFoundError = () =>
   new BusinessError('El presupuesto ya no existe o ya fue confirmado', 404, 'QUOTE_NOT_FOUND');
@@ -71,6 +86,12 @@ export const orderService = {
   async createOrder(input: CreateOrderInput, userId?: string) {
     const status = input.status || 'PENDING';
     const charges = chargesOnCreate(status);
+    // Replay before touching the quote: the first attempt already deleted it.
+    if (input.clientRequestId) {
+      const existing = await findOrderByRequestId(input.clientRequestId);
+      if (existing) return existing;
+    }
+    let replayed = false;
     const order = await db.transaction(async (tx: Tx) => {
       if (input.fromQuoteId) await deleteQuoteTx(tx, input.fromQuoteId);
       // Hold the cash session (FOR SHARE) so a concurrent close cannot slip between
@@ -107,9 +128,18 @@ export const orderService = {
       for (const item of input.items) {
         const product = await tx.query.products.findFirst({
           where: eq(schema.products.id, item.productId),
-          columns: { isStockManaged: true },
+          columns: { isActive: true, isStockManaged: true },
         });
         if (!product) throw PriceNotFoundError(item.productId);
+        if (!product.isActive) {
+          throw new BusinessError(`El producto ${item.productId} está inactivo.`, 400, 'PRODUCT_INACTIVE');
+        }
+        if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+          throw new BusinessError('La cantidad debe ser un entero mayor a 0.', 400, 'INVALID_QUANTITY');
+        }
+        if (item.unitPrice !== undefined && (!Number.isFinite(item.unitPrice) || round2(item.unitPrice) <= 0)) {
+          throw new BusinessError('El precio unitario debe ser mayor a 0.', 400, 'INVALID_UNIT_PRICE');
+        }
         let listPrice: number | undefined;
 
         if (mayoristaTier && (!isDistributorSale || item.wholesale !== false)) {
@@ -154,7 +184,10 @@ export const orderService = {
         });
       }
 
-      const total = resolvedItems.reduce((sum, i) => sum + i.subtotal, 0);
+      const total = round2(resolvedItems.reduce((sum, i) => sum + i.subtotal, 0));
+      if (charges && !(total > 0)) {
+        throw new BusinessError('El total del pedido debe ser mayor a 0.', 400, 'INVALID_TOTAL');
+      }
 
       const [order] = await tx
         .insert(schema.orders)
@@ -167,6 +200,7 @@ export const orderService = {
           channel: input.channel,
           cashSessionId: input.cashSessionId,
           notes: input.notes,
+          clientRequestId: input.clientRequestId,
         })
         .returning();
 
@@ -195,7 +229,7 @@ export const orderService = {
 
       // Procesar pagos (un presupuesto no registra pago, deuda ni factura)
       const payments = charges ? input.payments : [];
-      const paymentTotal = payments.reduce((sum, p) => sum + p.amount, 0);
+      const paymentTotal = round2(payments.reduce((sum, p) => sum + p.amount, 0));
       if (charges && Math.abs(paymentTotal - total) > 0.001) throw PaymentMismatchError(total, paymentTotal);
 
       for (const payment of payments) {
@@ -214,7 +248,18 @@ export const orderService = {
         where: eq(schema.orders.id, order.id),
         with: { items: { with: { product: true } }, payments: true },
       });
+    }).catch(async (err) => {
+      if (input.clientRequestId && isClientRequestIdConflict(err)) {
+        const existing = await findOrderByRequestId(input.clientRequestId);
+        if (existing) {
+          replayed = true;
+          return existing;
+        }
+      }
+      throw err;
     });
+    // The winning request already emitted the invoice.
+    if (replayed) return order;
 
     // Misma regla que la caja local (pos-invoicing): tarjeta/QR facturan siempre,
     // efectivo solo si el operador lo pidió, transferencia/cuenta corriente nunca.

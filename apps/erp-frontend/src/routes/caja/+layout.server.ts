@@ -3,5 +3,5 @@ import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals }) => ({
 	user: locals.user,
-	signAlertCount: locals.user ? await countPendingPriceSigns() : 0
+	signAlertCount: locals.user ? await countPendingPriceSigns().catch(() => 0) : 0
 });

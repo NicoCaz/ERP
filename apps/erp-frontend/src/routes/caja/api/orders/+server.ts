@@ -30,7 +30,8 @@ const orderSchema = z.object({
 		)
 		.min(1, 'Falta el pago.'),
 	notes: z.string().optional(),
-	emitInvoice: z.boolean().optional()
+	emitInvoice: z.boolean().optional(),
+	clientRequestId: z.string().uuid().optional()
 });
 
 export const POST: RequestHandler = async ({ request, locals }) => {

@@ -147,5 +147,6 @@ export const posService = {
 		wholesale?: boolean;
 		split?: boolean;
 		cajaNumber?: number;
+		clientRequestId?: string;
 	}) => cajaApi<SaleResponse>('/pos/sales', data)
 };

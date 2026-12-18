@@ -1,4 +1,4 @@
-import { and, eq, ilike, or } from 'drizzle-orm';
+import { and, desc as descOrder, eq, ilike, inArray, or } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
 import { ledgerService, ClientNotFoundError } from './ledger';
@@ -9,8 +9,11 @@ export const DuplicateCuitError = () =>
 type NewClient = Partial<typeof schema.clients.$inferInsert> & { name: string };
 
 export const clientService = {
-  async findAll(filters: { search?: string; active?: boolean; page?: number; limit?: number; desc?: boolean } = {}) {
-    const { search, active, page = 1, limit = 50, desc = false } = filters;
+  /** `withBalance: false` skips the ledger lookup for pickers that never show it (balance is then 0). */
+  async findAll(
+    filters: { search?: string; active?: boolean; page?: number; limit?: number; desc?: boolean; withBalance?: boolean } = {},
+  ) {
+    const { search, active, page = 1, limit = 50, desc = false, withBalance = true } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
@@ -28,15 +31,24 @@ export const clientService = {
 
     const clients = await db.query.clients.findMany({
       where,
-      orderBy: (c, o) => (desc ? o.desc(c.name) : o.asc(c.name)),
+      orderBy: (c, o) => [desc ? o.desc(c.name) : o.asc(c.name), o.asc(c.id)],
       limit,
       offset,
     });
     const total = await db.$count(schema.clients, where);
 
-    const data = await Promise.all(
-      clients.map(async (client) => ({ ...client, balance: await ledgerService.getBalance(client.id) })),
-    );
+    // One query for the page: the latest ledger row per client holds its running balance.
+    const ids = clients.map((c) => c.id);
+    const { accountTransactions: at } = schema;
+    const rows = withBalance && ids.length
+      ? await db
+          .selectDistinctOn([at.clientId], { clientId: at.clientId, balance: at.balance })
+          .from(at)
+          .where(inArray(at.clientId, ids))
+          .orderBy(at.clientId, descOrder(at.seq))
+      : [];
+    const balances = new Map(rows.map((r) => [r.clientId, Number(r.balance)]));
+    const data = clients.map((client) => ({ ...client, balance: balances.get(client.id) ?? 0 }));
 
     return { data, total, page, limit };
   },

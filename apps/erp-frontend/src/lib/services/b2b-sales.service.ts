@@ -61,5 +61,6 @@ export const salesService = {
 		payments: CreateOrderPayment[];
 		status: 'CONFIRMED';
 		emitInvoice?: boolean;
+		clientRequestId?: string;
 	}) => cajaApi<OrderResponse>('/orders', data)
 };

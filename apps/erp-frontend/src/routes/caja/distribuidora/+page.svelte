@@ -28,6 +28,14 @@
 	let { data }: { data: PageData } = $props();
 
 	type Client = PageData['clients'][number];
+
+	// On a failed session read keep the last known session so the cart in progress stays visible;
+	// the next reload recovers.
+	let knownSession: PageData['session'] = null;
+	const session = $derived.by(() => {
+		if (!data.sessionError) knownSession = data.session;
+		return knownSession;
+	});
 	type CartItem = {
 		product: B2BProduct;
 		quantity: number;
@@ -124,6 +132,7 @@
 
 	function clearAll() {
 		cart.clear();
+		saleRequestId = '';
 		selectedClient = null;
 	}
 
@@ -139,8 +148,12 @@
 	let lastOrder = $state<OrderResponse | null>(null);
 	let showTicket = $state(false);
 
+	// Idempotency key: kept across retries until the cart is cleared, so a retry after a
+	// timeout returns the order already booked instead of charging twice.
+	let saleRequestId = '';
 	function startPayment() {
 		if (!selectedClient || cart.items.length === 0) return;
+		if (!saleRequestId) saleRequestId = crypto.randomUUID();
 		saleError = '';
 		payMethod = 'CASH';
 		emitInvoice = false;
@@ -165,11 +178,13 @@
 				items,
 				payments: [{ method: payMethod, amount: round2(cart.total) }],
 				status: 'CONFIRMED',
-				emitInvoice
+				emitInvoice,
+				clientRequestId: saleRequestId
 			});
 			showPayModal = false;
 			showTicket = true;
 			cart.clear();
+			saleRequestId = '';
 		} catch (err) {
 			saleError = err instanceof Error ? err.message : 'Error al registrar el pedido.';
 		} finally {
@@ -189,7 +204,13 @@
 	}
 </script>
 
-{#if !data.session}
+<svelte:window onbeforeunload={(e) => { if (cart.items.length > 0) e.preventDefault(); }} />
+
+{#if data.sessionError}
+	<div role="status" class="pointer-events-none fixed top-12 left-1/2 z-50 -translate-x-1/2 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 shadow-sm print:hidden">{data.sessionError}</div>
+{/if}
+
+{#if !session}
 	<CajaOpenScreen title="Abrir Caja Mayorista" accent="amber" />
 {:else if activeMovementVoucher}
 	<CajaMovementTicket

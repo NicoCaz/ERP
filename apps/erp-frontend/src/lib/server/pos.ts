@@ -4,7 +4,7 @@ import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { arcaService } from './arca';
 import { NoCashSessionOpenError, lockOpenSession, openSessionWhere, type SalesChannel } from './cash-session';
-import { PaymentMismatchError, PriceNotFoundError } from './orders';
+import { PaymentMismatchError, PriceNotFoundError, isClientRequestIdConflict } from './orders';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { applyOffersToCart } from '$lib/pos-offers';
 import { round2 } from '$lib/utils';
@@ -55,6 +55,22 @@ function parseCardSurchargePercent(raw: unknown): number {
   return round2(n);
 }
 
+/** Sale already booked under this idempotency key, shaped like createSale's result. */
+async function findSaleByRequestId(clientRequestId: string) {
+  const order = await db.query.orders.findFirst({
+    where: eq(schema.orders.clientRequestId, clientRequestId),
+    with: {
+      items: { with: { product: { columns: { name: true, sku: true, barcode: true } } } },
+      payments: true,
+      invoices: { orderBy: (i, { desc }) => desc(i.createdAt) },
+    },
+  });
+  if (!order) return undefined;
+  const { invoices, ...rest } = order;
+  const invoice = invoices.find((i) => i.status === 'ISSUED') ?? invoices[0];
+  return invoice ? { ...rest, invoice } : rest;
+}
+
 export const posService = {
   async createSale(
     userId: string,
@@ -66,10 +82,16 @@ export const posService = {
       wholesale?: boolean;
       split?: boolean;
       cajaNumber?: number;
+      clientRequestId?: string;
     },
   ) {
     assertPosPayments(input.payments);
+    if (input.clientRequestId) {
+      const existing = await findSaleByRequestId(input.clientRequestId);
+      if (existing) return existing;
+    }
 
+    let replayed = false;
     const order = await db.transaction(async (tx: Tx) => {
       const session = await lockOpenSession(tx, 'LOCAL', input.cajaNumber ?? 1);
       if (!session) throw NoCashSessionOpenError();
@@ -138,8 +160,11 @@ export const posService = {
         }
         const product = await tx.query.products.findFirst({
           where: eq(schema.products.id, resolvedProductId),
-          columns: { name: true, isStockManaged: true },
+          columns: { name: true, isActive: true, isStockManaged: true },
         });
+        if (product && !product.isActive) {
+          throw new BusinessError(`El producto ${product.name} está inactivo.`, 400, 'PRODUCT_INACTIVE');
+        }
 
         const prices = await tx.query.productPrices.findMany({
           where: and(
@@ -207,6 +232,7 @@ export const posService = {
           subtotal: String(total),
           total: String(total),
           status: 'CONFIRMED',
+          clientRequestId: input.clientRequestId,
         })
         .returning();
 
@@ -256,7 +282,18 @@ export const posService = {
           payments: true,
         },
       });
+    }).catch(async (err) => {
+      if (input.clientRequestId && isClientRequestIdConflict(err)) {
+        const existing = await findSaleByRequestId(input.clientRequestId);
+        if (existing) {
+          replayed = true;
+          return existing;
+        }
+      }
+      throw err;
     });
+    // The winning request already emitted the invoice.
+    if (replayed) return order;
 
     // La regla vive aca, no en el navegador: si entro un cobro que no es efectivo
     // el comprobante sale si o si, aunque el cliente no lo haya pedido (o lo haya

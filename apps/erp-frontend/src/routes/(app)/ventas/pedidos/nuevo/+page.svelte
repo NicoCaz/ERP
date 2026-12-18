@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from "$app/forms";
-	import { onMount, tick } from "svelte";
+	import { onMount, tick, untrack } from "svelte";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Label } from "$lib/components/ui/label/index.js";
@@ -51,24 +51,27 @@
 	);
 	let cartTotal = $derived(priced.total);
 
+	// Same fallback as createOrder: wholesale price when loaded, else the retail (default) price.
 	function mayoristaPrice(prod: {
 		prices?: Array<{ price: string | number; priceTier?: { name: string; isDefault: boolean } | null }>;
 	} | undefined): number {
 		if (!prod?.prices?.length) return 0;
-		const named = prod.prices.find((p) => p.priceTier?.name === 'Mayorista');
-		if (named) return Number(named.price);
-		const notDefault = prod.prices.find((p) => p.priceTier && !p.priceTier.isDefault);
-		if (notDefault) return Number(notDefault.price);
-		return 0;
+		const named = Number(prod.prices.find((p) => p.priceTier?.name === 'Mayorista')?.price);
+		if (named > 0) return named;
+		const notDefault = Number(prod.prices.find((p) => p.priceTier && !p.priceTier.isDefault)?.price);
+		if (notDefault > 0) return notDefault;
+		const retail = Number(prod.prices.find((p) => p.priceTier?.isDefault)?.price);
+		return retail > 0 ? retail : 0;
 	}
 
 	const cartJson = $derived(JSON.stringify(priced.lines));
 
 	// Draft survives leaving the page (e.g. to check promos) until the sale is registered.
 	const DRAFT_KEY = "erp:order-draft";
-	let clientId = $state(form?.values?.clientId ?? "");
-	let status = $state(form?.values?.status ?? (data.quote && !data.quote.edit ? "CONFIRMED" : "QUOTE"));
-	let notes = $state(form?.values?.notes ?? "");
+	// Initial values only: after mount the draft/quote logic owns these fields.
+	let clientId = $state(untrack(() => form?.values?.clientId ?? ""));
+	let status = $state(untrack(() => form?.values?.status ?? (data.quote && !data.quote.edit ? "CONFIRMED" : "QUOTE")));
+	let notes = $state(untrack(() => form?.values?.notes ?? ""));
 	let draftReady = $state(false);
 	// One save at a time: a double click used to create the order twice.
 	let submitting = $state(false);
@@ -124,7 +127,10 @@
 		else localStorage.removeItem(DRAFT_KEY);
 	});
 
+	// Two-step "Vaciar": the first click asks, the second one clears.
+	let confirmingClear = $state(false);
 	function clearDraft() {
+		confirmingClear = false;
 		cart = [];
 		clientId = "";
 		notes = "";
@@ -149,7 +155,7 @@
 	});
 
 	function addToCart() {
-		if (!selectedProductId || selectedQuantity <= 0) return;
+		if (!selectedProductId || selectedQuantity <= 0 || !(selectedPrice > 0)) return;
 		const prod = data.products.find((p: { id: string }) => p.id === selectedProductId);
 		if (!prod) return;
 
@@ -312,8 +318,8 @@
 		</form>
 
 		<!-- Outside the form on purpose: Enter here adds a line instead of submitting the order. -->
-		<div class="flex items-end gap-2 rounded-md border bg-card p-3">
-			<div class="flex-1 space-y-1">
+		<div class="flex flex-wrap items-end gap-2 rounded-md border bg-card p-3">
+			<div class="min-w-48 flex-1 space-y-1">
 				<label for="product-select" class="text-xs font-medium">Producto</label>
 				<EntityCombobox
 					id="product-select"
@@ -331,22 +337,22 @@
 				<label for="product-price" class="text-xs font-medium" title={selectedListPrice > 0 ? `Lista: ${formatMoney(selectedListPrice)}` : undefined}>
 					Precio ($)
 				</label>
-				<Input id="product-price" class="h-8" type="number" step="0.01" bind:value={selectedPrice} min="0" onkeydown={addOnEnter} />
+				<Input id="product-price" class="h-8" type="number" step="0.01" bind:value={selectedPrice} min="0.01" onkeydown={addOnEnter} />
 			</div>
 			<label class="flex h-8 items-center gap-1.5 whitespace-nowrap text-xs font-medium" title="Precio de lista sin promos (clientes que pagan después)">
 				<input type="checkbox" class="h-4 w-4" bind:checked={selectedNoPromo} />
 				Sin promo
 			</label>
-			<Button class="h-8" onclick={addToCart} disabled={!selectedProductId}>
+			<Button class="h-8" onclick={addToCart} disabled={!selectedProductId || !(selectedPrice > 0)}>
 				<PlusIcon class="mr-1 h-4 w-4" /> Agregar
 			</Button>
 		</div>
 		{#if selectedProductId}
 			<p class="-mt-2 px-1 text-xs text-muted-foreground">
 				{#if selectedListPrice > 0}
-					Precio mayorista de lista: {formatMoney(selectedListPrice)} — podés cambiarlo. Enter agrega.
+					Precio de lista: {formatMoney(selectedListPrice)} — podés cambiarlo. Enter agrega.
 				{:else}
-					Sin precio mayorista cargado. Enter agrega.
+					Sin precio cargado: ingresá un precio mayor a 0 para agregarlo.
 				{/if}
 			</p>
 		{/if}
@@ -418,7 +424,7 @@
 		</div>
 	</div>
 
-	<div class="sticky top-4 h-fit space-y-3 rounded-md border bg-card p-4">
+	<div class="sticky top-18 h-fit space-y-3 rounded-md border bg-card p-4">
 		<div class="flex items-center gap-2">
 			<Button type="button" variant={surchargeOn ? "default" : "outline"} size="sm" aria-pressed={surchargeOn} onclick={() => (surchargeOn = !surchargeOn)}>
 				<TruckIcon class="mr-2 h-4 w-4" /> {surchargeOn ? "Quitar recargo reparto" : "Recargo reparto"}
@@ -465,7 +471,13 @@
 		{#if cart.length || clientId || notes}
 			<p class="text-center text-xs text-muted-foreground">
 				El pedido queda guardado si salís de esta pantalla.
-				<button type="button" class="underline" onclick={clearDraft}>Vaciar</button>
+				{#if confirmingClear}
+					<span role="alert">¿Vaciar el pedido?</span>
+					<button type="button" class="font-semibold text-destructive underline" onclick={clearDraft}>Sí, vaciar</button>
+					<button type="button" class="underline" onclick={() => (confirmingClear = false)}>Cancelar</button>
+				{:else}
+					<button type="button" class="underline" onclick={() => (confirmingClear = true)}>Vaciar</button>
+				{/if}
 			</p>
 		{/if}
 	</div>

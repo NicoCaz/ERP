@@ -11,9 +11,15 @@ const CLIENT_PAGE = 200;
 const withoutFinalConsumer = <T extends { cuit: string | null }>(list: T[]) =>
 	list.filter((c) => c.cuit !== '00000000000');
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async () => {
+	// A failed session read is reported as sessionError, never as "no session": the page keeps
+	// the last known session instead of showing "Abrir Caja" over a cart in progress.
+	let sessionError = null as string | null;
 	const [session, settings, clients] = await Promise.all([
-		cashSessionService.getActive('DISTRIBUIDORA').catch(() => null),
+		cashSessionService.getActive('DISTRIBUIDORA').catch(() => {
+			sessionError = 'No se pudo leer la caja. Reintentando…';
+			return null;
+		}),
 		settingsService.getSettings().catch(() => ({
 			businessName: 'Sede de Bebidas',
 			address: null,
@@ -27,7 +33,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			.catch(() => ({ clients: [], truncated: true }))
 	]);
 
-	return { session, settings, ...clients };
+	return { session, sessionError, settings, ...clients };
 };
 
 export const actions = {
