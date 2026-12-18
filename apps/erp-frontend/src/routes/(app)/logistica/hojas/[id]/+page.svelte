@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ConfirmDialog, { FormConfirmation } from "$lib/components/confirm-dialog.svelte";
+	import { enhance } from "$app/forms";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
@@ -13,6 +15,8 @@
 
 	// Solo para el contador del botón: el form postea los checkbox `orderIds` nativos.
 	let selectedOrderIds = $state<string[]>([]);
+
+	const confirmation = new FormConfirmation();
 </script>
 
 <PageHeader
@@ -23,19 +27,19 @@
 >
 	<div class="flex items-center space-x-3">
 		<!-- Route Status Transition -->
-		<form method="POST" action="?/updateStatus" class="flex items-center space-x-2">
+		<form method="POST" action="?/updateStatus" use:enhance={confirmation.submit((fields) => fields.get('status') === 'COMPLETED' ? '¿Completar la hoja de ruta?' : fields.get('status') === 'CANCELLED' ? '¿Cancelar la hoja de ruta?' : '')} class="flex items-center space-x-2">
 			<select
 				name="status"
 				aria-label="Estado de la ruta"
 				class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
 				value={route.status}
 				disabled={route.status === 'COMPLETED' || route.status === 'CANCELLED'}
-				onchange={(e) => e.currentTarget.form?.submit()}
 			>
 				{#each Object.entries(ROUTE_STATUS) as [value, s] (value)}
 					<option {value}>{s.label}</option>
 				{/each}
 			</select>
+			<Button type="submit" disabled={confirmation.submitting || route.status === 'COMPLETED' || route.status === 'CANCELLED'}>Aplicar</Button>
 		</form>
 
 		<Button onclick={() => window.print()}>
@@ -91,7 +95,7 @@
 				<p class="text-sm text-muted-foreground italic py-4 text-center">No hay pedidos asignados a esta hoja de ruta.</p>
 			{:else}
 				<div class="border rounded-md overflow-hidden">
-					<Table.Root>
+					<Table.Root class="tabular-nums">
 						<Table.Header>
 							<Table.Row class="bg-muted/50">
 								<Table.Head>Cliente</Table.Head>
@@ -114,9 +118,9 @@
 									</Table.Cell>
 									<Table.Cell class="text-right print:hidden">
 										{#if route.status !== 'COMPLETED' && route.status !== 'CANCELLED'}
-											<form method="POST" action="?/removeOrder" class="inline">
+											<form method="POST" action="?/removeOrder" use:enhance={confirmation.submit('¿Quitar este pedido de la hoja de ruta?')} class="inline">
 												<input type="hidden" name="orderId" value={order.id} />
-												<Button type="submit" variant="ghost" size="sm" class="text-destructive hover:bg-destructive/10">
+												<Button type="submit" disabled={confirmation.submitting} variant="ghost" size="sm" class="text-destructive hover:bg-destructive/10">
 													Quitar
 												</Button>
 											</form>
@@ -185,3 +189,11 @@
 		}
 	}
 </style>
+
+<ConfirmDialog
+	open={!!confirmation.description}
+	title="Confirmar acción"
+	description={confirmation.description}
+	onconfirm={() => confirmation.answer(true)}
+	oncancel={() => confirmation.answer(false)}
+/>

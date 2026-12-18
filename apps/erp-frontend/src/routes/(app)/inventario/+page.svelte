@@ -21,7 +21,7 @@
 </script>
 
 <PageHeader title="Inventario" description="Consulta el stock disponible y el costo promedio de tu mercadería." class="mb-4">
-	<div class="flex items-center space-x-2">
+	<div class="flex flex-wrap items-center gap-2">
 		<Button href="/inventario/movimientos" variant="outline">
 			<ArrowRightIcon class="mr-2 h-4 w-4" />
 			Movimientos
@@ -43,7 +43,7 @@
 <SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" preserveParams={["sort"]} />
 
 <div class="rounded-md border bg-card">
-	<Table.Root>
+	<Table.Root class="tabular-nums">
 		<Table.Header>
 			<Table.Row>
 				<Table.Head class="w-12"></Table.Head>
@@ -71,7 +71,7 @@
 							</div>
 						{/if}
 					</Table.Cell>
-					<Table.Cell class="font-medium font-mono text-sm">{item.product.sku}</Table.Cell>
+					<Table.Cell class="font-medium font-mono text-sm">{item.product.sku || '—'}</Table.Cell>
 					<Table.Cell>{item.product.name}</Table.Cell>
 					<Table.Cell class="text-right font-bold">
 						{item.quantity} 
@@ -87,9 +87,9 @@
 						{#if item.quantity <= 0}
 							<Badge variant="destructive">Sin Stock</Badge>
 						{:else if item.product.minStock > 0 && item.quantity < item.product.minStock}
-							<Badge variant="destructive" class="bg-red-500 hover:bg-red-600">Stock bajo</Badge>
+							<Badge variant="destructive" class="bg-red-600 text-white">Bajo mínimo</Badge>
 						{:else if item.quantity < 10}
-							<Badge variant="secondary" class="bg-yellow-500 hover:bg-yellow-600 text-white">Stock Bajo</Badge>
+							<Badge variant="secondary" class="bg-amber-100 text-amber-900 border-amber-300">Stock bajo</Badge>
 						{:else}
 							<Badge variant="default" class="bg-green-600 hover:bg-green-700">Óptimo</Badge>
 						{/if}

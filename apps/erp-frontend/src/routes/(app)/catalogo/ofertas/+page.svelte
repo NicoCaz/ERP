@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ConfirmDialog, { FormConfirmation } from "$lib/components/confirm-dialog.svelte";
+	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
@@ -40,6 +42,8 @@
 				offer.items.some((item) => item.product?.name?.toLowerCase().includes(q))
 		);
 	});
+
+	const confirmation = new FormConfirmation();
 </script>
 
 <PageHeader
@@ -72,7 +76,7 @@
 </div>
 
 <div class="rounded-md border bg-card">
-	<Table.Root>
+	<Table.Root class="tabular-nums">
 		<Table.Header>
 			<Table.Row>
 				<Table.Head>Nombre</Table.Head>
@@ -132,27 +136,24 @@
 					</Table.Cell>
 					<Table.Cell class="text-right">
 						<div class="flex items-center justify-end gap-1">
-							<Button variant="ghost" size="sm" href={`/catalogo/ofertas/${offer.id}`} title="Editar oferta">
+							<Button variant="ghost" size="sm" href={`/catalogo/ofertas/${offer.id}`} aria-label="Editar oferta" title="Editar oferta">
 								<PencilIcon class="h-3.5 w-3.5 mr-1 text-muted-foreground" />
 								Editar
 							</Button>
-							<form method="POST" action="?/toggleActive" class="inline">
+							<form method="POST" action="?/toggleActive" use:enhance={confirmation.submit('')} class="inline">
 								<input type="hidden" name="id" value={offer.id} />
 								<input type="hidden" name="isActive" value={offer.isActive} />
-								<Button variant="ghost" size="sm" type="submit">
+								<Button variant="ghost" size="sm" type="submit" disabled={confirmation.submitting}>
 									{offer.isActive ? "Desactivar" : "Activar"}
 								</Button>
 							</form>
 							<form
 								method="POST"
-								action="?/delete"
-								class="inline"
-								onsubmit={(e) => {
-									if (!confirm("¿Eliminar esta oferta definitivamente?")) e.preventDefault();
-								}}
+								action="?/delete" use:enhance={confirmation.submit('¿Eliminar esta oferta definitivamente?')}
+								class="ml-3 inline border-l pl-3"
 							>
 								<input type="hidden" name="id" value={offer.id} />
-								<Button variant="ghost" size="sm" type="submit" class="text-destructive hover:text-destructive" title="Eliminar oferta">
+								<Button variant="ghost" size="sm" type="submit" disabled={confirmation.submitting} class="text-destructive hover:text-destructive" aria-label="Eliminar oferta" title="Eliminar oferta">
 									<TrashIcon class="h-3.5 w-3.5" />
 								</Button>
 							</form>
@@ -169,3 +170,11 @@
 		</Table.Body>
 	</Table.Root>
 </div>
+
+<ConfirmDialog
+	open={!!confirmation.description}
+	title="Confirmar acción"
+	description={confirmation.description}
+	onconfirm={() => confirmation.answer(true)}
+	oncancel={() => confirmation.answer(false)}
+/>
