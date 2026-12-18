@@ -35,11 +35,10 @@ function sourceFilters(source: DaySummarySource) {
 	const salesWhere =
 		source === 'BO'
 			? isNull(orders.cashSessionId)
-			: source === 'LOCAL'
-				? eq(orders.channel, 'LOCAL')
-				: source === 'DISTRIBUIDORA'
-					? and(eq(orders.channel, 'DISTRIBUIDORA'), isNotNull(orders.cashSessionId))
-					: inArray(orders.cashSessionId, sessionIds);
+			: source === 'DISTRIBUIDORA'
+				? and(eq(orders.channel, 'DISTRIBUIDORA'), isNotNull(orders.cashSessionId))
+				: // CAJA_N and LOCAL: by session, so an order without a session only ever counts as BO.
+					inArray(orders.cashSessionId, sessionIds);
 	// Withdrawals belong to the source's sessions, whenever those sessions opened.
 	const movementsWhere = source === 'BO' ? sql`false` : inArray(schema.cashMovements.cashSessionId, sessionIds);
 	return { sessionWhere, salesWhere, movementsWhere };

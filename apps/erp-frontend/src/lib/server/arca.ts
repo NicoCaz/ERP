@@ -49,9 +49,10 @@ export async function reservePendingInvoice(tx: Tx, orderId: string, total: numb
  * One transaction per emission, with the order row locked, so two concurrent calls for the
  * same order cannot both emit. A PENDING reservation is resolved in place (ISSUED or ERROR),
  * never duplicated. `idempotent`: an existing ISSUED invoice is returned instead of rejected,
- * and an ERROR without a PENDING reservation is returned as is (retrying is a manual action).
+ * an ERROR without a PENDING reservation is returned as is (retrying is a manual action), and
+ * with no invoice row at all it returns undefined instead of emitting an unreserved invoice.
  */
-async function emit(orderId: string, idempotent: boolean): Promise<InvoiceRow> {
+async function emit(orderId: string, idempotent: boolean): Promise<InvoiceRow | undefined> {
     return db.transaction(async (tx) => {
       await tx.execute(sql`SELECT ${schema.orders.id} FROM ${schema.orders} WHERE ${schema.orders.id} = ${orderId} FOR UPDATE`);
       const order = await tx.query.orders.findFirst({
@@ -70,12 +71,13 @@ async function emit(orderId: string, idempotent: boolean): Promise<InvoiceRow> {
       const pending = await tx.query.invoices.findFirst({
         where: and(eq(schema.invoices.orderId, orderId), eq(schema.invoices.status, 'PENDING')),
       });
+      // Replay-safe path only resolves a reserved PENDING row: an ERROR is returned as is and
+      // no row at all means nothing was reserved, so nothing is emitted.
       if (!pending && idempotent) {
-        const lastError = await tx.query.invoices.findFirst({
+        return tx.query.invoices.findFirst({
           where: and(eq(schema.invoices.orderId, orderId), eq(schema.invoices.status, 'ERROR')),
           orderBy: desc(schema.invoices.createdAt),
         });
-        if (lastError) return lastError;
       }
       // Resolves the reservation in place when there is one; otherwise a new row.
       const save = (values: Omit<typeof schema.invoices.$inferInsert, 'orderId'>, q: Tx = tx) =>
@@ -171,6 +173,6 @@ async function emit(orderId: string, idempotent: boolean): Promise<InvoiceRow> {
 export const arcaService = {
   /** Manual or first emission: rejects when the order already has an ISSUED invoice. */
   emitFacturaC: (orderId: string) => emit(orderId, false),
-  /** Replay-safe: returns the ISSUED (or last ERROR) invoice, emitting only a PENDING/missing one. */
+  /** Replay-safe: returns ISSUED or last ERROR, emits only a reserved PENDING row, else undefined. */
   ensureFacturaC: (orderId: string) => emit(orderId, true),
 };

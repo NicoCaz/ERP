@@ -4,8 +4,8 @@ import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { arcaService, reservePendingInvoice } from './arca';
 import { NoCashSessionOpenError, lockOpenSession, openSessionWhere, type SalesChannel } from './cash-session';
-import { PaymentMismatchError, PriceNotFoundError, assertSameSale, isClientRequestIdConflict, paymentsTotalCents } from './orders';
-import { hasExactCents, toCents } from '$lib/checkout-guards';
+import { PaymentMismatchError, PriceNotFoundError, assertSameSale, isClientRequestIdConflict, paymentsTotalCents, persistedSaleShape } from './orders';
+import { hasExactCents, toCents, type SaleShape } from '$lib/checkout-guards';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { applyOffersToCart } from '$lib/pos-offers';
 import { round2 } from '$lib/utils';
@@ -58,28 +58,26 @@ function parseCardSurchargePercent(raw: unknown): number {
 
 /**
  * Sale already booked under this idempotency key, shaped like createSale's result. It must be
- * the same sale (see assertSameSale); when it owes an invoice, waits for it via ensureFacturaC
- * (order row lock) instead of emitting a second one.
+ * the very same sale (register, lines, payments with surcharge, invoice owed), checked before
+ * any ARCA call; a reserved PENDING invoice is awaited via ensureFacturaC (order row lock)
+ * instead of emitting a second one.
  */
-async function replaySale(
-  clientRequestId: string,
-  expected: { totalCents: number; items: PosSaleItem[]; emitsInvoice: boolean },
-) {
+async function replaySale(clientRequestId: string, expected: SaleShape) {
   const order = await db.query.orders.findFirst({
     where: eq(schema.orders.clientRequestId, clientRequestId),
     with: {
       items: { with: { product: { columns: { name: true, sku: true, barcode: true } } } },
       payments: true,
       invoices: { orderBy: (i, { desc }) => desc(i.createdAt) },
+      cashSession: { columns: { cajaNumber: true } },
     },
   });
   if (!order) return undefined;
-  assertSameSale(order, { channel: 'LOCAL', totalCents: expected.totalCents, items: expected.items });
-  const { invoices, ...rest } = order;
-  const invoice =
-    expected.emitsInvoice && order.status !== 'CANCELLED'
-      ? await arcaService.ensureFacturaC(order.id)
-      : (invoices.find((i) => i.status === 'ISSUED') ?? invoices[0]);
+  assertSameSale(persistedSaleShape(order, { price: 'listPrice', caja: true }), expected);
+  const { invoices, cashSession: _cashSession, ...rest } = order;
+  const invoice = order.status !== 'CANCELLED' && invoices.some((i) => i.status === 'PENDING')
+    ? await arcaService.ensureFacturaC(order.id)
+    : (invoices.find((i) => i.status === 'ISSUED') ?? invoices[0]);
   return invoice ? { ...rest, invoice } : rest;
 }
 
@@ -103,7 +101,26 @@ export const posService = {
     // el comprobante sale si o si, aunque el cliente no lo haya pedido (o lo haya
     // pedido en false). Con efectivo puro manda lo que eligio el operador.
     const emitsInvoice = shouldEmitInvoice(input.payments, input.emitInvoice);
-    const replayExpected = { totalCents: paidCents, items: input.items, emitsInvoice };
+    // Same surcharge rule as the payments inserted below.
+    const surchargePercent = parseCardSurchargePercent(input.cardSurchargePercent);
+    const surchargeOf = (p: PosPayment) => (p.method === 'CARD' ? round2((p.amount * surchargePercent) / 100) : 0);
+    const replayExpected: SaleShape = {
+      channel: 'LOCAL',
+      cajaNumber: input.cajaNumber ?? 1,
+      owesInvoice: emitsInvoice,
+      // A product line without unitPrice cannot be proven equal: the replay is rejected (safe side).
+      items: input.items.map((i) => ({
+        productId: i.productId ?? 'temp',
+        quantity: i.quantity,
+        unitPriceCents: i.unitPrice !== undefined ? toCents(i.unitPrice) : null,
+        tempDescription: i.productId ? null : (i.description ?? null),
+      })),
+      payments: input.payments.map((p) => ({
+        method: p.method,
+        amountCents: toCents(round2(p.amount + surchargeOf(p))),
+        surchargeCents: toCents(surchargeOf(p)),
+      })),
+    };
     if (input.clientRequestId) {
       const existing = await replaySale(input.clientRequestId, replayExpected);
       if (existing) return existing;
@@ -279,11 +296,8 @@ export const posService = {
       if (paidCents !== toCents(total)) throw PaymentMismatchError(total, paidCents / 100);
 
       // Recargo por tarjeta: opcional y variable por venta desde caja (0..100%).
-      const surchargePercent = parseCardSurchargePercent(input.cardSurchargePercent);
-
       for (const payment of input.payments) {
-        const surcharge =
-          payment.method === 'CARD' ? round2((payment.amount * surchargePercent) / 100) : 0;
+        const surcharge = surchargeOf(payment);
         await tx.insert(schema.payments).values({
           orderId: order.id,
           method: payment.method,

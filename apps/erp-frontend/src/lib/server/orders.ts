@@ -6,7 +6,7 @@ import { ledgerService } from './ledger';
 import { arcaService, reservePendingInvoice } from './arca';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
-import { hasExactCents, itemsFingerprint, toCents } from '$lib/checkout-guards';
+import { hasExactCents, sameSale, toCents, type SaleShape } from '$lib/checkout-guards';
 import { cancelBlockReason, canTransition, chargesOnCreate } from '$lib/order-status';
 import { lockOpenSession, NoCashSessionOpenError } from './cash-session';
 
@@ -81,33 +81,65 @@ export function paymentsTotalCents(payments: Array<{ amount: number }>): number 
   return payments.reduce((sum, p) => sum + toCents(p.amount), 0);
 }
 
+/** Order as stored, with what a replay compares (items with product sku, payments, invoices). */
+type PersistedSale = {
+  channel: string;
+  clientId: string;
+  status: string;
+  cashSession?: { cajaNumber: number } | null;
+  invoices: Array<{ status: string }>;
+  items: Array<{
+    productId: string;
+    quantity: number;
+    listPrice: string;
+    unitPrice: string;
+    description: string | null;
+    product?: { sku: string | null } | null;
+  }>;
+  payments: Array<{ method: string; amount: string; surcharge: string }>;
+};
+
 /**
- * A clientRequestId replay must be the same sale: same channel, client (when given), total in
- * cents (when charging) and products/quantities. Free-amount lines (MONTO-AJUSTE) count as "temp".
+ * Stored order as a SaleShape. `price` picks the per-line price the request knows: the POS
+ * sends list prices (offers re-price server-side), B2B sends the charged unit price.
+ * Free-amount lines (MONTO-AJUSTE) become "temp" with their description.
  */
-export function assertSameSale(
-  existing: {
-    channel: string;
-    clientId: string;
-    total: string;
-    items: Array<{ productId: string; quantity: number; product?: { sku: string | null } | null }>;
-  },
-  expected: { channel: string; clientId?: string; totalCents?: number; items: Array<{ productId?: string; quantity: number }> },
-): void {
-  const same =
-    existing.channel === expected.channel &&
-    (expected.clientId === undefined || existing.clientId === expected.clientId) &&
-    (expected.totalCents === undefined || toCents(Number(existing.total)) === expected.totalCents) &&
-    itemsFingerprint(
-      existing.items.map((i) => ({ productId: i.product?.sku === 'MONTO-AJUSTE' ? 'temp' : i.productId, quantity: i.quantity })),
-    ) === itemsFingerprint(expected.items.map((i) => ({ productId: i.productId ?? 'temp', quantity: i.quantity })));
-  if (!same) throw IdempotencyConflictError();
+export function persistedSaleShape(
+  order: PersistedSale,
+  opts: { price: 'listPrice' | 'unitPrice'; caja?: boolean; client?: boolean },
+): SaleShape {
+  return {
+    channel: order.channel,
+    cajaNumber: opts.caja ? (order.cashSession?.cajaNumber ?? null) : null,
+    clientId: opts.client ? order.clientId : null,
+    status: opts.client ? order.status : null,
+    owesInvoice: order.invoices.length > 0,
+    items: order.items.map((i) => {
+      const temp = i.product?.sku === 'MONTO-AJUSTE';
+      return {
+        productId: temp ? 'temp' : i.productId,
+        quantity: i.quantity,
+        unitPriceCents: toCents(Number(i[opts.price])),
+        tempDescription: temp ? i.description : null,
+      };
+    }),
+    payments: order.payments.map((p) => ({
+      method: p.method,
+      amountCents: toCents(Number(p.amount)),
+      surchargeCents: toCents(Number(p.surcharge)),
+    })),
+  };
+}
+
+/** A clientRequestId replay must be the very same sale; checked before any ARCA call. */
+export function assertSameSale(existing: SaleShape, expected: SaleShape): void {
+  if (!sameSale(existing, expected)) throw IdempotencyConflictError();
 }
 
 const findOrderByRequestId = (clientRequestId: string) =>
   db.query.orders.findFirst({
     where: eq(schema.orders.clientRequestId, clientRequestId),
-    with: { items: { with: { product: true } }, payments: true },
+    with: { items: { with: { product: true } }, payments: true, invoices: { columns: { status: true } } },
   });
 
 export const QuoteNotFoundError = () =>
@@ -139,14 +171,26 @@ export const orderService = {
     // A replay returns the first order, once it is proven to be the same sale, and waits for
     // its invoice (the PENDING reservation) instead of emitting a second one.
     const replay = async (existing: NonNullable<Awaited<ReturnType<typeof findOrderByRequestId>>>) => {
-      assertSameSale(existing, {
+      assertSameSale(persistedSaleShape(existing, { price: 'unitPrice', client: true }), {
         channel: input.channel ?? 'DISTRIBUIDORA',
         clientId: input.clientId,
-        totalCents: requestedCents,
-        items: input.items,
+        status,
+        owesInvoice: emitsInvoice,
+        // A missing unit price cannot be proven equal: the replay is rejected (safe side).
+        items: input.items.map((i) => ({
+          productId: i.productId,
+          quantity: i.quantity,
+          unitPriceCents: i.unitPrice !== undefined ? toCents(i.unitPrice) : null,
+        })),
+        payments: (charges ? input.payments : []).map((p) => ({
+          method: p.method,
+          amountCents: toCents(p.amount),
+          surchargeCents: 0,
+        })),
       });
-      if (emitsInvoice && existing.status !== 'CANCELLED') await arcaService.ensureFacturaC(existing.id);
-      return existing;
+      if (existing.status !== 'CANCELLED' && existing.invoices.some((i) => i.status === 'PENDING')) await arcaService.ensureFacturaC(existing.id);
+      const { invoices: _invoices, ...order } = existing;
+      return order;
     };
     // Replay before touching the quote: the first attempt already deleted it.
     if (input.clientRequestId) {
