@@ -1,10 +1,9 @@
 import { loadDaySummary } from '$lib/server/day-summary';
 import type { PageServerLoad } from './$types';
 
-const SOURCES = ['BO', 'CAJA_1', 'CAJA_2', 'DISTRIBUIDORA'];
-
-// Desde el backoffice se ve cualquier caja; por defecto la Caja 2, donde se vende (la 1 fue de prueba).
+// Desde el backoffice se ve cualquier caja; sin `?caja=` abre la Caja 2, donde se vende (la 1 fue de prueba).
+// An unknown `?caja=` is rejected by loadDaySummary instead of silently showing another register.
 export const load: PageServerLoad = ({ url }) => {
-	const caja = url.searchParams.get('caja') ?? '';
-	return loadDaySummary(url, SOURCES.includes(caja) ? caja : 'CAJA_2');
+	const caja = url.searchParams.get('caja') || 'CAJA_2';
+	return loadDaySummary(url, caja);
 };

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { requestKeyFor, type RequestKey } from '$lib/checkout-guards';
 	import type { PageData } from './$types';
 	import { tick } from 'svelte';
 	import {
@@ -454,7 +455,7 @@
 		montoAmount = '';
 	}
 
-	function clearCart() { cart.clear(); saleRequestId = ''; focusSearch(); }
+	function clearCart() { cart.clear(); saleKey = null; focusSearch(); }
 
 	function focusSearch() { setTimeout(() => searchInputEl?.focus(), 50); }
 
@@ -465,12 +466,11 @@
 	}
 
 	// --- Cobrar ---
-	// Idempotency key: kept across retries until the cart is cleared, so a retry after a
-	// timeout returns the sale already booked instead of charging twice.
-	let saleRequestId = '';
+	// Idempotency key bound to the exact payload: retrying the same sale after a timeout keeps
+	// the key (the server returns the booked sale); any change to the sale gets a new key.
+	let saleKey: RequestKey | null = null;
 	function startPayment() {
 		if (cart.items.length === 0) return;
-		if (!saleRequestId) saleRequestId = crypto.randomUUID();
 		saleError = ''; payMode = 'CASH'; cashReceived = '';
 		splitPairId = 'CASH_CARD'; splitFirst = ''; splitSecond = '';
 		emitFactura = false; applyCardSurcharge = false;
@@ -516,23 +516,25 @@
 					].filter((p) => p.amount > 0)
 				: [{ method: payMode, amount: cartTotal }];
 
+		const sale = {
+			items,
+			payments,
+			// Solo aplica al efectivo puro: el servidor ignora este flag cuando
+			// entra un cobro electrónico.
+			emitInvoice: isPureCash ? emitFactura : undefined,
+			cardSurchargePercent:
+				cardBaseAmount > 0 && applyCardSurcharge ? activeSurchargePercent : 0,
+			wholesale,
+			split: payMode === 'SPLIT',
+			cajaNumber: data.cajaNumber || 1,
+		};
+		saleKey = requestKeyFor(saleKey, sale);
+
 		try {
-			lastSale = await posService.createSale({
-				items,
-				payments,
-				// Solo aplica al efectivo puro: el servidor ignora este flag cuando
-				// entra un cobro electrónico.
-				emitInvoice: isPureCash ? emitFactura : undefined,
-				cardSurchargePercent:
-					cardBaseAmount > 0 && applyCardSurcharge ? activeSurchargePercent : 0,
-				wholesale,
-				split: payMode === 'SPLIT',
-				cajaNumber: data.cajaNumber || 1,
-				clientRequestId: saleRequestId,
-			});
+			lastSale = await posService.createSale({ ...sale, clientRequestId: saleKey.id });
 			lastPayMode = payMode;
 			lastCashReceived = payMode === 'CASH' ? (parseFloat(cashReceived) || 0) : 0;
-			showPayModal = false; showTicket = true; cart.clear(); saleRequestId = ''; wholesale = false;
+			showPayModal = false; showTicket = true; cart.clear(); saleKey = null; wholesale = false;
 			// El POS queda abierto todo el día: sin esto, una oferta creada por el admin
 			// recién aparece cuando alguien recarga la pantalla.
 			invalidateAll();

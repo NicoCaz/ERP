@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { Button } from "$lib/components/ui/button/index.js";
+	import { parsePage } from "$lib/list-params";
 
 	// Arma sus links desde la URL actual: conserva q/from/to/limit y solo cambia `page`.
 	let { total, limit, class: className = "" }: { total: number; limit: number; class?: string } = $props();
 
 	const lastPage = $derived(Math.max(1, Math.ceil(total / limit)));
-	const requested = $derived(Math.max(1, Math.trunc(Number(page.url.searchParams.get("page"))) || 1));
+	const requested = $derived(parsePage(page.url.searchParams.get("page")));
+	const pastEnd = $derived(requested > lastPage);
 	// Clamped for the buttons; `requested` still shows a way back from a page past the end.
 	const current = $derived(Math.min(requested, lastPage));
 	const firstShown = $derived(total === 0 ? 0 : (current - 1) * limit + 1);
@@ -29,7 +31,11 @@
 
 {#if total > limit || requested > 1}
 	<nav aria-label="Paginación" class="mt-4 flex flex-col items-center gap-2 {className}">
-		<p class="text-xs text-muted-foreground">Mostrando {firstShown}–{lastShown} de {total}</p>
+		{#if pastEnd}
+			<p class="text-xs text-muted-foreground">La página {requested} está vacía: hay {lastPage} {lastPage === 1 ? "página" : "páginas"} ({total} en total).</p>
+		{:else}
+			<p class="text-xs text-muted-foreground">Mostrando {firstShown}–{lastShown} de {total}</p>
+		{/if}
 		<div class="flex flex-wrap items-center justify-center gap-1">
 		{#if requested > 1}
 			<Button variant="outline" size="sm" href={href(Math.min(requested - 1, lastPage))}>Anterior</Button>

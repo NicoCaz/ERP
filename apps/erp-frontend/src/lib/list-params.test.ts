@@ -16,6 +16,13 @@ describe('listParams', () => {
 		assert.equal(parse('page=abc').page, 1);
 	});
 
+	it('treats non-safe numbers as page 1 and caps huge pages', () => {
+		assert.equal(parse('page=1e309').page, 1);
+		assert.equal(parse('page=9007199254740993').page, 1);
+		assert.equal(parse('page=5000000').page, 1_000_000);
+		assert.equal(parse('limit=1e309').limit, 50);
+	});
+
 	it('clamps limit to 1..200', () => {
 		assert.equal(parse('limit=100000').limit, 200);
 		assert.equal(parse('limit=-5').limit, 1);

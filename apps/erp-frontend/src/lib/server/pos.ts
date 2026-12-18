@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, inArray, lt, gte, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, gte, ne, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
-import { arcaService } from './arca';
+import { arcaService, reservePendingInvoice } from './arca';
 import { NoCashSessionOpenError, lockOpenSession, openSessionWhere, type SalesChannel } from './cash-session';
-import { PaymentMismatchError, PriceNotFoundError, isClientRequestIdConflict } from './orders';
+import { PaymentMismatchError, PriceNotFoundError, assertSameSale, isClientRequestIdConflict, paymentsTotalCents } from './orders';
+import { hasExactCents, toCents } from '$lib/checkout-guards';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { applyOffersToCart } from '$lib/pos-offers';
 import { round2 } from '$lib/utils';
@@ -55,8 +56,15 @@ function parseCardSurchargePercent(raw: unknown): number {
   return round2(n);
 }
 
-/** Sale already booked under this idempotency key, shaped like createSale's result. */
-async function findSaleByRequestId(clientRequestId: string) {
+/**
+ * Sale already booked under this idempotency key, shaped like createSale's result. It must be
+ * the same sale (see assertSameSale); when it owes an invoice, waits for it via ensureFacturaC
+ * (order row lock) instead of emitting a second one.
+ */
+async function replaySale(
+  clientRequestId: string,
+  expected: { totalCents: number; items: PosSaleItem[]; emitsInvoice: boolean },
+) {
   const order = await db.query.orders.findFirst({
     where: eq(schema.orders.clientRequestId, clientRequestId),
     with: {
@@ -66,8 +74,12 @@ async function findSaleByRequestId(clientRequestId: string) {
     },
   });
   if (!order) return undefined;
+  assertSameSale(order, { channel: 'LOCAL', totalCents: expected.totalCents, items: expected.items });
   const { invoices, ...rest } = order;
-  const invoice = invoices.find((i) => i.status === 'ISSUED') ?? invoices[0];
+  const invoice =
+    expected.emitsInvoice && order.status !== 'CANCELLED'
+      ? await arcaService.ensureFacturaC(order.id)
+      : (invoices.find((i) => i.status === 'ISSUED') ?? invoices[0]);
   return invoice ? { ...rest, invoice } : rest;
 }
 
@@ -86,8 +98,14 @@ export const posService = {
     },
   ) {
     assertPosPayments(input.payments);
+    const paidCents = paymentsTotalCents(input.payments);
+    // La regla vive aca, no en el navegador: si entro un cobro que no es efectivo
+    // el comprobante sale si o si, aunque el cliente no lo haya pedido (o lo haya
+    // pedido en false). Con efectivo puro manda lo que eligio el operador.
+    const emitsInvoice = shouldEmitInvoice(input.payments, input.emitInvoice);
+    const replayExpected = { totalCents: paidCents, items: input.items, emitsInvoice };
     if (input.clientRequestId) {
-      const existing = await findSaleByRequestId(input.clientRequestId);
+      const existing = await replaySale(input.clientRequestId, replayExpected);
       if (existing) return existing;
     }
 
@@ -138,7 +156,7 @@ export const posService = {
           if (!montoAjuste) throw PriceNotFoundError('MONTO-AJUSTE');
 
           const price = item.unitPrice ?? 0;
-          if (!Number.isFinite(price) || round2(price) <= 0 || !item.description?.trim()) {
+          if (!hasExactCents(price) || round2(price) <= 0 || !item.description?.trim()) {
             throw new BusinessError('El producto temporal necesita nombre y precio mayor a 0.', 400, 'INVALID_TEMP_ITEM');
           }
           const line = {
@@ -258,8 +276,7 @@ export const posService = {
       }
 
       // Procesar pagos (montos base, deben cubrir el total del pedido)
-      const paymentTotal = input.payments.reduce((sum, p) => sum + p.amount, 0);
-      if (Math.abs(paymentTotal - total) > 0.001) throw PaymentMismatchError(total, paymentTotal);
+      if (paidCents !== toCents(total)) throw PaymentMismatchError(total, paidCents / 100);
 
       // Recargo por tarjeta: opcional y variable por venta desde caja (0..100%).
       const surchargePercent = parseCardSurchargePercent(input.cardSurchargePercent);
@@ -275,6 +292,8 @@ export const posService = {
         });
       }
 
+      if (emitsInvoice) await reservePendingInvoice(tx, order.id, total);
+
       return tx.query.orders.findFirst({
         where: eq(schema.orders.id, order.id),
         with: {
@@ -284,7 +303,7 @@ export const posService = {
       });
     }).catch(async (err) => {
       if (input.clientRequestId && isClientRequestIdConflict(err)) {
-        const existing = await findSaleByRequestId(input.clientRequestId);
+        const existing = await replaySale(input.clientRequestId, replayExpected);
         if (existing) {
           replayed = true;
           return existing;
@@ -292,18 +311,14 @@ export const posService = {
       }
       throw err;
     });
-    // The winning request already emitted the invoice.
     if (replayed) return order;
 
-    // La regla vive aca, no en el navegador: si entro un cobro que no es efectivo
-    // el comprobante sale si o si, aunque el cliente no lo haya pedido (o lo haya
-    // pedido en false). Con efectivo puro manda lo que eligio el operador.
-    if (order && shouldEmitInvoice(input.payments, input.emitInvoice)) {
+    if (order && emitsInvoice) {
       // Fuera de la transaccion a proposito: la venta ya esta cobrada y el stock
-      // descontado. Si ARCA falla, emitFacturaC deja una Invoice en ERROR y la
-      // venta sobrevive — el ticket muestra el estado y el resumen la lista como
+      // descontado. Si ARCA falla, la reserva PENDING pasa a ERROR y la venta
+      // sobrevive — el ticket muestra el estado y el resumen la lista como
       // pendiente, en vez de perder la operacion en el mostrador.
-      const invoice = await arcaService.emitFacturaC(order.id);
+      const invoice = await arcaService.ensureFacturaC(order.id);
       return { ...order, invoice };
     }
 
@@ -317,12 +332,13 @@ export const posService = {
    * consulta. `argentineDayRangeUtc` valida la fecha.
    */
   /** Ventas de un día, o de `date` a `toDate` inclusive (resumen del mes). */
-  async findSalesByDay(date: string, toDate = date) {
+  async findSalesByDay(date: string, toDate = date, sourceWhere?: SQL) {
     const { from } = argentineDayRangeUtc(date);
     const { to } = argentineDayRangeUtc(toDate);
 
     return db.query.orders.findMany({
       where: and(
+        sourceWhere,
         notInArray(schema.orders.status, [...NOT_SOLD_STATUSES]),
         gte(schema.orders.createdAt, from),
         lt(schema.orders.createdAt, to),

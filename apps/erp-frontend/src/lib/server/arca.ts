@@ -1,5 +1,5 @@
-import { and, eq, sql } from 'drizzle-orm';
-import { db, schema } from './db';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { env } from './env';
 
@@ -27,10 +27,31 @@ function formatDate(date: Date): string {
  */
 let fakeLastNumber = 0;
 
-export const arcaService = {
-  async emitFacturaC(orderId: string) {
-    // One transaction per emission, with the order row locked, so two concurrent
-    // calls for the same order cannot both pass the "already ISSUED" check.
+type InvoiceRow = typeof schema.invoices.$inferSelect;
+
+/**
+ * Inside a sale's own transaction: reserves the invoice as PENDING so a retry of the same
+ * sale (clientRequestId replay) knows an emission is owed and waits for it via ensureFacturaC.
+ */
+export async function reservePendingInvoice(tx: Tx, orderId: string, total: number) {
+  await tx.insert(schema.invoices).values({
+    orderId,
+    type: 'FACTURA_C',
+    status: 'PENDING',
+    puntoDeVenta: env.ARCA_PUNTO_DE_VENTA,
+    cuit: env.ARCA_CUIT,
+    importeTotal: String(total),
+    isMock: true,
+  });
+}
+
+/**
+ * One transaction per emission, with the order row locked, so two concurrent calls for the
+ * same order cannot both emit. A PENDING reservation is resolved in place (ISSUED or ERROR),
+ * never duplicated. `idempotent`: an existing ISSUED invoice is returned instead of rejected,
+ * and an ERROR without a PENDING reservation is returned as is (retrying is a manual action).
+ */
+async function emit(orderId: string, idempotent: boolean): Promise<InvoiceRow> {
     return db.transaction(async (tx) => {
       await tx.execute(sql`SELECT ${schema.orders.id} FROM ${schema.orders} WHERE ${schema.orders.id} = ${orderId} FOR UPDATE`);
       const order = await tx.query.orders.findFirst({
@@ -43,7 +64,24 @@ export const arcaService = {
       const existingIssued = await tx.query.invoices.findFirst({
         where: and(eq(schema.invoices.orderId, orderId), eq(schema.invoices.status, 'ISSUED')),
       });
+      if (existingIssued && idempotent) return existingIssued;
       if (existingIssued) throw new BusinessError(`Ya existe una factura emitida (ISSUED) para el pedido ${orderId}.`, 409, 'INVOICE_ALREADY_EXISTS');
+
+      const pending = await tx.query.invoices.findFirst({
+        where: and(eq(schema.invoices.orderId, orderId), eq(schema.invoices.status, 'PENDING')),
+      });
+      if (!pending && idempotent) {
+        const lastError = await tx.query.invoices.findFirst({
+          where: and(eq(schema.invoices.orderId, orderId), eq(schema.invoices.status, 'ERROR')),
+          orderBy: desc(schema.invoices.createdAt),
+        });
+        if (lastError) return lastError;
+      }
+      // Resolves the reservation in place when there is one; otherwise a new row.
+      const save = (values: Omit<typeof schema.invoices.$inferInsert, 'orderId'>, q: Tx = tx) =>
+        pending
+          ? q.update(schema.invoices).set({ ...values, updatedAt: new Date() }).where(eq(schema.invoices.id, pending.id)).returning()
+          : q.insert(schema.invoices).values({ orderId, ...values }).returning();
 
       const puntoDeVenta = env.ARCA_PUNTO_DE_VENTA;
       const cuit = env.ARCA_CUIT;
@@ -95,10 +133,7 @@ export const arcaService = {
         };
         responsePayload = JSON.stringify(result);
 
-        const [invoice] = await tx.transaction((sp) => sp
-          .insert(schema.invoices)
-          .values({
-            orderId,
+        const [invoice] = await tx.transaction((sp) => save({
             type: 'FACTURA_C',
             status: 'ISSUED',
             puntoDeVenta,
@@ -111,17 +146,13 @@ export const arcaService = {
             arcaResponse: responsePayload,
             arcaErrorMsg: null,
             isMock: true,
-          })
-          .returning());
+          }, sp));
         return invoice;
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : 'Error desconocido';
         console.error(`Error al solicitar CAE para order ${orderId}: ${errorMsg}`);
 
-        const [invoice] = await tx
-          .insert(schema.invoices)
-          .values({
-            orderId,
+        const [invoice] = await save({
             type: 'FACTURA_C',
             status: 'ERROR',
             puntoDeVenta,
@@ -131,10 +162,15 @@ export const arcaService = {
             arcaResponse: responsePayload,
             arcaErrorMsg: errorMsg,
             isMock: true,
-          })
-          .returning();
+          });
         return invoice;
       }
     });
-  },
+}
+
+export const arcaService = {
+  /** Manual or first emission: rejects when the order already has an ISSUED invoice. */
+  emitFacturaC: (orderId: string) => emit(orderId, false),
+  /** Replay-safe: returns the ISSUED (or last ERROR) invoice, emitting only a PENDING/missing one. */
+  ensureFacturaC: (orderId: string) => emit(orderId, true),
 };

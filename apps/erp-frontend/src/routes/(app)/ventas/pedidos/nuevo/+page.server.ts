@@ -4,6 +4,7 @@ import { orderService } from '$lib/server/orders';
 import { clientService } from '$lib/server/clients';
 import { catalogService } from '$lib/server/catalog';
 import { offersService } from '$lib/server/offers';
+import { round2 } from '$lib/utils';
 import type { PageServerLoad, Actions } from './$types';
 
 const createOrderSchema = z.object({
@@ -81,7 +82,7 @@ export const actions: Actions = {
 		let order;
 		try {
 			// Provisional total for the payment line; createOrder recomputes and checks it.
-			const total = items.reduce((acc, item) => acc + item.quantity * (item.unitPrice ?? 0), 0);
+			const total = round2(items.reduce((acc, item) => acc + round2(item.quantity * (item.unitPrice ?? 0)), 0));
 
 			order = await orderService.createOrder(
 				{

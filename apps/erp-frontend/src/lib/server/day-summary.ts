@@ -1,20 +1,48 @@
 import { error } from '@sveltejs/kit';
-import { and, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
 import { posService } from '$lib/server/pos';
 import { run } from '$lib/server/catalog';
 import { settingsService } from '$lib/server/settings';
 import { argentineDayRangeUtc, daysBetweenIso, isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
-import { saleSource, sessionSource, summarizeByDay, summarizeClosings, summarizeDay } from '$lib/day-report';
+import { summarizeByDay, summarizeClosings, summarizeDay } from '$lib/day-report';
 
 const MAX_RANGE_DAYS = 92;
 
-/** SQL side of sessionSource: only the sessions of this register; BO has none. */
-function sessionSourceWhere(source: string) {
-	if (source === 'DISTRIBUIDORA') return eq(schema.cashSessions.channel, 'DISTRIBUIDORA');
-	const caja = /^CAJA_(\d+)$/.exec(source);
-	if (caja) return and(eq(schema.cashSessions.channel, 'LOCAL'), eq(schema.cashSessions.cajaNumber, Number(caja[1])));
-	return sql`false`;
+export const DAY_SUMMARY_SOURCES = ['BO', 'CAJA_1', 'CAJA_2', 'CAJA_3', 'CAJA_4', 'LOCAL', 'DISTRIBUIDORA'] as const;
+export type DaySummarySource = (typeof DAY_SUMMARY_SOURCES)[number];
+
+export function isDaySummarySource(value: string): value is DaySummarySource {
+	return (DAY_SUMMARY_SOURCES as readonly string[]).includes(value);
+}
+
+/**
+ * SQL filters for one source, pushed to the three queries (sales, closings, withdrawals).
+ * The source is validated against DAY_SUMMARY_SOURCES first, so the caja number is 1..4.
+ */
+function sourceFilters(source: DaySummarySource) {
+	const { cashSessions: cs, orders } = schema;
+	const caja = source.startsWith('CAJA_') ? Number(source.slice(5)) : null;
+	const sessionWhere =
+		source === 'BO'
+			? sql`false`
+			: source === 'DISTRIBUIDORA'
+				? eq(cs.channel, 'DISTRIBUIDORA')
+				: caja !== null
+					? and(eq(cs.channel, 'LOCAL'), eq(cs.cajaNumber, caja))
+					: eq(cs.channel, 'LOCAL');
+	const sessionIds = db.select({ id: cs.id }).from(cs).where(sessionWhere);
+	const salesWhere =
+		source === 'BO'
+			? isNull(orders.cashSessionId)
+			: source === 'LOCAL'
+				? eq(orders.channel, 'LOCAL')
+				: source === 'DISTRIBUIDORA'
+					? and(eq(orders.channel, 'DISTRIBUIDORA'), isNotNull(orders.cashSessionId))
+					: inArray(orders.cashSessionId, sessionIds);
+	// Withdrawals belong to the source's sessions, whenever those sessions opened.
+	const movementsWhere = source === 'BO' ? sql`false` : inArray(schema.cashMovements.cashSessionId, sessionIds);
+	return { sessionWhere, salesWhere, movementsWhere };
 }
 
 /**
@@ -22,6 +50,8 @@ function sessionSourceWhere(source: string) {
  * `?date=` un dia; `?from=&to=` un rango (ej. el mes) para la misma caja.
  */
 export async function loadDaySummary(url: URL, source: string, label?: string) {
+	if (!isDaySummarySource(source)) error(400, 'Caja invalida.');
+	const filters = sourceFilters(source);
 	const from = url.searchParams.get('from') || url.searchParams.get('date') || todayInArgentina();
 	const to = url.searchParams.get('to') || from;
 	if (!isIsoDate(from) || !isIsoDate(to)) error(400, 'Fecha invalida. Usa YYYY-MM-DD.');
@@ -33,11 +63,11 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 	// para el otro no manda los retiros del dia siguiente al dia de apertura.
 	const [sales, settings, sessions, movements] = await run(() =>
 		Promise.all([
-			posService.findSalesByDay(from, to),
+			posService.findSalesByDay(from, to, filters.salesWhere),
 			settingsService.getSettings().catch(() => null),
 			db.query.cashSessions.findMany({
 				where: and(
-					sessionSourceWhere(source),
+					filters.sessionWhere,
 					gte(schema.cashSessions.openedAt, argentineDayRangeUtc(from).from),
 					lt(schema.cashSessions.openedAt, argentineDayRangeUtc(to).to)
 				),
@@ -50,19 +80,17 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 			db.query.cashMovements.findMany({
 				where: and(
 					eq(schema.cashMovements.status, 'ACTIVE'),
+					filters.movementsWhere,
 					gte(schema.cashMovements.createdAt, argentineDayRangeUtc(from).from),
 					lt(schema.cashMovements.createdAt, argentineDayRangeUtc(to).to)
 				),
 				columns: { type: true, amount: true, description: true, payee: true, createdAt: true },
-				with: { cashSession: { columns: { channel: true, cajaNumber: true } } },
 			}),
 		])
 	);
 
-	const sourceSessions = sessions.filter((s) => sessionSource(s) === source);
-
 	// Efectivo cobrado por sesion, mismo filtro que getSessionSummary (lo que vio el cajero al cerrar).
-	const ids = sourceSessions.map((s) => s.id);
+	const ids = sessions.map((s) => s.id);
 	const cashRows = ids.length
 		? await run(() =>
 				db
@@ -80,15 +108,14 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 			)
 		: [];
 	const closings = summarizeClosings(
-		sourceSessions,
+		sessions,
 		Object.fromEntries(cashRows.map((r) => [r.id, Number(r.cash)]))
 	);
 
 	// Anulados afuera: el total y el detalle salen de la misma lista.
 	const withdrawals = movements
-		.filter((m) => sessionSource(m.cashSession) === source)
 		.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-		.map(({ cashSession, ...m }) => ({ ...m, amount: Number(m.amount) }));
+		.map((m) => ({ ...m, amount: Number(m.amount) }));
 	const withdrawn = withdrawals.reduce((sum, m) => sum + m.amount, 0);
 
 	const computedLabel =
@@ -97,9 +124,9 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 			? `Caja ${source.replace('CAJA_', '')}`
 			: source === 'DISTRIBUIDORA'
 				? 'Caja Distribuidora'
-				: 'Backoffice');
-
-	const sourceSales = sales.filter((s) => saleSource(s) === source);
+				: source === 'LOCAL'
+					? 'Cajas locales'
+					: 'Backoffice');
 
 	return {
 		date: from,
@@ -107,8 +134,8 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 		to,
 		source,
 		label: computedLabel,
-		summary: summarizeDay(sourceSales),
-		byDay: summarizeByDay(sourceSales),
+		summary: summarizeDay(sales),
+		byDay: summarizeByDay(sales),
 		withdrawn: Math.round(withdrawn * 100) / 100,
 		withdrawals,
 		closings,

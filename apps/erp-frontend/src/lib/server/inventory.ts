@@ -1,10 +1,11 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { db, schema, type DB, type Tx } from './db';
 import { BusinessError } from './catalog';
-import { endOfDay } from './date';
 import { round2 } from '$lib/utils';
 import { RESTOCK_WINDOW_DAYS, restockEstimate } from '$lib/restock.js';
 import { aggregateStockItems, computeAvailableDeduction } from '$lib/stock-deduction';
+import { isUuid } from '$lib/checkout-guards';
+import { argentineDayRangeUtc } from '$lib/pos-invoicing';
 
 type MovementType = (typeof schema.movementTypeEnum.enumValues)[number];
 
@@ -149,8 +150,8 @@ export const inventoryService = {
     const offset = (page - 1) * limit;
 
     const conditions = [eq(schema.stockMovements.type, 'PURCHASE')];
-    if (from) conditions.push(gte(schema.stockMovements.createdAt, new Date(from)));
-    if (to) conditions.push(lte(schema.stockMovements.createdAt, endOfDay(to)));
+    if (from) conditions.push(gte(schema.stockMovements.createdAt, argentineDayRangeUtc(from).from));
+    if (to) conditions.push(lt(schema.stockMovements.createdAt, argentineDayRangeUtc(to).to));
     const where = and(...conditions);
 
     const data = await db.query.stockMovements.findMany({
@@ -171,7 +172,7 @@ export const inventoryService = {
 
   /** Receipt photo for the on-demand viewer; undefined for an unknown or malformed id. */
   async getReceipt(id: string) {
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return undefined;
+    if (!isUuid(id)) return undefined;
     return db.query.purchaseReceipts.findFirst({
       where: eq(schema.purchaseReceipts.id, id),
       columns: { id: true, reference: true, imageBase64: true },
@@ -271,8 +272,8 @@ export const inventoryService = {
     const offset = (page - 1) * limit;
 
     const conditions = [];
-    if (from) conditions.push(gte(schema.stockMovements.createdAt, new Date(from)));
-    if (to) conditions.push(lte(schema.stockMovements.createdAt, endOfDay(to)));
+    if (from) conditions.push(gte(schema.stockMovements.createdAt, argentineDayRangeUtc(from).from));
+    if (to) conditions.push(lt(schema.stockMovements.createdAt, argentineDayRangeUtc(to).to));
     const where = conditions.length ? and(...conditions) : undefined;
 
     const data = await db.query.stockMovements.findMany({

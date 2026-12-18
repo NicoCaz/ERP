@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { requestKeyFor, type RequestKey } from '$lib/checkout-guards';
 	import type { PageData } from './$types';
 	import {
 		salesService,
@@ -132,7 +133,7 @@
 
 	function clearAll() {
 		cart.clear();
-		saleRequestId = '';
+		saleKey = null;
 		selectedClient = null;
 	}
 
@@ -148,12 +149,11 @@
 	let lastOrder = $state<OrderResponse | null>(null);
 	let showTicket = $state(false);
 
-	// Idempotency key: kept across retries until the cart is cleared, so a retry after a
-	// timeout returns the order already booked instead of charging twice.
-	let saleRequestId = '';
+	// Idempotency key bound to the exact payload: retrying the same order after a timeout keeps
+	// the key (the server returns the booked order); any change to the order gets a new key.
+	let saleKey: RequestKey | null = null;
 	function startPayment() {
 		if (!selectedClient || cart.items.length === 0) return;
-		if (!saleRequestId) saleRequestId = crypto.randomUUID();
 		saleError = '';
 		payMethod = 'CASH';
 		emitInvoice = false;
@@ -172,19 +172,21 @@
 			wholesale: i.wholesale
 		}));
 
+		const order = {
+			clientId: selectedClient.id,
+			items,
+			payments: [{ method: payMethod, amount: round2(cart.total) }],
+			status: 'CONFIRMED' as const,
+			emitInvoice
+		};
+		saleKey = requestKeyFor(saleKey, order);
+
 		try {
-			lastOrder = await salesService.createOrder({
-				clientId: selectedClient.id,
-				items,
-				payments: [{ method: payMethod, amount: round2(cart.total) }],
-				status: 'CONFIRMED',
-				emitInvoice,
-				clientRequestId: saleRequestId
-			});
+			lastOrder = await salesService.createOrder({ ...order, clientRequestId: saleKey.id });
 			showPayModal = false;
 			showTicket = true;
 			cart.clear();
-			saleRequestId = '';
+			saleKey = null;
 		} catch (err) {
 			saleError = err instanceof Error ? err.message : 'Error al registrar el pedido.';
 		} finally {

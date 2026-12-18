@@ -1,12 +1,24 @@
+const MAX_PAGE = 1_000_000;
+
+/** Safe integer from a query value, or 0 (`1e309`, `NaN`, `9007199254740993` all give 0). */
+function safeInt(raw: string | null): number {
+	const n = Math.trunc(Number(raw));
+	return Number.isSafeInteger(n) ? n : 0;
+}
+
+/** `?page=` as 1..MAX_PAGE; anything else is page 1. Shared by listParams and <Pagination>. */
+export function parsePage(raw: string | null): number {
+	return Math.min(MAX_PAGE, Math.max(1, safeInt(raw) || 1));
+}
+
 /** q / page / limit / sort de un listado paginado server-side (`?q=&page=&limit=&sort=desc`). */
 export function listParams(url: URL) {
-	const int = (key: string) => Math.trunc(Number(url.searchParams.get(key))) || 0;
 	return {
 		q: url.searchParams.get('q')?.trim() ?? '',
 		desc: url.searchParams.get('sort') === 'desc',
 		sort: (url.searchParams.get('sort') === 'desc' ? 'desc' : 'asc') as 'desc' | 'asc',
 		// Clamped: a hand-edited `?page=-3` or `?limit=100000` never reaches SQL as OFFSET/LIMIT.
-		page: Math.max(1, int('page') || 1),
-		limit: Math.min(200, Math.max(1, int('limit') || 50))
+		page: parsePage(url.searchParams.get('page')),
+		limit: Math.min(200, Math.max(1, safeInt(url.searchParams.get('limit')) || 50))
 	};
 }

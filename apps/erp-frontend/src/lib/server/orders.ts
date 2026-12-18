@@ -3,9 +3,10 @@ import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { ledgerService } from './ledger';
-import { arcaService } from './arca';
+import { arcaService, reservePendingInvoice } from './arca';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
+import { hasExactCents, itemsFingerprint, toCents } from '$lib/checkout-guards';
 import { cancelBlockReason, canTransition, chargesOnCreate } from '$lib/order-status';
 import { lockOpenSession, NoCashSessionOpenError } from './cash-session';
 
@@ -60,6 +61,49 @@ export function isClientRequestIdConflict(err: unknown): boolean {
   return pg?.code === '23505' && pg.constraint_name === 'Order_clientRequestId_key';
 }
 
+export const IdempotencyConflictError = () =>
+  new BusinessError(
+    'Esta clave de operación ya fue usada para otra venta distinta. Revisá los tickets antes de reintentar.',
+    409,
+    'IDEMPOTENCY_CONFLICT',
+  );
+
+const InvalidUnitPriceError = () =>
+  new BusinessError('El precio unitario debe ser mayor a 0 y en centavos exactos.', 400, 'INVALID_UNIT_PRICE');
+
+/** Every payment is a finite amount in whole cents; returns their total in cents. */
+export function paymentsTotalCents(payments: Array<{ amount: number }>): number {
+  for (const p of payments) {
+    if (!hasExactCents(p.amount)) {
+      throw new BusinessError('Los montos de pago deben estar en centavos exactos.', 400, 'INVALID_PAYMENT_AMOUNT');
+    }
+  }
+  return payments.reduce((sum, p) => sum + toCents(p.amount), 0);
+}
+
+/**
+ * A clientRequestId replay must be the same sale: same channel, client (when given), total in
+ * cents (when charging) and products/quantities. Free-amount lines (MONTO-AJUSTE) count as "temp".
+ */
+export function assertSameSale(
+  existing: {
+    channel: string;
+    clientId: string;
+    total: string;
+    items: Array<{ productId: string; quantity: number; product?: { sku: string | null } | null }>;
+  },
+  expected: { channel: string; clientId?: string; totalCents?: number; items: Array<{ productId?: string; quantity: number }> },
+): void {
+  const same =
+    existing.channel === expected.channel &&
+    (expected.clientId === undefined || existing.clientId === expected.clientId) &&
+    (expected.totalCents === undefined || toCents(Number(existing.total)) === expected.totalCents) &&
+    itemsFingerprint(
+      existing.items.map((i) => ({ productId: i.product?.sku === 'MONTO-AJUSTE' ? 'temp' : i.productId, quantity: i.quantity })),
+    ) === itemsFingerprint(expected.items.map((i) => ({ productId: i.productId ?? 'temp', quantity: i.quantity })));
+  if (!same) throw IdempotencyConflictError();
+}
+
 const findOrderByRequestId = (clientRequestId: string) =>
   db.query.orders.findFirst({
     where: eq(schema.orders.clientRequestId, clientRequestId),
@@ -82,14 +126,32 @@ async function deleteQuoteTx(tx: Tx, id: string) {
   await tx.delete(schema.orders).where(eq(schema.orders.id, id));
 }
 
+const INT4_MAX = 2_147_483_647;
+
 export const orderService = {
   async createOrder(input: CreateOrderInput, userId?: string) {
     const status = input.status || 'PENDING';
     const charges = chargesOnCreate(status);
+    // Misma regla que la caja local (pos-invoicing): tarjeta/QR facturan siempre,
+    // efectivo solo si el operador lo pidió, transferencia/cuenta corriente nunca.
+    const emitsInvoice = charges && shouldEmitInvoice(input.payments, input.emitInvoice);
+    const requestedCents = charges ? paymentsTotalCents(input.payments) : undefined;
+    // A replay returns the first order, once it is proven to be the same sale, and waits for
+    // its invoice (the PENDING reservation) instead of emitting a second one.
+    const replay = async (existing: NonNullable<Awaited<ReturnType<typeof findOrderByRequestId>>>) => {
+      assertSameSale(existing, {
+        channel: input.channel ?? 'DISTRIBUIDORA',
+        clientId: input.clientId,
+        totalCents: requestedCents,
+        items: input.items,
+      });
+      if (emitsInvoice && existing.status !== 'CANCELLED') await arcaService.ensureFacturaC(existing.id);
+      return existing;
+    };
     // Replay before touching the quote: the first attempt already deleted it.
     if (input.clientRequestId) {
       const existing = await findOrderByRequestId(input.clientRequestId);
-      if (existing) return existing;
+      if (existing) return replay(existing);
     }
     let replayed = false;
     const order = await db.transaction(async (tx: Tx) => {
@@ -137,9 +199,6 @@ export const orderService = {
         if (!Number.isInteger(item.quantity) || item.quantity < 1) {
           throw new BusinessError('La cantidad debe ser un entero mayor a 0.', 400, 'INVALID_QUANTITY');
         }
-        if (item.unitPrice !== undefined && (!Number.isFinite(item.unitPrice) || round2(item.unitPrice) <= 0)) {
-          throw new BusinessError('El precio unitario debe ser mayor a 0.', 400, 'INVALID_UNIT_PRICE');
-        }
         let listPrice: number | undefined;
 
         if (mayoristaTier && (!isDistributorSale || item.wholesale !== false)) {
@@ -165,12 +224,12 @@ export const orderService = {
         if (listPrice === undefined || (isDistributorSale && !(listPrice > 0))) {
           throw PriceNotFoundError(item.productId);
         }
-        if (isDistributorSale && (item.unitPrice === undefined ||
-          !Number.isFinite(item.unitPrice) || round2(item.unitPrice) <= 0)) {
-          throw new BusinessError('El precio unitario debe ser mayor a 0.', 400, 'INVALID_UNIT_PRICE');
-        }
+        if (isDistributorSale && item.unitPrice === undefined) throw InvalidUnitPriceError();
+        // The price actually charged, typed or from the list: positive and in whole cents.
+        const resolved = item.unitPrice !== undefined ? item.unitPrice : listPrice;
+        if (!Number.isFinite(resolved) || round2(resolved) <= 0 || !hasExactCents(resolved)) throw InvalidUnitPriceError();
 
-        const unitPrice = item.unitPrice !== undefined ? item.unitPrice : listPrice;
+        const unitPrice = round2(resolved);
         const unitCost = await inventoryService.getAvgCost(tx, item.productId);
 
         resolvedItems.push({
@@ -179,7 +238,7 @@ export const orderService = {
           listPrice,
           unitPrice,
           unitCost,
-          subtotal: unitPrice * item.quantity,
+          subtotal: round2(unitPrice * item.quantity),
           isStockManaged: product.isStockManaged,
         });
       }
@@ -229,8 +288,7 @@ export const orderService = {
 
       // Procesar pagos (un presupuesto no registra pago, deuda ni factura)
       const payments = charges ? input.payments : [];
-      const paymentTotal = round2(payments.reduce((sum, p) => sum + p.amount, 0));
-      if (charges && Math.abs(paymentTotal - total) > 0.001) throw PaymentMismatchError(total, paymentTotal);
+      if (charges && requestedCents !== toCents(total)) throw PaymentMismatchError(total, (requestedCents ?? 0) / 100);
 
       for (const payment of payments) {
         await tx.insert(schema.payments).values({
@@ -244,6 +302,8 @@ export const orderService = {
         }
       }
 
+      if (emitsInvoice) await reservePendingInvoice(tx, order.id, total);
+
       return tx.query.orders.findFirst({
         where: eq(schema.orders.id, order.id),
         with: { items: { with: { product: true } }, payments: true },
@@ -253,19 +313,15 @@ export const orderService = {
         const existing = await findOrderByRequestId(input.clientRequestId);
         if (existing) {
           replayed = true;
-          return existing;
+          return replay(existing);
         }
       }
       throw err;
     });
-    // The winning request already emitted the invoice.
     if (replayed) return order;
 
-    // Misma regla que la caja local (pos-invoicing): tarjeta/QR facturan siempre,
-    // efectivo solo si el operador lo pidió, transferencia/cuenta corriente nunca.
-    if (order && charges && shouldEmitInvoice(input.payments, input.emitInvoice)) {
-      await arcaService.emitFacturaC(order.id);
-    }
+    // Outside the transaction on purpose: the order survives an ARCA failure (ERROR invoice).
+    if (order && emitsInvoice) await arcaService.ensureFacturaC(order.id);
 
     return order;
   },
@@ -427,7 +483,9 @@ export const orderService = {
 
     if (search) {
       // Client name (subselect), order number ("123" or "#123") or a piece of the order id.
-      const orderNumber = /^#?\d{1,9}$/.test(search) ? Number(search.replace('#', '')) : undefined;
+      const digits = /^#?(\d+)$/.exec(search)?.[1];
+      const n = digits ? Number(digits) : 0;
+      const orderNumber = n >= 1 && n <= INT4_MAX ? n : undefined;
       conditions.push(
         or(
           inArray(
