@@ -5,6 +5,7 @@
 
 	type WholesaleItem = (typeof data.items)[number];
 
+	const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 	let search = $state("");
 	let selectedCategory = $state("TODAS");
 	let copied = $state(false);
@@ -13,11 +14,11 @@
 	const validOffers = $derived(data.offers ?? []);
 
 	const filteredOffers = $derived.by(() => {
-		const q = search.trim().toLowerCase();
+		const q = fold(search.trim());
 		if (!q) return validOffers;
 		return validOffers.filter((o) => {
-			if (o.name.toLowerCase().includes(q)) return true;
-			return o.items.some((it) => it.productName.toLowerCase().includes(q));
+			if (fold(o.name).includes(q)) return true;
+			return o.items.some((it) => fold(it.productName).includes(q));
 		});
 	});
 
@@ -34,13 +35,15 @@
 	});
 
 	const filteredItems = $derived.by(() => {
-		const q = search.trim().toLowerCase();
+		const q = fold(search.trim());
 		return validItems.filter((item) => {
 			const matchesCategory = selectedCategory === "TODAS" || item.category === selectedCategory;
-			const matchesQuery = !q || item.name.toLowerCase().includes(q) || (item.sku && item.sku.toLowerCase().includes(q));
+			const matchesQuery = !q || fold(item.name).includes(q) || (item.sku && fold(item.sku).includes(q));
 			return matchesCategory && matchesQuery;
 		});
 	});
+
+	const hasVisibleOffers = $derived((selectedCategory === "TODAS" || selectedCategory === "OFERTAS") && filteredOffers.length > 0);
 
 	const groupedItems = $derived.by(() => {
 		const groups: Record<string, WholesaleItem[]> = {};
@@ -52,9 +55,15 @@
 		return groups;
 	});
 
-	function copyLink() {
+	async function copyLink() {
 		if (typeof window !== "undefined") {
-			navigator.clipboard.writeText(data.shareUrl);
+			try {
+				await navigator.clipboard.writeText(data.shareUrl);
+			} catch {
+				copied = false;
+				window.alert("No se pudo copiar el enlace. Copialo desde la barra de direcciones.");
+				return;
+			}
 			copied = true;
 			setTimeout(() => (copied = false), 2000);
 		}
@@ -135,12 +144,13 @@
 			</div>
 
 			{#if categories.length > 2}
-				<div class="flex flex-wrap gap-1.5 overflow-x-auto pb-1 text-xs">
+				<div class="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 text-xs">
 					{#each categories as cat}
 						<button
 							type="button"
 							onclick={() => (selectedCategory = cat)}
-							class="rounded-full px-3 py-1 font-medium transition {selectedCategory === cat ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'}"
+							aria-pressed={selectedCategory === cat}
+							class="min-h-9 shrink-0 rounded-full px-3 py-1 font-medium transition {selectedCategory === cat ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'}"
 						>
 							{cat}
 						</button>
@@ -150,7 +160,7 @@
 		</div>
 
 		<!-- Products list grouped by Category -->
-		{#if (selectedCategory === "TODAS" || selectedCategory === "OFERTAS") && filteredOffers.length > 0}
+		{#if hasVisibleOffers}
 			<section class="mb-8 overflow-hidden rounded-xl border border-amber-200 bg-white shadow-sm print:border-none print:shadow-none">
 				<div class="flex items-center justify-between border-b border-amber-200 bg-amber-50/80 px-4 py-3 print:bg-white print:border-b-2 print:px-0">
 					<div class="flex items-center gap-2">
@@ -183,7 +193,7 @@
 
 							{#if offer.totalPrice != null}
 								<div class="shrink-0 text-right">
-									<span class="text-base font-black text-amber-600 sm:text-lg">
+									<span class="text-base font-black text-amber-800 sm:text-lg">
 										{formatMoney(offer.totalPrice)}
 									</span>
 								</div>
@@ -194,7 +204,7 @@
 			</section>
 		{/if}
 
-		{#if Object.keys(groupedItems).length === 0 && (selectedCategory !== "TODAS" || filteredOffers.length === 0)}
+		{#if Object.keys(groupedItems).length === 0 && !hasVisibleOffers}
 			<div class="rounded-xl border border-dashed border-slate-300 p-12 text-center text-slate-500">
 				No se encontraron productos que coincidan con la búsqueda.
 			</div>

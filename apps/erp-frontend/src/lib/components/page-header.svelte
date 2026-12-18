@@ -5,11 +5,12 @@
 
 	let {
 		title,
+		as = "h1",
 		description,
 		back,
 		class: className = "mb-6",
 		children
-	}: { title: string; description?: string; back?: string; class?: string; children?: Snippet } = $props();
+	}: { title: string; as?: "h1" | "h2"; description?: string; back?: string; class?: string; children?: Snippet } = $props();
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-4 {className}">
@@ -20,7 +21,7 @@
 			</Button>
 		{/if}
 		<div>
-			<h2 class="text-3xl font-bold tracking-tight">{title}</h2>
+			<svelte:element this={as} class="text-3xl font-bold tracking-tight">{title}</svelte:element>
 			{#if description}
 				<p class="text-muted-foreground">{description}</p>
 			{/if}

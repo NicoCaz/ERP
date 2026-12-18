@@ -28,7 +28,7 @@
 			<Table.Row>
 				<Table.Head><SortHeader label="Nombre" /></Table.Head>
 				<Table.Head>CUIT</Table.Head>
-				<Table.Head>Saldo Cta. Cte.</Table.Head>
+				<Table.Head class="text-right">Saldo Cta. Cte.</Table.Head>
 				<Table.Head>Estado</Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
@@ -43,7 +43,7 @@
 						{/if}
 					</Table.Cell>
 					<Table.Cell>{client.cuit || '-'}</Table.Cell>
-					<Table.Cell>{formatMoney(client.balance)}</Table.Cell>
+					<Table.Cell class="text-right tabular-nums {Number(client.balance) > 0 ? 'font-semibold text-destructive' : ''}">{formatMoney(client.balance)}</Table.Cell>
 					<Table.Cell><ActiveBadge active={client.isActive} /></Table.Cell>
 					<Table.Cell class="text-right">
 						<Button variant="ghost" size="sm" href="/clientes/{client.id}">

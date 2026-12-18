@@ -3,6 +3,8 @@
 		value: string;
 		label: string;
 		keywords?: string;
+		sku?: string | null;
+		barcode?: string | null;
 	};
 
 	export function toProductItems(
@@ -12,6 +14,8 @@
 			const sku = product.sku ?? "";
 			return {
 				value: product.id,
+				sku,
+				barcode: product.barcode,
 				label: sku ? `[${sku}] ${product.name}` : product.name,
 				keywords: `${sku} ${product.barcode ?? ""} ${product.name}`
 			};
@@ -42,6 +46,7 @@
 	import { cn } from "$lib/utils.js";
 
 	const RESULT_LIMIT = 100;
+	let popup = $state<HTMLDivElement | null>(null);
 
 	let {
 		value = $bindable(""),
@@ -70,6 +75,7 @@
 	let inputEpoch = $state(0);
 	let lastValue = $state(value);
 	let open = $state(false);
+	let navigatedWithKeys = false;
 
 	function fold(text: string): string {
 		return text
@@ -80,7 +86,7 @@
 			.trim();
 	}
 
-	const visibleItems = $derived.by(() => {
+	const results = $derived.by(() => {
 		const q = fold(query);
 		const words = q ? q.split(" ").filter(Boolean) : [];
 		const selected = value ? items.find((item) => item.value === value) : undefined;
@@ -92,16 +98,19 @@
 				const hay = fold(`${item.label} ${item.keywords ?? ""}`);
 				if (words.every((w) => hay.includes(w))) out.push(item);
 			}
-			if (out.length >= RESULT_LIMIT) break;
+			if (out.length > RESULT_LIMIT) break;
 		}
+		const truncated = out.length > RESULT_LIMIT;
+		if (truncated) out.pop();
 		if (selected && !out.some((item) => item.value === selected.value)) {
 			out.unshift(selected);
 		}
-		return out;
+		return { items: out, truncated };
 	});
 
 	$effect(() => {
 		const current = value ?? "";
+		if (!open || current !== lastValue) navigatedWithKeys = false;
 		if (lastValue && !current) {
 			inputEpoch += 1;
 			query = "";
@@ -136,20 +145,20 @@
 					className
 				)}
 				oninput={(event) => {
+					navigatedWithKeys = false;
 					query = event.currentTarget.value;
 					open = true;
 				}}
 				onkeydown={(event) => {
+					if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+						navigatedWithKeys = true;
+					}
 					if (event.key === "Enter") {
 						const trimmed = query.trim();
-						if (!trimmed) return;
+						if (!trimmed || (navigatedWithKeys && popup?.querySelector("[data-highlighted]"))) return;
+						const exact = items.find((i) => i.barcode === trimmed || i.sku === trimmed);
 						event.preventDefault();
-						const foldedQ = fold(trimmed);
-						const exact = items.find((i) => {
-							const keywordsList = (i.keywords ?? "").split(/\s+/).filter(Boolean);
-							return keywordsList.includes(trimmed) || fold(i.label) === foldedQ;
-						});
-						const match = exact ?? (visibleItems.length > 0 ? visibleItems[0] : undefined);
+						const match = exact ?? results.items[0];
 						if (match) {
 							value = match.value;
 							query = "";
@@ -165,7 +174,7 @@
 				}}
 				{...restProps}
 			/>
-			<Combobox.Trigger class="absolute top-1/2 right-2 -translate-y-1/2 opacity-50 hover:opacity-100 transition-opacity">
+			<Combobox.Trigger aria-label="Mostrar opciones" class="absolute top-1/2 right-2 -translate-y-1/2 opacity-50 hover:opacity-100 transition-opacity">
 				<ChevronsUpDownIcon class="size-4" />
 			</Combobox.Trigger>
 		</div>
@@ -174,8 +183,8 @@
 				class="bg-popover text-popover-foreground z-50 max-h-72 w-(--bits-floating-anchor-width) origin-(--bits-select-content-transform-origin) overflow-hidden rounded-md border shadow-md outline-hidden"
 				sideOffset={4}
 			>
-				<Combobox.Viewport class="max-h-72 overflow-y-auto p-1">
-					{#each visibleItems as item (item.value)}
+				<Combobox.Viewport bind:ref={popup} class="max-h-72 overflow-y-auto p-1">
+					{#each results.items as item (item.value)}
 						<Combobox.Item
 							value={item.value}
 							label={item.label}
@@ -185,12 +194,15 @@
 								<span class="absolute left-2 flex size-4 items-center justify-center">
 									<CheckIcon class={cn("size-4", !selected && "text-transparent")} />
 								</span>
-								<span class="truncate">{item.label}</span>
+								<span class="truncate" title={item.label}>{item.label}</span>
 							{/snippet}
 						</Combobox.Item>
 					{:else}
 						<div class="text-muted-foreground py-6 text-center text-sm">{emptyText}</div>
 					{/each}
+					{#if results.truncated}
+						<p class="text-muted-foreground p-2 text-xs">Se muestran hasta {RESULT_LIMIT} resultados. Refiná la búsqueda.</p>
+					{/if}
 				</Combobox.Viewport>
 			</Combobox.Content>
 		</Combobox.Portal>

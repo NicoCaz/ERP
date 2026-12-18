@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmDialog, { FormConfirmation } from "$lib/components/confirm-dialog.svelte";
 	import { Button } from '$lib/components/ui/button/index.js';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
 	import PageHeader from '$lib/components/page-header.svelte';
@@ -36,15 +37,6 @@
 		...(canCancel(order.status, { hasIssuedInvoice: order.invoices.some((i) => i.status === 'ISSUED') }) ? (['CANCELLED'] as const) : [])
 	]);
 
-	function confirmStatus(e: SubmitEvent) {
-		const status = new FormData(e.currentTarget as HTMLFormElement).get('status');
-		if (
-			status === 'CANCELLED' &&
-			!confirm('¿Cancelar el pedido? Se devuelve el stock y se anula la deuda en cuenta corriente.')
-		) {
-			e.preventDefault();
-		}
-	}
 
 	const issued = $derived(order.invoices.find((i) => i.status === 'ISSUED') ?? null);
 	const lastError = $derived(order.invoices.find((i) => i.status === 'ERROR') ?? null);
@@ -99,6 +91,8 @@
 		window.addEventListener('afterprint', restore);
 		window.print();
 	}
+
+	const confirmation = new FormConfirmation();
 </script>
 
 <PageHeader
@@ -113,9 +107,8 @@
 		{#if statusOptions.length > 0}
 			<form
 				method="POST"
-				action="?/updateStatus"
+				action="?/updateStatus" use:enhance={confirmation.submit((fields) => fields.get('status') === 'CANCELLED' ? '¿Cancelar el pedido? Se devuelve el stock y se anula la deuda en cuenta corriente.' : '')}
 				class="flex items-center space-x-2"
-				onsubmit={confirmStatus}
 			>
 				<select
 					name="status"
@@ -126,17 +119,16 @@
 						<option {value}>{STATUS[value].label}</option>
 					{/each}
 				</select>
-				<Button type="submit" variant="outline">Aplicar</Button>
+				<Button type="submit" disabled={confirmation.submitting} variant="outline">Aplicar</Button>
 			</form>
 		{/if}
 
 		{#if order.status === 'QUOTE'}
 			<form
 				method="POST"
-				action="?/deleteQuote"
-				onsubmit={(e) => { if (!confirm('¿Eliminar el presupuesto?')) e.preventDefault(); }}
+				class="order-last border-l pl-3" action="?/deleteQuote" use:enhance={confirmation.submit('¿Eliminar el presupuesto?')}
 			>
-				<Button type="submit" variant="outline">Eliminar presupuesto</Button>
+				<Button type="submit" disabled={confirmation.submitting} variant="destructive">Eliminar presupuesto</Button>
 			</form>
 			<!-- Both re-open the order form prefilled; saving replaces this quote. -->
 			<Button href="/ventas/pedidos/nuevo?quote={order.id}&edit=1" variant="outline">Editar presupuesto</Button>
@@ -308,6 +300,7 @@
 
 		<!-- Detalle de Productos -->
 		<section class="invoice-items mt-5">
+			<div class="overflow-x-auto print:overflow-visible">
 			<table class="w-full border-collapse text-sm">
 				<thead>
 					<tr class="bg-[#0D0D0F] text-white">
@@ -352,6 +345,7 @@
 					{/each}
 				</tbody>
 			</table>
+			</div>
 		</section>
 
 		<!-- Pagos y Totales -->
@@ -490,3 +484,11 @@
 		}
 	}
 </style>
+
+<ConfirmDialog
+	open={!!confirmation.description}
+	title="Confirmar acción"
+	description={confirmation.description}
+	onconfirm={() => confirmation.answer(true)}
+	oncancel={() => confirmation.answer(false)}
+/>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmDialog, { FormConfirmation } from "$lib/components/confirm-dialog.svelte";
 	import { enhance } from "$app/forms";
 	import type { SubmitFunction } from "@sveltejs/kit";
 	import * as Table from "$lib/components/ui/table/index.js";
@@ -26,6 +27,8 @@
 			if (result.type === "success") dialog = null;
 		};
 	};
+
+	const confirmation = new FormConfirmation();
 </script>
 
 <PageHeader title="Usuarios" description="Gestioná las cuentas de usuario del sistema." class="mb-4">
@@ -42,7 +45,7 @@
 {/if}
 
 <div class="rounded-md border bg-card">
-	<Table.Root>
+	<Table.Root class="tabular-nums">
 		<Table.Header>
 			<Table.Row>
 				<Table.Head>Usuario</Table.Head>
@@ -60,11 +63,10 @@
 						<form
 							method="POST"
 							action="?/role"
-							use:enhance={({ formElement }) => async ({ result, update }) => {
-								await update();
-								// A rejected change leaves data untouched, so put the select back by hand.
-								if (result.type === "failure") (formElement.elements.namedItem("role") as HTMLSelectElement).value = user.role;
-							}}
+							use:enhance={(args) => confirmation.submit(
+								(fields) => `¿Cambiar el rol de ${user.username} a ${ROLE_LABELS[String(fields.get("role"))] ?? fields.get("role")}?`,
+								() => { (args.formElement.elements.namedItem("role") as HTMLSelectElement).value = user.role; }
+							)(args)}
 						>
 							<input type="hidden" name="id" value={user.id} />
 							<select
@@ -72,12 +74,8 @@
 								aria-label="Rol de {user.username}"
 								class="rounded-md border border-input bg-background px-2 py-1 text-sm"
 								value={user.role}
-								onchange={(e) => {
-									const select = e.currentTarget;
-									const label = ROLE_LABELS[select.value] ?? select.value;
-									if (confirm(`¿Cambiar el rol de ${user.username} a ${label}?`)) select.form?.requestSubmit();
-									else select.value = user.role;
-								}}
+								disabled={confirmation.submitting}
+								onchange={(e) => e.currentTarget.form?.requestSubmit()}
 							>
 								{#each ROLES as role}
 									<option value={role}>{ROLE_LABELS[role] ?? role}</option>
@@ -98,10 +96,10 @@
 						>
 							Cambiar Contraseña
 						</Button>
-						<form method="POST" action="?/toggle" use:enhance class="inline">
+						<form method="POST" action="?/toggle" use:enhance={confirmation.submit(() => user.isActive ? `¿Desactivar a ${user.username}?` : '')} class="inline">
 							<input type="hidden" name="id" value={user.id} />
 							<input type="hidden" name="isActive" value={!user.isActive} />
-							<Button type="submit" variant={user.isActive ? "destructive" : "default"} size="sm">
+							<Button type="submit" disabled={confirmation.submitting} variant={user.isActive ? "destructive" : "default"} size="sm">
 								{user.isActive ? 'Desactivar' : 'Activar'}
 							</Button>
 						</form>
@@ -191,3 +189,11 @@
 		</form>
 	</Dialog.Content>
 </Dialog.Root>
+
+<ConfirmDialog
+	open={!!confirmation.description}
+	title="Confirmar acción"
+	description={confirmation.description}
+	onconfirm={() => confirmation.answer(true)}
+	oncancel={() => confirmation.answer(false)}
+/>

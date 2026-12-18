@@ -13,7 +13,7 @@
 </script>
 
 <!-- La página marca data-wholesale en modo mayorista; el header se tiñe solo con CSS. -->
-<div class="group flex h-svh flex-col print:block">
+<div class="group flex h-svh flex-col print:block print:h-auto print:overflow-visible">
 	<header class="flex h-11 items-center justify-between border-b bg-white px-4 print:hidden group-has-[[data-wholesale]]:border-amber-400 group-has-[[data-wholesale]]:bg-amber-200">
 		<div class="flex items-center gap-3">
 			<span class="text-sm font-bold text-gray-900">Caja Local</span>
@@ -49,7 +49,7 @@
 			</a>
 		</div>
 	</header>
-	<main class="flex flex-1 overflow-hidden print:block">
+	<main class="flex flex-1 overflow-hidden print:block print:h-auto print:overflow-visible">
 		{@render children()}
 	</main>
 </div>

@@ -28,9 +28,15 @@
 		return `${window.location.origin}/mayorista?key=${data.wholesaleKey}`;
 	});
 
-	function copyPublicLink() {
+	async function copyPublicLink() {
 		if (typeof window !== "undefined") {
-			navigator.clipboard.writeText(publicUrl);
+			try {
+				await navigator.clipboard.writeText(publicUrl);
+			} catch {
+				linkCopied = false;
+				window.alert("No se pudo copiar el enlace. Seleccioná la dirección y copiala manualmente.");
+				return;
+			}
 			linkCopied = true;
 			setTimeout(() => (linkCopied = false), 2000);
 		}
@@ -109,8 +115,8 @@
 				<Table.Head>SKU</Table.Head>
 				<Table.Head><SortHeader label="Nombre" /></Table.Head>
 				<Table.Head>Categoría</Table.Head>
-				<Table.Head>Precio Minorista</Table.Head>
-				<Table.Head>Precio Mayorista</Table.Head>
+				<Table.Head class="text-right">Precio Minorista</Table.Head>
+				<Table.Head class="text-right">Precio Mayorista</Table.Head>
 				<Table.Head class="text-right">Stock Actual</Table.Head>
 				<Table.Head>Estado</Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
@@ -121,7 +127,7 @@
 				{@const retail = findPrice(product, false)}
 				{@const wholesale = findPrice(product, true)}
 				<Table.Row>
-					<Table.Cell class="font-medium font-mono text-sm">{product.sku}</Table.Cell>
+					<Table.Cell class="font-medium font-mono text-sm">{product.sku || '—'}</Table.Cell>
 					<Table.Cell>{product.name}</Table.Cell>
 					<Table.Cell>
 						{#if product.category}
@@ -130,7 +136,7 @@
 							<span class="text-muted-foreground">-</span>
 						{/if}
 					</Table.Cell>
-					<Table.Cell>
+					<Table.Cell class="text-right tabular-nums">
 						{#if retail}
 							<div class="font-medium">{formatMoney(retail.price)}</div>
 							<div class="text-xs text-muted-foreground" title="Última modificación del precio minorista">
@@ -140,7 +146,7 @@
 							<span class="text-muted-foreground">-</span>
 						{/if}
 					</Table.Cell>
-					<Table.Cell>
+					<Table.Cell class="text-right tabular-nums">
 						{#if wholesale}
 							<div class="font-medium">{formatMoney(wholesale.price)}</div>
 							<div class="text-xs text-muted-foreground" title="Última modificación del precio mayorista">

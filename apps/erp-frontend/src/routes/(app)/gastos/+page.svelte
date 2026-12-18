@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmDialog, { FormConfirmation } from "$lib/components/confirm-dialog.svelte";
 	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
@@ -26,6 +27,8 @@
 	};
 
 	let submitting = $state(false);
+
+	const confirmation = new FormConfirmation();
 </script>
 
 <PageHeader title="Gastos" description="Registrá los gastos operativos del negocio.">
@@ -37,7 +40,7 @@
 
 <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
 	<div class="md:col-span-2 rounded-md border bg-card">
-		<Table.Root>
+		<Table.Root class="tabular-nums">
 			<Table.Header>
 				<Table.Row>
 					<Table.Head>Fecha</Table.Head>
@@ -49,20 +52,20 @@
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each data.expenses as expense}
+				{#each data.expenses as expense (expense.id)}
 					<Table.Row>
 						<Table.Cell>{formatDate(expense.date)}</Table.Cell>
 						<Table.Cell>{categoryLabels[expense.category] || expense.category}</Table.Cell>
-						<Table.Cell class="max-w-xs truncate">{expense.description}</Table.Cell>
+						<Table.Cell class="max-w-xs truncate" title={expense.description}>{expense.description}</Table.Cell>
 						<Table.Cell class="text-right font-medium">{formatMoney(expense.amount)}</Table.Cell>
 						<Table.Cell class="text-center">
 							<ActiveBadge active={expense.status === 'ACTIVE'} labels={['Activo', 'Anulado']} />
 						</Table.Cell>
 						<Table.Cell class="text-right">
 							{#if expense.status === 'ACTIVE'}
-								<form method="POST" action="?/cancel" use:enhance class="inline">
+								<form method="POST" action="?/cancel" use:enhance={confirmation.submit(() => `¿Anular el gasto “${expense.description}”?`)} class="inline">
 									<input type="hidden" name="id" value={expense.id} />
-									<Button type="submit" variant="ghost" size="icon" aria-label="Anular gasto" class="text-destructive hover:text-destructive hover:bg-destructive/10">
+									<Button type="submit" disabled={confirmation.submitting} variant="ghost" size="icon" aria-label="Anular gasto" class="text-destructive hover:text-destructive hover:bg-destructive/10">
 										<BanIcon class="h-4 w-4" />
 									</Button>
 								</form>
@@ -142,3 +145,11 @@
 		</form>
 	</div>
 </div>
+
+<ConfirmDialog
+	open={!!confirmation.description}
+	title="Confirmar acción"
+	description={confirmation.description}
+	onconfirm={() => confirmation.answer(true)}
+	oncancel={() => confirmation.answer(false)}
+/>

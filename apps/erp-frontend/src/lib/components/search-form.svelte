@@ -24,7 +24,7 @@
 	});
 </script>
 
-<form method="GET" class="flex items-center gap-2 py-4">
+<form method="GET" class="flex flex-wrap items-center gap-2 py-4">
 	{#each preserveParams as key}
 		{#if page.url.searchParams.get(key)}
 			<input type="hidden" name={key} value={page.url.searchParams.get(key)} />

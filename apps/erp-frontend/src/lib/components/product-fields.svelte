@@ -46,7 +46,7 @@
 {/if}
 
 <div class="border rounded-md p-6 space-y-4 bg-card">
-	<div class="grid grid-cols-2 gap-4">
+	<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 		<div class="space-y-2">
 			<Label for="sku">{updatedAt ? "Código (SKU)" : "Código (SKU / EAN)"}</Label>
 			<Input
@@ -77,7 +77,7 @@
 		</div>
 	</div>
 
-	<div class="grid grid-cols-2 gap-4">
+	<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 		<div class="space-y-2">
 			<Label for="categoryId">Categoría *</Label>
 			<select
@@ -103,7 +103,7 @@
 		</div>
 	</div>
 
-	<div class="grid grid-cols-2 gap-4">
+	<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 		<div class="space-y-2">
 			<Label for="price">Precio Minorista ($) *</Label>
 			<Input id="price" name="price" type="number" step="0.01" bind:value={price} placeholder="Ej. 1500.00" {...invalid(errors, "price")} />
@@ -131,7 +131,7 @@
 		</div>
 	</div>
 
-	<div class="grid grid-cols-2 gap-4">
+	<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 		<div class="space-y-2">
 			<Label for="minStock">Stock Mínimo</Label>
 			<Input id="minStock" name="minStock" type="number" step="1" value={values.minStock ?? 0} placeholder="0" {...invalid(errors, "minStock")} />
