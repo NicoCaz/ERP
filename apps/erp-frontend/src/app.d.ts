@@ -4,9 +4,14 @@ import type { SessionUser } from '$lib/server/auth';
 
 declare global {
 	namespace App {
-		// interface Error {}
+		interface Error {
+			message: string;
+			code?: string;
+			requestId?: string;
+		}
 		interface Locals {
 			user: SessionUser | null;
+			requestId?: string;
 		}
 		// interface PageData {}
 		interface PageState {

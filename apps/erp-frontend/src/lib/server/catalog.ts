@@ -18,7 +18,7 @@ export async function run<T>(fn: () => T | Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof BusinessError) error(err.status, err.message);
+    if (err instanceof BusinessError) error(err.status, { message: err.message, code: err.code });
     throw err;
   }
 }

@@ -1,13 +1,13 @@
 import bcrypt from 'bcrypt';
-import { and, asc, eq, getTableColumns } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
 import { userChangeError, userCreateError } from '$lib/user-role-policy';
 
 type UserRole = (typeof schema.userRoleEnum.enumValues)[number];
 
-// Todas las columnas menos el hash: nunca sale de este archivo.
-const { passwordHash: _, ...USER_COLUMNS } = getTableColumns(schema.users);
+// Todas las columnas menos el hash y la versión de token: nunca salen de este archivo.
+const { passwordHash: _, tokenVersion: __, ...USER_COLUMNS } = getTableColumns(schema.users);
 
 export const usersService = {
   async findAll() {
@@ -38,6 +38,8 @@ export const usersService = {
     if (data.role !== undefined) patch.role = data.role;
     if (data.isActive !== undefined) patch.isActive = data.isActive;
     if (data.password) patch.passwordHash = await bcrypt.hash(data.password, 10);
+    // New password or deactivation revokes every session already issued for this user.
+    if (data.password || data.isActive === false) patch.tokenVersion = sql`${schema.users.tokenVersion} + 1`;
 
     return db.transaction(async (tx) => {
       {

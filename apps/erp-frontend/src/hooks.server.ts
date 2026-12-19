@@ -58,8 +58,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 
 		if (event.locals.user) {
-			// Caja sigue abierta hasta logout. El navegador limita las cookies a 400
-			// días: renovamos ese plazo con el uso, sin vencimiento dentro del JWT.
+			// Caja sigue abierta mientras se use: cada request re-firma un JWT de 30 días
+			// (con la tokenVersion vigente), así un token abandonado o robado vence solo.
 			event.cookies.set('jwt', signToken(event.locals.user, true), {
 				path: '/', httpOnly: true, sameSite: 'lax', maxAge: 60 * 60 * 24 * 400
 			});
