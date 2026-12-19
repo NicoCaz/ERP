@@ -110,6 +110,7 @@
 
 	{#if data.product.isStockManaged}
 		<form method="POST" action="?/adjustStock" use:enhance={submit} class="border rounded-md p-6 space-y-4 bg-card mt-6">
+			<input type="hidden" name="expectedStock" value={data.currentStock} />
 			<h3 class="text-lg font-semibold">Stock</h3>
 			<p class="text-sm text-muted-foreground">
 				Stock actual: <strong>{data.currentStock}</strong> {data.product.unitLabel}

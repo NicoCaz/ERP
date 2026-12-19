@@ -53,16 +53,25 @@
 	let movementError = $state('');
 	let isSavingMovement = $state(false);
 	let isLoadingSummary = $state(true);
-	let sessionId: string | undefined;
+	let pinnedSessionId = $state<string>();
+	let summaryError = $state(false);
+	const cannotSubmit = $derived(isSavingMovement || isLoadingSummary || summaryError || !pinnedSessionId);
 	let pendingCancel = $state<CashMovement | null>(null);
 	let cancellingId = $state<string | null>(null);
 	let movements = $state<CashMovement[]>([]);
 	let movementExpectedCash = $state<number | null>(null);
 
 	async function load() {
+		isLoadingSummary = true;
 		try {
 			const summary = await posService.getSessionSummary(channel, cajaNumber).catch(() => null);
-			sessionId = summary?.sessionId ?? undefined;
+			summaryError = !summary?.sessionId;
+			if (summary?.sessionId) {
+				if (pinnedSessionId && pinnedSessionId !== summary.sessionId) {
+					movementError = 'Cambió el turno de caja. Revisá los datos y volvé a registrar el movimiento en el turno actual.';
+				}
+				pinnedSessionId = summary.sessionId;
+			}
 			movements = summary?.movements ?? [];
 			employees = summary?.employees ?? [];
 			if (!employees.includes(movementPayee)) {
@@ -76,7 +85,7 @@
 	void load();
 
 	async function submitMovement() {
-		if (isSavingMovement) return;
+		if (cannotSubmit) return;
 		const amount = parseFloat(movementAmount);
 		if (isNaN(amount) || amount <= 0) {
 			movementError = 'Ingresá un monto válido.';
@@ -99,7 +108,7 @@
 		movementError = '';
 		try {
 			const created = await posService.createCashMovement({
-				sessionId,
+				sessionId: pinnedSessionId,
 				channel,
 				type: movementType,
 				amount,
@@ -131,6 +140,7 @@
 			await load();
 		} catch (err) {
 			movementError = err instanceof Error ? err.message : 'Error al registrar el movimiento.';
+			await load();
 		} finally {
 			isSavingMovement = false;
 		}
@@ -172,7 +182,14 @@
 <Dialog.Root open onOpenChange={(o) => !o && onclose()}>
 	<Dialog.Content class="block p-6 sm:max-w-md">
 		<Dialog.Title class="mb-4 text-lg font-bold">Sacar plata de caja</Dialog.Title>
-		{#if movementExpectedCash !== null}
+		{#if isLoadingSummary}
+			<p role="status">Cargando turno de caja...</p>
+		{:else if summaryError}
+			<div role="alert" class="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+				No se pudo verificar un turno de caja activo.
+				<button type="button" class="underline" onclick={load}>Reintentar carga</button>
+			</div>
+		{:else if movementExpectedCash !== null}
 			<p class="mb-3 text-xs text-gray-500">
 				Efectivo ahora en caja: <span class="font-semibold text-gray-800"
 					>{formatMoney(movementExpectedCash)}</span
@@ -258,7 +275,7 @@
 		{/if}
 		<button
 			onclick={submitMovement}
-			disabled={isSavingMovement}
+			disabled={cannotSubmit}
 			class="mt-4 w-full rounded-lg {primaryBtn} py-3 text-sm font-semibold text-white disabled:opacity-40 transition-colors"
 		>
 			{isSavingMovement ? 'Registrando...' : 'Registrar'}
@@ -292,7 +309,7 @@
 									>
 								{/if}
 								<button
-									disabled={!!cancellingId}
+									disabled={!!cancellingId || isLoadingSummary || isSavingMovement}
 									onclick={() => (pendingCancel = mov)}
 									class="text-red-500 hover:text-red-700"
 									title="Anular">Anular</button

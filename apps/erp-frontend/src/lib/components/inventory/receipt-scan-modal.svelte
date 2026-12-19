@@ -65,10 +65,11 @@
 		for (const [index, item] of items.entries()) {
 			const row = `Fila ${index + 1}: `;
 			if (!item.productId) return row + "asigná un producto.";
-			if (!Number.isFinite(Number(item.quantity)) || !(Number(item.quantity) > 0))
-				return row + "ingresá una cantidad mayor que cero.";
-			if (!String(item.unitCost ?? "").trim() || !Number.isFinite(Number(item.unitCost)) || Number(item.unitCost) < 0)
-				return row + "ingresá un costo igual o mayor que cero.";
+			if (!Number.isInteger(Number(item.quantity)) || !(Number(item.quantity) > 0))
+				return row + "ingresá una cantidad entera mayor que cero.";
+			const cost = Number(item.unitCost);
+			if (!String(item.unitCost ?? "").trim() || !Number.isFinite(cost) || cost < 0 || Number(cost.toFixed(2)) !== cost)
+				return row + "ingresá un costo igual o mayor que cero con hasta dos decimales.";
 		}
 		return "";
 	});

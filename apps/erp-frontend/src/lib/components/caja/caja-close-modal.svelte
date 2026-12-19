@@ -20,6 +20,7 @@
 
 	let { channel, cajaNumber = 1, onclose, onclosed }: Props = $props();
 
+	let pinnedSessionId: string | undefined;
 	let closeSummary = $state<SessionSummary | null>(null);
 	let closingCashInput = $state('');
 	let step = $state<'count' | 'review'>('count');
@@ -57,6 +58,14 @@
 	async function loadSummary() {
 		isLoadingSummary = true;
 		closeSummary = await posService.getSessionSummary(channel, cajaNumber).catch(() => null);
+		if (closeSummary?.sessionId) {
+			if (pinnedSessionId && pinnedSessionId !== closeSummary.sessionId) {
+				resetBillCounter();
+				step = 'count';
+				closeError = 'La sesión anterior ya cerró y hay un turno nuevo abierto. Volvé a contar el efectivo del turno actual.';
+			}
+			pinnedSessionId = closeSummary.sessionId;
+		}
 		summaryError = !closeSummary;
 		isLoadingSummary = false;
 	}
@@ -79,7 +88,7 @@
 		try {
 			await posService.closeCashSession({
 				closingCash: amount, channel, cajaNumber,
-				sessionId: closeSummary?.sessionId, expectedCash: closeSummary?.expectedCash
+				sessionId: pinnedSessionId, expectedCash: closeSummary?.expectedCash
 			});
 			onclosed();
 		} catch (err) {
@@ -239,9 +248,9 @@
 				<strong>Contado: {formatMoney(Number(closingCashInput))}</strong>
 				{#if closeSummary && !isLoadingSummary}
 					{@const counted = Number(closingCashInput)}
-					{@const diff = counted - closeSummary.expectedCash}
+					{@const diffCents = Math.round(counted * 100) - Math.round(closeSummary.expectedCash * 100)}
 					<div class="mt-3">
-						{#if Math.abs(diff) < 0.01}
+						{#if diffCents === 0}
 							<div class="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-800">
 								<CheckCircleIcon class="size-6 text-emerald-600 shrink-0" />
 								<div>
@@ -249,11 +258,11 @@
 									<p class="text-xs text-emerald-700">El dinero contado coincide exacto con lo registrado.</p>
 								</div>
 							</div>
-						{:else if diff < 0}
+						{:else if diffCents < 0}
 							<div class="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-rose-800">
 								<AlertTriangleIcon class="size-6 text-rose-600 shrink-0" />
 								<div>
-									<p class="font-black text-base">Faltan {formatMoney(Math.abs(diff))} en el cajón</p>
+									<p class="font-black text-base">Faltan {formatMoney(-diffCents / 100)} en el cajón</p>
 									<p class="text-xs text-rose-700">
 										Revisá si pagaste algún gasto, flete o retiro que no quedó anotado.
 									</p>
@@ -263,7 +272,7 @@
 							<div class="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3.5 text-blue-800">
 								<CheckCircleIcon class="size-6 text-blue-600 shrink-0" />
 								<div>
-									<p class="font-black text-base">Sobran {formatMoney(diff)} en el cajón</p>
+									<p class="font-black text-base">Sobran {formatMoney(diffCents / 100)} en el cajón</p>
 									<p class="text-xs text-blue-700">Tenés más efectivo físico que el teórico registrado.</p>
 								</div>
 							</div>
