@@ -165,7 +165,7 @@ async function deleteQuoteTx(tx: Tx, id: string) {
 const INT4_MAX = 2_147_483_647;
 
 /** Only what a ticket shows: never the raw ARCA request/response. */
-function ticketInvoice(inv: {
+export function ticketInvoice(inv: {
   id: string; status: string; puntoDeVenta: number; numero: number | null; cae: string | null;
   caeVto: Date | string | null; isMock: boolean; arcaErrorMsg: string | null;
 }) {

@@ -36,9 +36,13 @@
 	const submit: SubmitFunction = ({ cancel }) => {
 		if (submitting) return cancel();
 		submitting = true;
-		return async ({ update }) => {
+		return async ({ result, update }) => {
 			try {
 				await update();
+				if (result.type === 'success') {
+					showCreateRoute = false;
+					showCreateDriver = false;
+				}
 			} finally {
 				submitting = false;
 			}

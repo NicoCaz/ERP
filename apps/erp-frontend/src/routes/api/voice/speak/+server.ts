@@ -35,17 +35,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return json({ error: 'Se requiere el texto para sintetizar voz.' }, { status: 400 });
   }
 
-  const apiKey = openAiKey();
-  if (!apiKey) {
-    return json({ error: 'OpenAI API key no configurada en OPENAI_API_KEY.' }, { status: 500 });
-  }
-
   const cleanText = toSpeechText(text);
   if (!cleanText) {
     return json({ error: 'No hay texto legible para pronunciar.' }, { status: 400 });
   }
   if (cleanText.length > MAX_TTS_CHARS) {
     return json({ error: `El texto supera los ${MAX_TTS_CHARS} caracteres.` }, { status: 400 });
+  }
+
+  const apiKey = openAiKey();
+  if (!apiKey) {
+    return json({ error: 'OpenAI API key no configurada en OPENAI_API_KEY.' }, { status: 500 });
   }
 
   const allowedVoices = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'];

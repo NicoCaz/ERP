@@ -121,56 +121,64 @@ export async function* streamLlm(args: {
   let buffer = '';
   let content = '';
   const partialCalls: Array<{ id?: string; name?: string; arguments: string }> = [];
+  let streamDone = false;
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      const dataStr = trimmed.slice(5).trim();
-      if (dataStr === '[DONE]') continue;
-
-      let json: {
-        choices?: Array<{
-          delta?: {
-            content?: string;
-            tool_calls?: Array<{
-              index?: number;
-              id?: string;
-              function?: { name?: string; arguments?: string };
-            }>;
-          };
-        }>;
-      };
-
-      try {
-        json = JSON.parse(dataStr);
-      } catch {
-        continue;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        streamDone = true;
+        break;
       }
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
 
-      const delta = json.choices?.[0]?.delta;
-      if (!delta) continue;
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const dataStr = trimmed.slice(5).trim();
+        if (dataStr === '[DONE]') continue;
 
-      if (delta.content) {
-        content += delta.content;
-        yield { type: 'text', text: delta.content };
-      }
+        let json: {
+          choices?: Array<{
+            delta?: {
+              content?: string;
+              tool_calls?: Array<{
+                index?: number;
+                id?: string;
+                function?: { name?: string; arguments?: string };
+              }>;
+            };
+          }>;
+        };
 
-      if (delta.tool_calls) {
-        for (const tc of delta.tool_calls) {
-          const call = (partialCalls[tc.index ?? 0] ??= { arguments: '' });
-          if (tc.id) call.id = tc.id;
-          if (tc.function?.name) call.name = tc.function.name;
-          if (tc.function?.arguments) call.arguments += tc.function.arguments;
+        try {
+          json = JSON.parse(dataStr);
+        } catch {
+          continue;
+        }
+
+        const delta = json.choices?.[0]?.delta;
+        if (!delta) continue;
+
+        if (delta.content) {
+          content += delta.content;
+          yield { type: 'text', text: delta.content };
+        }
+
+        if (delta.tool_calls) {
+          for (const tc of delta.tool_calls) {
+            const call = (partialCalls[tc.index ?? 0] ??= { arguments: '' });
+            if (tc.id) call.id = tc.id;
+            if (tc.function?.name) call.name = tc.function.name;
+            if (tc.function?.arguments) call.arguments += tc.function.arguments;
+          }
         }
       }
     }
+  } finally {
+    if (!streamDone) await reader.cancel().catch(() => {});
   }
 
   // filter(Boolean): un index salteado deja un hueco en el array.

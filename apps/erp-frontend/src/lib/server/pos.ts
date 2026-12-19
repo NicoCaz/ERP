@@ -4,7 +4,7 @@ import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
 import { arcaService, reservePendingInvoice } from './arca';
 import { NoCashSessionOpenError, lockOpenSession, openSessionWhere, type SalesChannel } from './cash-session';
-import { PaymentMismatchError, PriceNotFoundError, assertSameSale, isClientRequestIdConflict, paymentsTotalCents, persistedSaleShape } from './orders';
+import { PaymentMismatchError, PriceNotFoundError, assertSameSale, isClientRequestIdConflict, paymentsTotalCents, persistedSaleShape, ticketInvoice } from './orders';
 import { hasExactCents, toCents, type SaleShape } from '$lib/checkout-guards';
 import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { applyOffersToCart } from '$lib/pos-offers';
@@ -78,7 +78,7 @@ async function replaySale(clientRequestId: string, expected: SaleShape) {
   const invoice = order.status !== 'CANCELLED' && invoices.some((i) => i.status === 'PENDING')
     ? await arcaService.ensureFacturaC(order.id)
     : (invoices.find((i) => i.status === 'ISSUED') ?? invoices[0]);
-  return invoice ? { ...rest, invoice } : rest;
+  return invoice ? { ...rest, invoice: ticketInvoice(invoice) } : rest;
 }
 
 export const posService = {
@@ -337,7 +337,7 @@ export const posService = {
       // sobrevive — el ticket muestra el estado y el resumen la lista como
       // pendiente, en vez de perder la operacion en el mostrador.
       const invoice = await arcaService.ensureFacturaC(order.id);
-      return { ...order, invoice };
+      return invoice ? { ...order, invoice: ticketInvoice(invoice) } : order;
     }
 
     return order;

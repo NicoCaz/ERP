@@ -615,9 +615,10 @@
 		if (!cart.query.trim() && cart.items.length && (e.target === searchInputEl || e.target === document.body)
 			&& ['+', '-', 'Delete'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
 			e.preventDefault();
+			if (e.repeat) return;
 			const last = cart.items.length - 1;
 			if (e.key === 'Delete') cart.remove(last);
-			else cart.setQuantity(last, cart.items[last].quantity + (e.key === '+' ? 1 : -1));
+			else cart.setQuantity(last, e.key === '+' ? cart.items[last].quantity + 1 : Math.max(1, cart.items[last].quantity - 1));
 			return;
 		}
 		if (e.key === 'F1') { e.preventDefault(); showShortcuts = !showShortcuts; }

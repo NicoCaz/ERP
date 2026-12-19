@@ -1,7 +1,17 @@
+import { todayInArgentina } from '$lib/pos-invoicing';
+
 export function buildSystemPrompt(): string {
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
-  const hourStr = now.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  const todayStr = todayInArgentina(now);
+  const hourStr = now.toLocaleTimeString('es-AR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'America/Argentina/Buenos_Aires',
+  });
+  const monthStr = now.toLocaleString('es-AR', {
+    month: 'long',
+    timeZone: 'America/Argentina/Buenos_Aires',
+  });
 
   return `Sos el Copiloto Inteligente de Gestión de "Sede de Bebidas OS", el sistema ERP de una distribuidora de bebidas y hielo en Argentina.
 
@@ -29,7 +39,7 @@ export function buildSystemPrompt(): string {
 4. **Manejo de Fechas Relativas**:
    - "Hoy" = ${todayStr}.
    - "Ayer" = fecha del día anterior a ${todayStr}.
-   - "Este mes" = desde el 1 de ${now.toLocaleString('es-AR', { month: 'long' })} hasta hoy.
+   - "Este mes" = desde el 1 de ${monthStr} hasta hoy.
 5. **Respuestas Ejecutivas**:
    - Tras presentar los datos, si es relevante, sumá una breve conclusión o alerta operativa (ej: "Stock disponible: 21 unidades" o "Atención: Hay 3 productos con stock por debajo del mínimo").
 

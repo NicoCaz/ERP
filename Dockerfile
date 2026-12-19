@@ -31,6 +31,8 @@ ENV NODE_OPTIONS=--max-old-space-size=384
 # adapter-node derives origin/CSRF-check from Traefik's forwarded headers instead.
 ENV PROTOCOL_HEADER=x-forwarded-proto
 ENV HOST_HEADER=x-forwarded-host
+# Receipt scans send up to 9 MB base64 payloads; individual routes enforce tighter caps (4 KB–9 MB).
+ENV BODY_SIZE_LIMIT=10M
 RUN groupadd --system --gid 1001 nodejs \
  && useradd --system --uid 1001 --gid nodejs nodejs
 # pnpm workspaces symlink each package's deps into ITS OWN node_modules (not

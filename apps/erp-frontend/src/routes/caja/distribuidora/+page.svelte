@@ -110,13 +110,13 @@
 
 	// --- Productos / carrito ---
 	let searchInput = $state<HTMLInputElement>();
-	let barcodeError = $state(false);
+	let barcodeError = $state('');
 	let enterPending = false;
 	let confirmClear = $state(false);
 	let cashReceived = $state('');
 	const cart = new Cart<B2BProduct, CartItem>(salesService.searchB2BProducts, (results, query) => {
 		if (isBarcodeQuery(query) && !results.length) {
-			barcodeError = true;
+			barcodeError = 'Código no encontrado';
 			searchInput?.select();
 		} else if (results.length && (enterPending || (isBarcodeQuery(query) && results.length === 1))) {
 			addToCart(results[0], query);
@@ -133,7 +133,12 @@
 	});
 
 	function addToCart(product: B2BProduct, query?: string) {
-		if (product.price === null) return;
+		if (product.price === null) {
+			barcodeError = 'Producto sin precio';
+			searchInput?.select();
+			return;
+		}
+		barcodeError = '';
 		const listPrice = Number(product.price);
 		cart.add(product, {
 			product, quantity: 1, unitPrice: listPrice, listPrice,
@@ -157,6 +162,7 @@
 
 	function clearAll() {
 		confirmClear = false;
+		barcodeError = '';
 		cart.clear();
 		saleKey = null;
 		selectedClient = null;
@@ -371,7 +377,8 @@
 						oninput={(e) => {
 							cart.query = e.currentTarget.value;
 							cart.results = [];
-							barcodeError = enterPending = false;
+							barcodeError = '';
+							enterPending = false;
 							cart.debounceSearch(isBarcodeQuery(cart.query.trim()) ? 50 : 200);
 						}}
 						onkeydown={(e) => {
@@ -385,7 +392,7 @@
 				</div>
 				<div class="flex-1 overflow-y-auto p-3">
 					{#if barcodeError}
-						<p role="alert" class="text-sm text-red-600">Código no encontrado</p>
+						<p role="alert" class="text-sm text-red-600">{barcodeError}</p>
 					{:else if cart.isSearching}
 						<p class="mt-8 text-center text-sm text-gray-400">Buscando...</p>
 					{:else if cart.results.length > 0}

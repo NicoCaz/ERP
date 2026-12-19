@@ -150,6 +150,10 @@
 	async function send(overrideText?: string): Promise<string> {
 		const text = (overrideText !== undefined ? overrideText : input).trim();
 		if (!text || loading) return '';
+		if (text.length > 4000) {
+			error = 'El mensaje supera el máximo de 4000 caracteres.';
+			return '';
+		}
 
 		error = null;
 		const draft = overrideText ?? input;
@@ -323,6 +327,7 @@
 		bind:this={scrollContainer}
 		role="log"
 		aria-live="polite"
+		aria-busy={loading}
 		class="flex-1 min-h-0 space-y-3 sm:space-y-4 overflow-y-auto p-3 sm:p-5"
 	>
 		{#if messages.length === 0}
