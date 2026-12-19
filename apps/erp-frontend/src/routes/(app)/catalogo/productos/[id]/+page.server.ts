@@ -8,6 +8,8 @@ import { productSchema, productTiers, saveProductPrices } from '../product-form'
 
 const stockSchema = z.object({
 	quantity: z.coerce.number().int('Debe ser un número entero'),
+	// Stock the user saw when editing; a concurrent change makes the adjustment fail instead of overwriting it.
+	expectedStock: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().optional()),
 	reference: z.string().min(5, 'Indicá un motivo (min. 5 caracteres)').max(500, 'Demasiado largo')
 });
 
@@ -82,18 +84,19 @@ export const actions: Actions = {
 			return fail(400, { stockValues, stockError: 'Este producto no maneja stock.' });
 		}
 
-		const delta = parsed.data.quantity - (await inventoryService.getStock(id));
-		if (delta === 0) {
-			return fail(400, { stockValues, stockError: 'El stock no cambió. Modificá la cantidad y el motivo.' });
-		}
-
 		try {
 			await inventoryService.adjustStock(
-				{ productId: id, quantity: delta, reference: parsed.data.reference.trim() },
+				{
+					productId: id,
+					targetQuantity: parsed.data.quantity,
+					expectedStock: parsed.data.expectedStock,
+					reference: parsed.data.reference.trim()
+				},
 				locals.user?.id
 			);
 		} catch (err) {
-			return fail(400, { stockValues, stockError: err instanceof Error ? err.message : 'Error al ajustar el stock' });
+			if (err instanceof BusinessError) return fail(err.status, { stockValues, stockError: err.message });
+			throw err;
 		}
 
 		redirect(303, `/catalogo/productos/${id}`);

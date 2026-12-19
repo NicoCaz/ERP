@@ -3,6 +3,7 @@ import { cashSessionService } from '$lib/server/cash-session';
 import { BusinessError } from '$lib/server/catalog';
 import { settingsService } from '$lib/server/settings';
 import { offersService } from '$lib/server/offers';
+import { isValidCashAmount, parseCajaNumber } from '$lib/cash-session-guards';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ cookies, url }) => {
@@ -45,9 +46,10 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 export const actions = {
 	open: async ({ request, locals, cookies }) => {
 		const form = await request.formData();
-		const openingCash = parseFloat(String(form.get('openingCash')));
-		const cajaNumber = parseInt(String(form.get('cajaNumber') || cookies.get('caja_terminal') || '1'), 10) || 1;
-		if (!Number.isFinite(openingCash) || openingCash < 0) return fail(400, { openError: 'Ingresá un monto válido.' });
+		const openingCash = Number(String(form.get('openingCash') ?? '').trim() || NaN);
+		const cajaNumber = parseCajaNumber(form.get('cajaNumber') || cookies.get('caja_terminal') || '1', 'LOCAL');
+		if (!isValidCashAmount(openingCash)) return fail(400, { openError: 'Ingresá un monto válido (hasta 2 decimales).' });
+		if (cajaNumber === null) return fail(400, { openError: 'Número de caja inválido. Usá una caja del 1 al 4.' });
 		try {
 			await cashSessionService.open(locals.user!.id, { channel: 'LOCAL', openingCash, cajaNumber });
 		} catch (err) {

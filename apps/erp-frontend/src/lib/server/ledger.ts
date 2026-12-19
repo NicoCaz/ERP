@@ -6,7 +6,7 @@ export const ClientNotFoundError = () =>
   new BusinessError('Cliente no encontrado', 404, 'CLIENT_NOT_FOUND');
 
 async function lockClient(tx: Tx, clientId: string) {
-  await tx.execute(sql`SELECT id FROM "Client" WHERE id = ${clientId} FOR UPDATE`);
+  await tx.execute(sql`SELECT id FROM "Client" WHERE id = ${clientId} FOR NO KEY UPDATE`);
   const client = await tx.query.clients.findFirst({ where: eq(schema.clients.id, clientId) });
   if (!client) throw ClientNotFoundError();
   return client;

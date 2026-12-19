@@ -26,6 +26,19 @@ export const ProductNotInInventoryError = (productId: string) =>
 const get = (q: DB | Tx, productId: string) =>
   q.query.inventory.findFirst({ where: eq(schema.inventory.productId, productId) });
 
+/**
+ * Locks the product's Inventory row FOR UPDATE inside `tx`. With `create`, a missing row is
+ * first inserted at quantity 0 (ON CONFLICT DO NOTHING, so concurrent creators converge on one row).
+ * Callers lock several products in productId order, so two transactions never deadlock.
+ */
+async function lockInventory(tx: Tx, productId: string, create = false) {
+  if (create) {
+    await tx.insert(schema.inventory).values({ productId }).onConflictDoNothing({ target: schema.inventory.productId });
+  }
+  const [row] = await tx.select().from(schema.inventory).where(eq(schema.inventory.productId, productId)).for('update');
+  return row;
+}
+
 /** Sets avgCost and logs a COST_CORRECTION movement. Run inside db.transaction. */
 async function applyAvgCost(tx: Tx, productId: string, data: { avgCost: number; reason: string }, userId?: string) {
   const inv = await get(tx, productId);
@@ -54,7 +67,7 @@ export const inventoryService = {
   /**
    * Deducts only known stock (see computeAvailableDeduction): products without an Inventory
    * row or with stock <= 0 are skipped with no SALE movement, and stock never goes negative.
-   * Optimistic locking per row; items are aggregated and sorted to avoid deadlocks. Run inside db.transaction.
+   * Each row is locked FOR UPDATE; items are aggregated and sorted to avoid deadlocks. Run inside db.transaction.
    */
   async decrementStock(
     tx: Tx,
@@ -63,16 +76,14 @@ export const inventoryService = {
     userId?: string,
   ): Promise<void> {
     for (const item of aggregateStockItems(items)) {
-      const inv = await get(tx, item.productId);
+      const inv = await lockInventory(tx, item.productId);
       const deducted = computeAvailableDeduction(inv?.quantity, item.quantity);
       if (!inv || deducted <= 0) continue;
 
-      const updated = await tx
+      await tx
         .update(schema.inventory)
         .set({ quantity: inv.quantity - deducted, version: inv.version + 1, updatedAt: new Date() })
-        .where(and(eq(schema.inventory.productId, item.productId), eq(schema.inventory.version, inv.version)))
-        .returning();
-      if (updated.length === 0) throw StockConflictError(item.productId);
+        .where(eq(schema.inventory.productId, item.productId));
 
       await tx.insert(schema.stockMovements).values({
         productId: item.productId,
@@ -85,7 +96,10 @@ export const inventoryService = {
     }
   },
 
-  /** Incrementa stock (compra, devolución, producción), recalculando costo promedio ponderado. */
+  /**
+   * Incrementa stock (compra, devolución, producción), recalculando costo promedio ponderado.
+   * Rows are created if missing and locked FOR UPDATE in productId order. Run inside db.transaction.
+   */
   async incrementStock(
     tx: Tx,
     items: Array<{ productId: string; quantity: number; unitCost?: number }>,
@@ -94,13 +108,14 @@ export const inventoryService = {
     userId?: string,
     receiptId?: string,
   ): Promise<void> {
-    for (const item of items) {
-      const inv = await get(tx, item.productId);
+    const sorted = [...items].sort((a, b) => (a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0));
+    for (const item of sorted) {
+      const inv = await lockInventory(tx, item.productId, true);
 
-      let avgCost = inv ? Number(inv.avgCost) : 0;
+      let avgCost = Number(inv.avgCost);
       if (item.unitCost !== undefined) {
         const cost = item.unitCost;
-        const currentQty = inv?.quantity ?? 0;
+        const currentQty = inv.quantity;
         if (currentQty <= 0) {
           avgCost = cost;
         } else {
@@ -109,21 +124,10 @@ export const inventoryService = {
         }
       }
 
-      if (!inv) {
-        await tx.insert(schema.inventory).values({
-          productId: item.productId,
-          quantity: item.quantity,
-          avgCost: String(avgCost),
-          version: 0,
-        });
-      } else {
-        const updated = await tx
-          .update(schema.inventory)
-          .set({ quantity: inv.quantity + item.quantity, avgCost: String(avgCost), version: inv.version + 1, updatedAt: new Date() })
-          .where(and(eq(schema.inventory.productId, item.productId), eq(schema.inventory.version, inv.version)))
-          .returning();
-        if (updated.length === 0) throw StockConflictError(item.productId);
-      }
+      await tx
+        .update(schema.inventory)
+        .set({ quantity: inv.quantity + item.quantity, avgCost: String(avgCost), version: inv.version + 1, updatedAt: new Date() })
+        .where(eq(schema.inventory.productId, item.productId));
 
       await tx.insert(schema.stockMovements).values({
         productId: item.productId,
@@ -350,53 +354,52 @@ export const inventoryService = {
     };
   },
 
-  /** Stock adjustment; if avgCost is given and differs from the current one, it is corrected in the same transaction. */
+  /**
+   * Stock adjustment, in delta mode (`quantity`) or atomic target mode (`targetQuantity`, with an
+   * optional `expectedStock` the user saw). The delta is computed under the row lock. If avgCost is
+   * given and differs from the current one, it is corrected in the same transaction.
+   * Manual adjustments may leave stock negative on purpose (unlike decrementStock).
+   */
   async adjustStock(
-    data: { productId: string; quantity: number; reference: string; avgCost?: number },
+    data: { productId: string; reference: string; avgCost?: number } & (
+      | { quantity: number }
+      | { targetQuantity: number; expectedStock?: number }
+    ),
     userId?: string,
   ) {
     return db.transaction(async (tx) => {
-      const isPositive = data.quantity > 0;
-      if (isPositive) {
-        await inventoryService.incrementStock(tx, [{ productId: data.productId, quantity: data.quantity }], 'ADJUSTMENT', data.reference, userId);
+      const inv = await lockInventory(tx, data.productId, true);
+      let delta: number;
+      if ('targetQuantity' in data) {
+        if (data.expectedStock !== undefined && inv.quantity !== data.expectedStock) throw StockConflictError(data.productId);
+        delta = data.targetQuantity - inv.quantity;
+        if (delta === 0) throw new BusinessError('El stock no cambió. Modificá la cantidad y el motivo.', 400, 'NO_STOCK_CHANGE');
       } else {
-        // Manual adjustments may leave stock negative on purpose (unlike decrementStock).
-        const inv = await get(tx, data.productId);
-        if (!inv) {
-          await tx.insert(schema.inventory).values({
-            productId: data.productId,
-            quantity: data.quantity,
-            avgCost: '0',
-            version: 0,
-          });
-        } else {
-          const updated = await tx
-            .update(schema.inventory)
-            .set({ quantity: inv.quantity + data.quantity, version: inv.version + 1, updatedAt: new Date() })
-            .where(and(eq(schema.inventory.productId, data.productId), eq(schema.inventory.version, inv.version)))
-            .returning();
-          if (updated.length === 0) throw StockConflictError(data.productId);
-        }
-
-        await tx.insert(schema.stockMovements).values({
-          productId: data.productId,
-          type: 'ADJUSTMENT',
-          quantity: data.quantity,
-          unitCost: inv?.avgCost ?? '0',
-          reference: data.reference,
-          userId,
-        });
+        delta = data.quantity;
       }
 
-      if (data.avgCost !== undefined && data.avgCost !== (await inventoryService.getAvgCost(tx, data.productId))) {
+      await tx
+        .update(schema.inventory)
+        .set({ quantity: inv.quantity + delta, version: inv.version + 1, updatedAt: new Date() })
+        .where(eq(schema.inventory.productId, data.productId));
+
+      const [movement] = await tx
+        .insert(schema.stockMovements)
+        .values({
+          productId: data.productId,
+          type: 'ADJUSTMENT',
+          quantity: delta,
+          unitCost: delta > 0 ? null : inv.avgCost,
+          reference: data.reference,
+          userId,
+        })
+        .returning();
+
+      if (data.avgCost !== undefined && data.avgCost !== Number(inv.avgCost)) {
         await applyAvgCost(tx, data.productId, { avgCost: data.avgCost, reason: data.reference }, userId);
       }
 
-      const recent = await tx.query.stockMovements.findFirst({
-        where: and(eq(schema.stockMovements.productId, data.productId), eq(schema.stockMovements.type, 'ADJUSTMENT')),
-        orderBy: desc(schema.stockMovements.createdAt),
-      });
-      return recent!;
+      return movement;
     });
   },
 

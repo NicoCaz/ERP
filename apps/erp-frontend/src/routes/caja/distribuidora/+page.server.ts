@@ -3,6 +3,7 @@ import { cashSessionService } from '$lib/server/cash-session';
 import { BusinessError } from '$lib/server/catalog';
 import { clientService } from '$lib/server/clients';
 import { settingsService } from '$lib/server/settings';
+import { isValidCashAmount } from '$lib/cash-session-guards';
 import type { Actions, PageServerLoad } from './$types';
 
 const CLIENT_PAGE = 200;
@@ -45,8 +46,8 @@ export const actions = {
 		return { clients: withoutFinalConsumer(r.data) };
 	},
 	open: async ({ request, locals }) => {
-		const openingCash = parseFloat(String((await request.formData()).get('openingCash')));
-		if (!Number.isFinite(openingCash) || openingCash < 0) return fail(400, { openError: 'Ingresá un monto válido.' });
+		const openingCash = Number(String((await request.formData()).get('openingCash') ?? '').trim() || NaN);
+		if (!isValidCashAmount(openingCash)) return fail(400, { openError: 'Ingresá un monto válido (hasta 2 decimales).' });
 		try {
 			await cashSessionService.open(locals.user!.id, { channel: 'DISTRIBUIDORA', openingCash });
 		} catch (err) {

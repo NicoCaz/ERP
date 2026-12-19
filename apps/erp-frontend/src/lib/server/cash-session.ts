@@ -1,8 +1,11 @@
 import { and, desc, eq, gte, lt, ne, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
-import { buildSalaryDescription } from '$lib/cash-employees';
+import { buildSalaryDescription, normalizeCashEmployeeName } from '$lib/cash-employees';
 import { cashEmployeeService } from './cash-employees';
+import { isUuid } from '$lib/checkout-guards';
+import { hasExpectedCashChanged, isUniqueConstraintViolation, isValidCashAmount, parseCajaNumber } from '$lib/cash-session-guards';
+import { round2 } from '$lib/utils';
 import { computeMovementCashSnapshot } from '$lib/cash-voucher';
 import { argentineDayRangeUtc } from '$lib/pos-invoicing';
 
@@ -26,16 +29,21 @@ export const NoCashSessionOpenError = () =>
   new BusinessError('No hay una sesión de caja abierta. Abrí una sesión antes de vender.', 400, 'NO_CASH_SESSION_OPEN');
 export const CashSessionAlreadyClosedError = () =>
   new BusinessError('La caja ya está cerrada.', 409, 'CASH_SESSION_ALREADY_CLOSED');
-/** Reads the open session inside `tx` with FOR SHARE, so a concurrent close waits for this write. */
-export async function lockOpenSession(tx: Tx, channel: SalesChannel, cajaNumber: number = 1) {
+/**
+ * Reads the open session inside `tx` with FOR SHARE (sales: a concurrent close waits for this write)
+ * or FOR UPDATE (cash movements and close: they serialize among themselves to compute exact cash).
+ */
+export async function lockOpenSession(tx: Tx, channel: SalesChannel, cajaNumber: number = 1, mode: 'share' | 'update' = 'share') {
   const [session] = await tx
     .select()
     .from(schema.cashSessions)
     .where(openSessionWhere(channel, cajaNumber))
     .limit(1)
-    .for('share');
+    .for(mode);
   return session;
 }
+export const CashSessionMismatchError = (action: string) =>
+  new BusinessError(`La sesión de caja cambió. Recargá la pantalla antes de ${action}.`, 409, 'CASH_SESSION_MISMATCH');
 export const InvalidCashMovementError = (msg: string) =>
   new BusinessError(msg, 400, 'INVALID_CASH_MOVEMENT');
 export const CashMovementNotCancellableError = () =>
@@ -46,6 +54,36 @@ const EXPENSE_CATEGORY = { SUPPLIER: 'SUPPLIERS', SALARY: 'SALARIES' } as const 
   (typeof schema.expenseCategoryEnum.enumValues)[number]
 >;
 
+function requireCajaNumber(raw: number | undefined, channel: SalesChannel): number {
+  const cajaNumber = parseCajaNumber(raw ?? 1, channel);
+  if (cajaNumber === null) throw new BusinessError('Número de caja inválido. Usá una caja del 1 al 4.', 400, 'INVALID_CAJA_NUMBER');
+  return cajaNumber;
+}
+
+function requireCashAmount(value: number, positive: boolean, code: string, message: string) {
+  if (!isValidCashAmount(value, positive)) throw new BusinessError(message, 400, code);
+}
+
+/** Cash paid by non-cancelled orders and active movements of a session, read inside `tx`. */
+async function sessionCashTotals(tx: Tx, sessionId: string) {
+  const [cashPaid] = await tx
+    .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
+    .from(schema.payments)
+    .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
+    .where(
+      and(
+        eq(schema.orders.cashSessionId, sessionId),
+        ne(schema.orders.status, 'CANCELLED'),
+        eq(schema.payments.method, 'CASH'),
+      ),
+    );
+  const [activeMoved] = await tx
+    .select({ total: sql<string>`coalesce(sum(${schema.cashMovements.amount}), 0)` })
+    .from(schema.cashMovements)
+    .where(and(eq(schema.cashMovements.cashSessionId, sessionId), eq(schema.cashMovements.status, 'ACTIVE')));
+  return { totalCash: Number(cashPaid?.total ?? 0), totalMoved: Number(activeMoved?.total ?? 0) };
+}
+
 async function getActive(channel: SalesChannel, cajaNumber: number = 1) {
   return db.query.cashSessions.findFirst({ where: openSessionWhere(channel, cajaNumber) });
 }
@@ -54,43 +92,71 @@ export const cashSessionService = {
   getActive,
 
   async open(userId: string, data: { channel: SalesChannel; openingCash: number; cajaNumber?: number }) {
-    const cajaNumber = data.cajaNumber ?? 1;
-    const existing = await getActive(data.channel, cajaNumber);
-    if (existing) throw new BusinessError(`Ya hay una sesión de caja abierta en la Caja ${cajaNumber}. Cerrala antes de abrir otra.`, 409, 'CASH_SESSION_ALREADY_OPEN');
+    const cajaNumber = requireCajaNumber(data.cajaNumber, data.channel);
+    requireCashAmount(data.openingCash, false, 'INVALID_OPENING_CASH', 'Ingresá un monto inicial válido (mayor o igual a 0, hasta 2 decimales).');
+    const alreadyOpen = () =>
+      new BusinessError(`Ya hay una sesión de caja abierta en la Caja ${cajaNumber}. Cerrala antes de abrir otra.`, 409, 'CASH_SESSION_ALREADY_OPEN');
+    if (await getActive(data.channel, cajaNumber)) throw alreadyOpen();
 
-    const [session] = await db
-      .insert(schema.cashSessions)
-      .values({
-        userId,
-        channel: data.channel,
-        cajaNumber,
-        openingCash: String(data.openingCash),
-        status: 'OPEN',
-        // Igual que closedAt: el DEFAULT now() de la DB de prod escribe hora AR, no UTC.
-        openedAt: new Date(),
-      })
-      .returning();
-    return session;
+    try {
+      const [session] = await db
+        .insert(schema.cashSessions)
+        .values({
+          userId,
+          channel: data.channel,
+          cajaNumber,
+          openingCash: String(round2(data.openingCash)),
+          status: 'OPEN',
+          // Igual que closedAt: el DEFAULT now() de la DB de prod escribe hora AR, no UTC.
+          openedAt: new Date(),
+        })
+        .returning();
+      return session;
+    } catch (err) {
+      // Two terminals opening the same register at once: the partial unique index decides.
+      if (isUniqueConstraintViolation(err, 'CashSession_open_channel_caja_key')) throw alreadyOpen();
+      throw err;
+    }
   },
 
-  async close(userId: string, data: { closingCash: number; channel: SalesChannel; cajaNumber?: number }) {
-    const cajaNumber = data.cajaNumber ?? 1;
-    const session = await getActive(data.channel, cajaNumber);
-    if (!session) throw NoCashSessionOpenError();
+  async close(
+    userId: string,
+    data: { closingCash: number; channel: SalesChannel; cajaNumber?: number; sessionId?: string; expectedCash?: number },
+  ) {
+    const cajaNumber = requireCajaNumber(data.cajaNumber, data.channel);
+    requireCashAmount(data.closingCash, false, 'INVALID_CLOSING_CASH', 'Ingresá el efectivo contado: un número mayor o igual a 0, hasta 2 decimales.');
 
-    // Lock order: session row first. Sales/movements hold FOR SHARE on it, so close waits for them.
+    // Lock order: session row first. Sales hold FOR SHARE on it, so close waits for them.
     return db.transaction(async (tx: Tx) => {
-      const [locked] = await tx
-        .select({ status: schema.cashSessions.status })
-        .from(schema.cashSessions)
-        .where(eq(schema.cashSessions.id, session.id))
-        .for('update');
-      if (locked?.status !== 'OPEN') throw CashSessionAlreadyClosedError();
+      const locked = await lockOpenSession(tx, data.channel, cajaNumber, 'update');
+      if (!locked) {
+        if (data.sessionId) {
+          const [previous] = await tx
+            .select({ status: schema.cashSessions.status })
+            .from(schema.cashSessions)
+            .where(eq(schema.cashSessions.id, data.sessionId));
+          if (previous?.status === 'CLOSED') throw CashSessionAlreadyClosedError();
+        }
+        throw NoCashSessionOpenError();
+      }
+      if (data.sessionId && locked.id !== data.sessionId) throw CashSessionMismatchError('cerrar');
+
+      if (data.expectedCash !== undefined) {
+        const { totalCash, totalMoved } = await sessionCashTotals(tx, locked.id);
+        const serverExpectedCash = Number(locked.openingCash) + totalCash - totalMoved;
+        if (hasExpectedCashChanged(serverExpectedCash, data.expectedCash)) {
+          throw new BusinessError(
+            'Hubo ventas o retiros mientras cerrabas la caja. Revisá el nuevo efectivo esperado y volvé a confirmar.',
+            409,
+            'CASH_SESSION_CHANGED',
+          );
+        }
+      }
 
       const [updated] = await tx
         .update(schema.cashSessions)
-        .set({ status: 'CLOSED', closingCash: String(data.closingCash), closedAt: new Date(), updatedAt: new Date() })
-        .where(and(eq(schema.cashSessions.id, session.id), eq(schema.cashSessions.status, 'OPEN')))
+        .set({ status: 'CLOSED', closingCash: String(round2(data.closingCash)), closedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(schema.cashSessions.id, locked.id), eq(schema.cashSessions.status, 'OPEN')))
         .returning();
       if (!updated) throw CashSessionAlreadyClosedError();
       return updated;
@@ -106,15 +172,17 @@ export const cashSessionService = {
       description?: string;
       payee?: string;
       cajaNumber?: number;
+      sessionId?: string;
     },
   ) {
     if (!schema.cashMovementTypeEnum.enumValues.includes(data.type)) {
       throw InvalidCashMovementError('Tipo inválido. Usá retiro, proveedor o sueldo.');
     }
 
-    if (!Number.isFinite(data.amount) || data.amount <= 0) {
-      throw InvalidCashMovementError('El monto debe ser mayor a 0.');
+    if (!isValidCashAmount(data.amount, true)) {
+      throw InvalidCashMovementError('El monto debe ser mayor a 0, con hasta 2 decimales.');
     }
+    const cajaNumber = requireCajaNumber(data.cajaNumber, data.channel);
 
     const motivo = data.description?.trim() ?? '';
     if (motivo.length < 3) {
@@ -125,18 +193,28 @@ export const cashSessionService = {
       throw InvalidCashMovementError('Indicá quién retira el dinero.');
     }
 
-    let salaryPayee: string | null = null;
-    if (data.type === 'SALARY') {
-      const employee = data.payee ? await cashEmployeeService.findActiveByName(data.payee) : null;
-      if (!employee) {
-        throw InvalidCashMovementError('Elegí un empleado activo para registrar el pago.');
-      }
-      salaryPayee = employee.name;
-    }
-
     return db.transaction(async (tx: Tx) => {
-      const session = await lockOpenSession(tx, data.channel, data.cajaNumber ?? 1);
+      // FOR UPDATE: concurrent withdrawals on one register serialize, so each voucher's
+      // before/after cash is exact. Session row first keeps the lock order of sales and close.
+      const session = await lockOpenSession(tx, data.channel, cajaNumber, 'update');
       if (!session) throw NoCashSessionOpenError();
+      if (data.sessionId && session.id !== data.sessionId) throw CashSessionMismatchError('registrar el movimiento');
+
+      let salaryPayee: string | null = null;
+      if (data.type === 'SALARY') {
+        // Read inside the transaction (FOR SHARE) so a concurrent rename cannot split the history.
+        const name = normalizeCashEmployeeName(data.payee ?? '');
+        const [employee] = name
+          ? await tx
+              .select({ name: schema.cashEmployees.name })
+              .from(schema.cashEmployees)
+              .where(and(eq(schema.cashEmployees.isActive, true), sql`lower(${schema.cashEmployees.name}) = lower(${name})`))
+              .limit(1)
+              .for('share')
+          : [];
+        if (!employee) throw InvalidCashMovementError('Elegí un empleado activo para registrar el pago.');
+        salaryPayee = employee.name;
+      }
 
       const payee = data.type === 'SALARY' ? salaryPayee : data.payee?.trim() || null;
       const description = data.type === 'SALARY' ? buildSalaryDescription(payee!, motivo) : motivo;
@@ -169,32 +247,11 @@ export const cashSessionService = {
         })
         .returning();
 
-      const [cashPaid] = await tx
-        .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
-        .from(schema.payments)
-        .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
-        .where(
-          and(
-            eq(schema.orders.cashSessionId, session.id),
-            ne(schema.orders.status, 'CANCELLED'),
-            eq(schema.payments.method, 'CASH'),
-          ),
-        );
-
-      const [activeMoved] = await tx
-        .select({ total: sql<string>`coalesce(sum(${schema.cashMovements.amount}), 0)` })
-        .from(schema.cashMovements)
-        .where(
-          and(
-            eq(schema.cashMovements.cashSessionId, session.id),
-            eq(schema.cashMovements.status, 'ACTIVE'),
-          ),
-        );
-
+      const { totalCash, totalMoved } = await sessionCashTotals(tx, session.id);
       const snapshot = computeMovementCashSnapshot({
         openingCash: Number(session.openingCash),
-        totalCash: Number(cashPaid?.total ?? 0),
-        totalActiveWithdrawnAfter: Number(activeMoved?.total ?? 0),
+        totalCash,
+        totalActiveWithdrawnAfter: totalMoved,
         movementAmount: data.amount,
       });
 
@@ -203,6 +260,7 @@ export const cashSessionService = {
   },
 
   async cancelMovement(userId: string, movementId: string) {
+    if (!isUuid(movementId)) throw new BusinessError('Movimiento de caja no encontrado', 404, 'CASH_MOVEMENT_NOT_FOUND');
     return db.transaction(async (tx: Tx) => {
       // Read the movement's session id unlocked, then lock in the same order as sales and
       // movements (session row first) so a concurrent close waits for this cancel.
@@ -212,24 +270,24 @@ export const cashSessionService = {
         .where(eq(schema.cashMovements.id, movementId));
       if (!ref) throw new BusinessError('Movimiento de caja no encontrado', 404, 'CASH_MOVEMENT_NOT_FOUND');
 
+      // Global lock order: CashSession -> CashMovement -> Expense (same as expenseService.cancel).
       const [session] = await tx
-        .select({ id: schema.cashSessions.id })
+        .select({ status: schema.cashSessions.status })
         .from(schema.cashSessions)
-        .where(and(eq(schema.cashSessions.id, ref.cashSessionId), eq(schema.cashSessions.status, 'OPEN')))
-        .for('share');
+        .where(eq(schema.cashSessions.id, ref.cashSessionId))
+        .for('update');
       const [movement] = await tx
         .select()
         .from(schema.cashMovements)
         .where(eq(schema.cashMovements.id, movementId))
         .for('update');
-      if (!session) throw CashMovementNotCancellableError();
-      if (movement.status === 'CANCELLED') throw CashMovementNotCancellableError();
+      if (session?.status !== 'OPEN' || movement?.status !== 'ACTIVE') throw CashMovementNotCancellableError();
 
       if (movement.expenseId) {
         await tx
           .update(schema.expenses)
           .set({ status: 'CANCELLED', updatedAt: new Date() })
-          .where(eq(schema.expenses.id, movement.expenseId));
+          .where(and(eq(schema.expenses.id, movement.expenseId), eq(schema.expenses.status, 'ACTIVE')));
       }
 
       const [updated] = await tx

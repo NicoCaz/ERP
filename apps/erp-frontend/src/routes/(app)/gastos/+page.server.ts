@@ -1,12 +1,18 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { expenseService } from '$lib/server/expenses';
+import { BusinessError } from '$lib/server/catalog';
+import { hasExactCents } from '$lib/checkout-guards';
 import { listParams } from '$lib/list-params';
 import type { PageServerLoad, Actions } from './$types';
 
 const expenseSchema = z.object({
 	category: z.enum(['FUEL', 'UTILITIES', 'RENT', 'SALARIES', 'MAINTENANCE', 'SUPPLIERS', 'OTHER']),
-	amount: z.coerce.number().positive('El monto debe ser mayor a 0'),
+	amount: z.coerce
+		.number()
+		.positive('El monto debe ser mayor a 0')
+		.max(9_999_999_999.99, 'El monto es demasiado grande')
+		.refine(hasExactCents, 'El monto admite hasta 2 decimales'),
 	description: z.string().min(3, 'La descripción debe tener al menos 3 caracteres').max(500),
 	date: z.string().optional()
 });
@@ -43,7 +49,8 @@ export const actions: Actions = {
 		try {
 			await expenseService.cancel(id);
 		} catch (err) {
-			return fail(400, { error: err instanceof Error ? err.message : 'Error al anular el gasto' });
+			if (err instanceof BusinessError) return fail(err.status, { error: err.message });
+			throw err;
 		}
 
 		redirect(303, '/gastos');

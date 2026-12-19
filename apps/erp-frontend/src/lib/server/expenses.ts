@@ -1,16 +1,22 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { db, schema } from './db';
+import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
+import { isUuid } from '$lib/checkout-guards';
+import { isValidCashAmount } from '$lib/cash-session-guards';
+import { round2 } from '$lib/utils';
 
 type ExpenseCategory = (typeof schema.expenseCategoryEnum.enumValues)[number];
 
 export const expenseService = {
   async create(data: { category: ExpenseCategory; amount: number; description: string; date?: string }) {
+    if (!isValidCashAmount(data.amount, true)) {
+      throw new BusinessError('El monto debe ser mayor a 0, con hasta 2 decimales.', 400, 'INVALID_AMOUNT');
+    }
     const [expense] = await db
       .insert(schema.expenses)
       .values({
         category: data.category,
-        amount: String(data.amount),
+        amount: String(round2(data.amount)),
         description: data.description,
         date: data.date ? new Date(data.date) : new Date(),
         status: 'ACTIVE',
@@ -39,21 +45,50 @@ export const expenseService = {
   },
 
   async cancel(id: string) {
-    const expense = await db.query.expenses.findFirst({ where: eq(schema.expenses.id, id) });
-    if (!expense) throw new BusinessError('Gasto operativo no encontrado', 404, 'EXPENSE_NOT_FOUND');
-    if (expense.status === 'CANCELLED') throw new BusinessError('El gasto operativo ya se encuentra anulado', 409, 'EXPENSE_NOT_CANCELLABLE');
+    const notFound = () => new BusinessError('Gasto operativo no encontrado', 404, 'EXPENSE_NOT_FOUND');
+    if (!isUuid(id)) throw notFound();
 
-    const [updated] = await db
-      .update(schema.expenses)
-      .set({ status: 'CANCELLED', updatedAt: new Date() })
-      .where(eq(schema.expenses.id, id))
-      .returning();
+    return db.transaction(async (tx: Tx) => {
+      // Global lock order: CashSession -> CashMovement -> Expense (same as cashSessionService.cancelMovement).
+      const [link] = await tx
+        .select({ id: schema.cashMovements.id, cashSessionId: schema.cashMovements.cashSessionId })
+        .from(schema.cashMovements)
+        .where(eq(schema.cashMovements.expenseId, id))
+        .limit(1);
 
-    await db
-      .update(schema.cashMovements)
-      .set({ status: 'CANCELLED', updatedAt: new Date() })
-      .where(and(eq(schema.cashMovements.expenseId, id), eq(schema.cashMovements.status, 'ACTIVE')));
+      if (link) {
+        const [session] = await tx
+          .select({ status: schema.cashSessions.status })
+          .from(schema.cashSessions)
+          .where(eq(schema.cashSessions.id, link.cashSessionId))
+          .for('update');
+        if (session?.status !== 'OPEN') {
+          throw new BusinessError('No se puede anular un gasto vinculado a una caja ya cerrada.', 409, 'CASH_SESSION_CLOSED');
+        }
+        await tx.select({ id: schema.cashMovements.id }).from(schema.cashMovements).where(eq(schema.cashMovements.id, link.id)).for('update');
+      }
 
-    return updated;
+      const [expense] = await tx
+        .select({ status: schema.expenses.status })
+        .from(schema.expenses)
+        .where(eq(schema.expenses.id, id))
+        .for('update');
+      if (!expense) throw notFound();
+      if (expense.status !== 'ACTIVE') throw new BusinessError('El gasto operativo ya se encuentra anulado', 409, 'EXPENSE_NOT_CANCELLABLE');
+
+      const now = new Date();
+      if (link) {
+        await tx
+          .update(schema.cashMovements)
+          .set({ status: 'CANCELLED', updatedAt: now })
+          .where(and(eq(schema.cashMovements.id, link.id), eq(schema.cashMovements.status, 'ACTIVE')));
+      }
+      const [updated] = await tx
+        .update(schema.expenses)
+        .set({ status: 'CANCELLED', updatedAt: now })
+        .where(eq(schema.expenses.id, id))
+        .returning();
+      return updated;
+    });
   },
 };
