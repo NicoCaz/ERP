@@ -65,7 +65,7 @@
 	async function closeSession() {
 		if (isClosing || isLoadingSummary) return;
 		const amount = Number(closingCashInput);
-		if (!closingCashInput.trim() || !Number.isFinite(amount) || amount < 0) {
+		if (!String(closingCashInput ?? "").trim() || !Number.isFinite(amount) || amount < 0) {
 			closeError = 'Por favor ingresá el total de efectivo que contaste.';
 			return;
 		}
@@ -80,7 +80,7 @@
 			await posService.closeCashSession({
 				closingCash: amount, channel, cajaNumber,
 				sessionId: closeSummary?.sessionId, expectedCash: closeSummary?.expectedCash
-			 });
+			});
 			onclosed();
 		} catch (err) {
 			closeError = err instanceof Error ? err.message : 'Error al cerrar la caja.';
@@ -215,7 +215,7 @@
 										step="1"
 										placeholder="0"
 										bind:value={billCounts[denom]}
-										oninput={updateFromBillCounter}
+										oninput={() => queueMicrotask(updateFromBillCounter)}
 										class="w-14 text-right font-bold border-b border-gray-300 focus:border-blue-500 focus:outline-none"
 									/>
 								</div>
