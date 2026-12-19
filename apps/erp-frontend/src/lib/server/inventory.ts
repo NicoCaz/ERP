@@ -75,7 +75,8 @@ export const inventoryService = {
     reference?: string,
     userId?: string,
   ): Promise<void> {
-    for (const item of aggregateStockItems(items)) {
+    // Lowercase ids so mixed-case UUIDs aggregate and sort into the same lock order as everyone else.
+    for (const item of aggregateStockItems(items.map((i) => ({ ...i, productId: i.productId.toLowerCase() })))) {
       const inv = await lockInventory(tx, item.productId);
       const deducted = computeAvailableDeduction(inv?.quantity, item.quantity);
       if (!inv || deducted <= 0) continue;
@@ -108,7 +109,10 @@ export const inventoryService = {
     userId?: string,
     receiptId?: string,
   ): Promise<void> {
-    const sorted = [...items].sort((a, b) => (a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0));
+    // Lowercase ids so mixed-case UUIDs sort into the same lock order as decrementStock.
+    const sorted = items
+      .map((i) => ({ ...i, productId: i.productId.toLowerCase() }))
+      .sort((a, b) => (a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0));
     for (const item of sorted) {
       const inv = await lockInventory(tx, item.productId, true);
 

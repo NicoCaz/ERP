@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { reportEvent } from './observability';
+import { sanitizeClientErrorCode, sanitizeClientRoutePattern } from '$lib/observability-sanitize';
 
 const MAX_BODY_BYTES = 2048;
 const RATE_LIMIT = 20;
@@ -9,7 +10,7 @@ const clientErrorSchema = z
 	.object({
 		routePattern: z.string().max(120),
 		status: z.number().int().min(100).max(599).optional(),
-		// Same shape extractSafeErrorCode produces: no free text can ride along.
+		// Mapped to the closed client list below; the regex only rejects free text early.
 		errorCode: z.string().max(64).regex(/^[A-Za-z0-9_]+$/).optional()
 	})
 	.strict();
@@ -74,9 +75,9 @@ export async function handleClientErrorReport(request: Request, url: URL, userId
 		event: 'client_error',
 		requestId,
 		host: url.hostname,
-		routePattern: parsed.data.routePattern,
+		routePattern: sanitizeClientRoutePattern(parsed.data.routePattern),
 		status: parsed.data.status,
-		errorCode: parsed.data.errorCode
+		errorCode: parsed.data.errorCode === undefined ? undefined : sanitizeClientErrorCode(parsed.data.errorCode)
 	});
 	return new Response(null, { status: 204 });
 }

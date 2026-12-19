@@ -17,7 +17,7 @@ export function isValidCashAmount(value: unknown, positive = false): value is nu
 	return (
 		typeof value === 'number' &&
 		hasExactCents(value) &&
-		(positive ? value > 0 : value >= 0) &&
+		(positive ? toCents(value) >= 1 : value >= 0) &&
 		value <= MAX_CASH_AMOUNT
 	);
 }

@@ -1,7 +1,15 @@
 // Run: node --test src/lib/observability-sanitize.test.ts (Node >= 22.6)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractSafeErrorCode, sanitizeObservabilityEvent } from './observability-sanitize.ts';
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+	ALLOWED_ROUTE_PATTERNS,
+	extractSafeErrorCode,
+	sanitizeClientErrorCode,
+	sanitizeClientRoutePattern,
+	sanitizeObservabilityEvent
+} from './observability-sanitize.ts';
 
 describe('sanitizeObservabilityEvent', () => {
 	it('keeps allowlisted fields and drops everything else', () => {
@@ -38,9 +46,24 @@ describe('sanitizeObservabilityEvent', () => {
 	});
 
 	it('caps strings at 120 characters', () => {
-		const out = sanitizeObservabilityEvent({ event: 'e'.repeat(500), routePattern: '/' + 'r'.repeat(500) });
-		assert.equal(out.event?.length, 120);
-		assert.equal(out.routePattern?.length, 120);
+		assert.equal(sanitizeObservabilityEvent({ event: 'e'.repeat(500) }).event?.length, 120);
+	});
+
+	it('maps any routePattern that is not a known route id to unmatched, for every source', () => {
+		for (const source of ['server', 'client', 'db', 'arca']) {
+			assert.equal(sanitizeObservabilityEvent({ source, routePattern: '/clients/demo@example.invalid' }).routePattern, 'unmatched');
+		}
+		assert.equal(sanitizeObservabilityEvent({ routePattern: '/' + 'r'.repeat(500) }).routePattern, 'unmatched');
+	});
+
+	it('keeps known route ids and client codes, replaces free client codes', () => {
+		assert.deepEqual(
+			sanitizeObservabilityEvent({ source: 'client', routePattern: '/(app)/clientes/[id]', errorCode: 'TypeError' }),
+			{ source: 'client', routePattern: '/(app)/clientes/[id]', errorCode: 'TypeError' }
+		);
+		assert.equal(sanitizeObservabilityEvent({ source: 'client', errorCode: '20123456789' }).errorCode, 'CLIENT_ERROR');
+		// Server codes (SQLSTATE, BusinessError) are not restricted to the client list.
+		assert.equal(sanitizeObservabilityEvent({ source: 'server', errorCode: '23505' }).errorCode, '23505');
 	});
 
 	it('drops invalid enum values and non-finite numbers', () => {
@@ -68,5 +91,31 @@ describe('extractSafeErrorCode', () => {
 		assert.equal(extractSafeErrorCode({ code: 'duplicate key "User_pkey"', name: 'bad name with spaces' }), 'UNKNOWN_ERROR');
 		assert.equal(extractSafeErrorCode('boom'), 'UNKNOWN_ERROR');
 		assert.equal(extractSafeErrorCode(undefined), 'UNKNOWN_ERROR');
+	});
+});
+
+describe('client sanitizers', () => {
+	it('sanitizeClientRoutePattern keeps only known route ids', () => {
+		assert.equal(sanitizeClientRoutePattern('/clients/demo@example.invalid'), 'unmatched');
+		assert.equal(sanitizeClientRoutePattern('/(app)/clientes/[id]'), '/(app)/clientes/[id]');
+		assert.equal(sanitizeClientRoutePattern(undefined), 'unmatched');
+	});
+
+	it('sanitizeClientErrorCode keeps only the closed client list', () => {
+		assert.equal(sanitizeClientErrorCode('20123456789'), 'CLIENT_ERROR');
+		assert.equal(sanitizeClientErrorCode('TypeError'), 'TypeError');
+		assert.equal(sanitizeClientErrorCode('CLIENT_HTTP_5XX'), 'CLIENT_HTTP_5XX');
+		assert.equal(sanitizeClientErrorCode(42), 'CLIENT_ERROR');
+	});
+
+	it('ALLOWED_ROUTE_PATTERNS lists every route under src/routes', () => {
+		const routesDir = fileURLToPath(new URL('../routes', import.meta.url));
+		const routeFile = /^\+(page\.svelte|page\.ts|page\.server\.ts|server\.ts)$/;
+		const ids = new Set(
+			readdirSync(routesDir, { recursive: true, encoding: 'utf8' })
+				.filter((f) => routeFile.test(f.split(/[\\/]/).pop() ?? ''))
+				.map((f) => '/' + f.split(/[\\/]/).slice(0, -1).join('/'))
+		);
+		for (const id of ids) assert.ok(ALLOWED_ROUTE_PATTERNS.has(id), `missing route id ${id}`);
 	});
 });

@@ -31,6 +31,11 @@ describe('isValidCashAmount', () => {
 	it('rejects negatives, fractions of a cent, overflow and non-numbers', () => {
 		for (const v of [-0.01, 1.005, 10_000_000_000, NaN, Infinity, '10']) assert.equal(isValidCashAmount(v), false, String(v));
 	});
+
+	it('rejects positive amounts that round to zero cents', () => {
+		assert.equal(isValidCashAmount(1e-7, true), false);
+		assert.equal(isValidCashAmount(0.01, true), true);
+	});
 });
 
 describe('hasExpectedCashChanged', () => {
