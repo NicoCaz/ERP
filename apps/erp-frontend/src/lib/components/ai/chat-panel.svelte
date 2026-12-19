@@ -130,6 +130,23 @@
 		}
 	});
 
+	function chatBody(history: Msg[]) {
+		const payload = history.flatMap((message) => {
+			if (message.role === 'tool' || !message.content?.trim()) return [];
+			const { role, content } = message;
+			return [{ role, content: role === 'assistant' ? content.slice(0, 4000) : content }];
+		}).slice(-30);
+
+		const encoder = new TextEncoder();
+		let body = JSON.stringify({ messages: payload });
+		while (encoder.encode(body).length > 65536) {
+			if (payload.length <= 1) throw new Error('El mensaje es demasiado largo.');
+			payload.shift();
+			body = JSON.stringify({ messages: payload });
+		}
+		return body;
+	}
+
 	async function send(overrideText?: string): Promise<string> {
 		const text = (overrideText !== undefined ? overrideText : input).trim();
 		if (!text || loading) return '';
@@ -157,7 +174,7 @@
 				method: 'POST',
 				signal: controller.signal,
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ messages: newHistory })
+				body: chatBody(newHistory)
 			});
 
 			if (!res.ok || !res.body) {

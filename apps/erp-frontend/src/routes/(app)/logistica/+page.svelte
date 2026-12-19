@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { SubmitFunction } from '@sveltejs/kit';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import { todayInArgentina } from '$lib/pos-invoicing';
@@ -19,9 +20,15 @@
 	// El paginado de hojas de ruta es server-side.
 	let { data, form } = $props();
 
-	let activeTab = $state<'routes' | 'drivers'>(page.url.searchParams.get('tab') === 'drivers' ? 'drivers' : 'routes');
+	const activeTab = $derived(page.url.searchParams.get('tab') === 'drivers' ? 'drivers' : 'routes');
 	let showCreateRoute = $state(false);
 	let showCreateDriver = $state(false);
+
+	function selectTab(tab: 'routes' | 'drivers') {
+		const url = new URL(page.url);
+		url.searchParams.set('tab', tab);
+		goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+	}
 
 	const today = todayInArgentina();
 
@@ -63,14 +70,14 @@
 <div class="flex space-x-2 border-b mb-6">
 	<button
 		class="px-4 py-2 font-semibold text-sm border-b-2 transition-colors {activeTab === 'routes' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}"
-		onclick={() => { activeTab = 'routes'; showCreateRoute = false; }}
+		onclick={() => { selectTab('routes'); showCreateRoute = false; }}
 	>
 		<TruckIcon class="inline-block mr-1 h-4 w-4" />
 		Hojas de Ruta
 	</button>
 	<button
 		class="px-4 py-2 font-semibold text-sm border-b-2 transition-colors {activeTab === 'drivers' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}"
-		onclick={() => { activeTab = 'drivers'; showCreateDriver = false; }}
+		onclick={() => { selectTab('drivers'); showCreateDriver = false; }}
 	>
 		<UserIcon class="inline-block mr-1 h-4 w-4" />
 		Repartidores

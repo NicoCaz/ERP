@@ -113,7 +113,7 @@
 	let barcodeError = $state(false);
 	let enterPending = false;
 	let confirmClear = $state(false);
-	let cashReceived = $state<number>();
+	let cashReceived = $state('');
 	const cart = new Cart<B2BProduct, CartItem>(salesService.searchB2BProducts, (results, query) => {
 		if (isBarcodeQuery(query) && !results.length) {
 			barcodeError = true;
@@ -181,13 +181,23 @@
 		if (!selectedClient || cart.items.length === 0) return;
 		saleError = '';
 		payMethod = 'CASH';
-		cashReceived = undefined;
+		cashReceived = '';
 		emitInvoice = false;
 		showPayModal = true;
 	}
 
+	const totalCents = $derived(Math.round(cart.total * 100));
+	const tenderCents = $derived(cashReceived === '' ? totalCents : Math.round(Number(cashReceived.replace(',', '.')) * 100));
+	const cashError = $derived.by(() => {
+		if (payMethod !== 'CASH' || cashReceived === '') return '';
+		if (!/^\d+(?:[.,]\d{1,2})?$/.test(cashReceived) || !Number.isSafeInteger(tenderCents)) {
+			return 'Ingresá un monto válido.';
+		}
+		return tenderCents < totalCents ? 'El efectivo recibido es menor al total.' : '';
+	});
+
 	async function confirmSale() {
-		if (isSaving || !selectedClient || cart.items.length === 0) return;
+		if (isSaving || cashError || !selectedClient || cart.items.length === 0) return;
 		isSaving = true;
 		saleError = '';
 
@@ -533,10 +543,14 @@
 				{#if payMethod === 'CASH'}
 					<label for="cash" class="text-sm">Paga con</label>
 					<div class="flex gap-2">
-						<input id="cash" type="number" step="any" placeholder="Exacto" bind:value={cashReceived} class="w-full rounded border p-2 tabular-nums" />
-						<button type="button" onclick={() => cashReceived = round2(cart.total)}>Exacto</button>
+						<input id="cash" type="text" inputmode="decimal" aria-invalid={!!cashError} placeholder="Exacto" bind:value={cashReceived} class="w-full rounded border p-2 tabular-nums" />
+						<button type="button" onclick={() => cashReceived = String(totalCents / 100)}>Exacto</button>
 					</div>
-					<p class="mb-4 tabular-nums">Vuelto {formatMoney(Math.max(0, (cashReceived ?? cart.total) - cart.total))}</p>
+					{#if cashError}
+						<p role="alert" class="mb-4 text-sm text-red-600">{cashError}</p>
+					{:else}
+						<p class="mb-4 tabular-nums">Vuelto {formatMoney((tenderCents - totalCents) / 100)}</p>
+					{/if}
 				{/if}
 
 				{#if invoice === 'optional'}
@@ -556,7 +570,7 @@
 
 				<button
 					type="submit"
-					disabled={isSaving}
+					disabled={isSaving || !!cashError}
 					class="mt-4 w-full rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-40"
 				>
 					{isSaving ? 'Registrando...' : 'Confirmar'}
