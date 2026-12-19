@@ -9,6 +9,7 @@ import {
 	buildImportKey,
 	defaultRequestId,
 	executeRowImport,
+	extractOdsContentXml,
 	findCandidateDebtors,
 	markRowEdited,
 	parseOdsBytes,
@@ -231,6 +232,14 @@ describe('parseOdsBytes', () => {
 		const xmlOnlyHoja2 = SAMPLE_ODS_XML.replace('table:name="Hoja1"', 'table:name="OtraHoja"');
 		const ods = buildZip([{ name: 'content.xml', content: xmlOnlyHoja2, deflate: false }]);
 		await assert.rejects(() => parseOdsBytes(ods), /No se encontró la hoja "Hoja1"/);
+	});
+
+	it('rejects oversized stored and deflated ODS content.xml payloads', async () => {
+		const big = 'A'.repeat(1024);
+		const stored = buildZip([{ name: 'content.xml', content: big, deflate: false }]);
+		const deflated = buildZip([{ name: 'content.xml', content: big, deflate: true }]);
+		await assert.rejects(() => extractOdsContentXml(stored, 512), /tamaño máximo/);
+		await assert.rejects(() => extractOdsContentXml(deflated, 512), /tamaño máximo/);
 	});
 });
 

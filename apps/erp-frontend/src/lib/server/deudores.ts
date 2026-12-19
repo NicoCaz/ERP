@@ -83,9 +83,16 @@ async function lockDebtor(tx: Tx, clientId: string) {
   return client;
 }
 
-async function createClient(tx: Tx, a: Extract<DebtorAction, { action: 'CREATE' }>, now: Date) {
+async function createClient(
+  tx: Tx,
+  a: Extract<DebtorAction, { action: 'CREATE' }>,
+  now: Date,
+): Promise<{ clientId: string; replayed: boolean }> {
   // ponytail: lock global de altas; alcanza para el volumen de un local, por nombre si algún día pesa.
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('deudores:create'))`);
+  // Re-check bajo lock: el reintento concurrente con la misma clave devuelve el alta ya hecha.
+  const replay = await findReplay(tx, a);
+  if (replay) return { clientId: replay, replayed: true };
   const [duplicate] = await tx
     .select({ id: schema.clients.id })
     .from(schema.clients)
@@ -123,7 +130,7 @@ async function createClient(tx: Tx, a: Extract<DebtorAction, { action: 'CREATE' 
       updatedAt: now,
     })
     .returning({ id: schema.clients.id });
-  return row.id;
+  return { clientId: row.id, replayed: false };
 }
 
 async function apply(
@@ -133,7 +140,7 @@ async function apply(
   cashSessionId: string | null,
 ): Promise<{ clientId: string; replayed: boolean }> {
   const now = new Date();
-  if (a.action === 'CREATE') return { clientId: await createClient(tx, a, now), replayed: false };
+  if (a.action === 'CREATE') return createClient(tx, a, now);
 
   await lockDebtor(tx, a.clientId);
   // Re-check bajo lock del cliente: el reintento concurrente que perdió la carrera devuelve lo ya hecho.

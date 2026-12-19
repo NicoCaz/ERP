@@ -159,11 +159,13 @@ function readUint32LE(view: DataView, offset: number): number {
 	return view.getUint32(offset, true);
 }
 
+const MAX_ODS_XML_BYTES = 20 * 1024 * 1024;
+
 /**
  * Extrae `content.xml` de un archivo `.ods` (contenedor ZIP estándar).
  * Lee el Central Directory para soportar entradas con data descriptor.
  */
-export async function extractOdsContentXml(bytes: Uint8Array): Promise<string> {
+export async function extractOdsContentXml(bytes: Uint8Array, maxXmlBytes = MAX_ODS_XML_BYTES): Promise<string> {
 	if (bytes.byteLength < 22) {
 		throw new Error('El archivo ODS está vacío o dañado.');
 	}
@@ -224,6 +226,9 @@ export async function extractOdsContentXml(bytes: Uint8Array): Promise<string> {
 
 		const payload = new Uint8Array(bytes.subarray(dataStart, dataEnd));
 		if (compressionMethod === 0) {
+			if (payload.byteLength > maxXmlBytes) {
+				throw new Error('El archivo ODS supera el tamaño máximo permitido.');
+			}
 			return decoder.decode(payload);
 		}
 		if (compressionMethod === 8) {
@@ -236,7 +241,26 @@ export async function extractOdsContentXml(bytes: Uint8Array): Promise<string> {
 					controller.close();
 				}
 			}).pipeThrough(new DecompressionStream('deflate-raw'));
-			return await new Response(stream).text();
+			const reader = stream.getReader();
+			const chunks: Uint8Array[] = [];
+			let total = 0;
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				total += value.byteLength;
+				if (total > maxXmlBytes) {
+					await reader.cancel();
+					throw new Error('El archivo ODS supera el tamaño máximo permitido.');
+				}
+				chunks.push(value);
+			}
+			const out = new Uint8Array(total);
+			let pos = 0;
+			for (const chunk of chunks) {
+				out.set(chunk, pos);
+				pos += chunk.byteLength;
+			}
+			return decoder.decode(out);
 		}
 		throw new Error(`Método de compresión ZIP no soportado en ODS (${compressionMethod}).`);
 	}

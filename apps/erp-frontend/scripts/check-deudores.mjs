@@ -77,12 +77,19 @@ const pos = (body) => call(caja, 'POST', cashier, { body: { ...register, ...body
 const adm = (body) => call(admin, 'POST', owner, { body });
 const req = () => randomUUID();
 
-// 1. Quick create, idempotent replay, no silent merge.
+// 1. Quick create, sequential + concurrent idempotent replay, no silent merge.
 const createReq = req();
 const created = await pos({ action: 'CREATE', clientRequestId: createReq, name: `Cliente ${suffix}`, alias: `ali${suffix}` });
 assert.equal(created.status, 200, JSON.stringify(created.body));
 const clientId = created.body.clientId;
 assert.deepEqual(await pos({ action: 'CREATE', clientRequestId: createReq, name: `Cliente ${suffix}`, alias: `ali${suffix}` }), created);
+const concurrentCreateReq = req();
+const [c1, c2] = await Promise.all([
+	pos({ action: 'CREATE', clientRequestId: concurrentCreateReq, name: `Conc ${suffix}`, alias: `conc${suffix}` }),
+	pos({ action: 'CREATE', clientRequestId: concurrentCreateReq, name: `Conc ${suffix}`, alias: `conc${suffix}` })
+]);
+assert.equal(c1.status, 200, JSON.stringify(c1.body));
+assert.deepEqual(c2, c1);
 const dup = await pos({ action: 'CREATE', clientRequestId: req(), name: ` cliente ${suffix} `, alias: `ALI${suffix}` });
 assert.equal(dup.status, 409);
 assert.match(dup.body.message, /Ya existe/);
