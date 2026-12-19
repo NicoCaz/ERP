@@ -20,8 +20,11 @@
 
 	let { channel, cajaNumber = 1, onclose, onclosed }: Props = $props();
 
+	let pinnedSessionId: string | undefined;
 	let closeSummary = $state<SessionSummary | null>(null);
 	let closingCashInput = $state('');
+	let step = $state<'count' | 'review'>('count');
+	let summaryError = $state(false);
 	let closeError = $state('');
 	let isLoadingSummary = $state(true);
 	let isClosing = $state(false);
@@ -53,32 +56,44 @@
 	}
 
 	async function loadSummary() {
+		isLoadingSummary = true;
 		closeSummary = await posService.getSessionSummary(channel, cajaNumber).catch(() => null);
+		if (closeSummary?.sessionId) {
+			if (pinnedSessionId && pinnedSessionId !== closeSummary.sessionId) {
+				resetBillCounter();
+				step = 'count';
+				closeError = 'La sesión anterior ya cerró y hay un turno nuevo abierto. Volvé a contar el efectivo del turno actual.';
+			}
+			pinnedSessionId = closeSummary.sessionId;
+		}
+		summaryError = !closeSummary;
 		isLoadingSummary = false;
 	}
 	void loadSummary();
 
 	async function closeSession() {
-		if (isClosing) return;
-		const amount = parseFloat(closingCashInput);
-		if (isNaN(amount) || amount < 0) {
+		if (isClosing || isLoadingSummary) return;
+		const amount = Number(closingCashInput);
+		if (!String(closingCashInput ?? "").trim() || !Number.isFinite(amount) || amount < 0) {
 			closeError = 'Por favor ingresá el total de efectivo que contaste.';
 			return;
 		}
-		// Same 0.01 tolerance as the "¡Caja perfecta!" indicator.
-		const diff = closeSummary ? amount - closeSummary.expectedCash : 0;
-		if (
-			Math.abs(diff) >= 0.01 &&
-			!confirm(`${diff < 0 ? 'Faltan' : 'Sobran'} ${formatMoney(Math.abs(diff))} en el cajón. ¿Cerrar la caja igual?`)
-		)
+		if (step === 'count') {
+			closeError = '';
+			step = 'review';
 			return;
+		}
 		isClosing = true;
 		closeError = '';
 		try {
-			await posService.closeCashSession({ closingCash: amount, channel, cajaNumber });
+			await posService.closeCashSession({
+				closingCash: amount, channel, cajaNumber,
+				sessionId: pinnedSessionId, expectedCash: closeSummary?.expectedCash
+			});
 			onclosed();
 		} catch (err) {
 			closeError = err instanceof Error ? err.message : 'Error al cerrar la caja.';
+			await loadSummary();
 		} finally {
 			isClosing = false;
 		}
@@ -107,7 +122,14 @@
 
 		{#if isLoadingSummary}
 			<p class="py-12 text-center text-base text-gray-500 animate-pulse">Cargando cuentas de la caja...</p>
-		{:else if closeSummary}
+		{:else if summaryError}
+			<div role="alert" class="mb-3 rounded bg-red-50 p-3 text-red-700">
+				No se pudo cargar el resumen. Podés cerrar solo con el efectivo contado.
+				<button disabled={isClosing} class="underline" onclick={loadSummary}>Reintentar carga</button>
+			</div>
+		{/if}
+
+		{#if step === 'review' && closeSummary && !isLoadingSummary}
 			<!-- TARJETA PRINCIPAL: EL NÚMERO CLAVE QUE BUSCA -->
 			<div class="mb-4 rounded-xl border-2 border-blue-100 bg-blue-50/40 p-4 text-center">
 				<span class="text-xs font-bold uppercase tracking-wider text-blue-900/70">
@@ -164,6 +186,9 @@
 				{/if}
 			</div>
 
+		{/if}
+
+		{#if step === 'count'}
 			<!-- INGRESO DEL EFECTIVO CONTADO -->
 			<div class="rounded-xl border p-4 bg-white shadow-xs">
 				<div class="flex items-center justify-between mb-2">
@@ -199,7 +224,7 @@
 										step="1"
 										placeholder="0"
 										bind:value={billCounts[denom]}
-										oninput={updateFromBillCounter}
+										oninput={() => queueMicrotask(updateFromBillCounter)}
 										class="w-14 text-right font-bold border-b border-gray-300 focus:border-blue-500 focus:outline-none"
 									/>
 								</div>
@@ -217,12 +242,15 @@
 					onkeydown={(e) => e.key === 'Enter' && closeSession()}
 				/>
 
-				<!-- SEMÁFORO VISUAL HUMANO Y GIGANTE -->
-				{#if closeSummary && closingCashInput}
-					{@const counted = parseFloat(closingCashInput)}
-					{@const diff = counted - closeSummary.expectedCash}
+			</div>
+		{:else}
+			<div class="rounded-xl border p-4">
+				<strong>Contado: {formatMoney(Number(closingCashInput))}</strong>
+				{#if closeSummary && !isLoadingSummary}
+					{@const counted = Number(closingCashInput)}
+					{@const diffCents = Math.round(counted * 100) - Math.round(closeSummary.expectedCash * 100)}
 					<div class="mt-3">
-						{#if Math.abs(diff) < 0.01}
+						{#if diffCents === 0}
 							<div class="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-800">
 								<CheckCircleIcon class="size-6 text-emerald-600 shrink-0" />
 								<div>
@@ -230,11 +258,11 @@
 									<p class="text-xs text-emerald-700">El dinero contado coincide exacto con lo registrado.</p>
 								</div>
 							</div>
-						{:else if diff < 0}
+						{:else if diffCents < 0}
 							<div class="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-rose-800">
 								<AlertTriangleIcon class="size-6 text-rose-600 shrink-0" />
 								<div>
-									<p class="font-black text-base">Faltan {formatMoney(Math.abs(diff))} en el cajón</p>
+									<p class="font-black text-base">Faltan {formatMoney(-diffCents / 100)} en el cajón</p>
 									<p class="text-xs text-rose-700">
 										Revisá si pagaste algún gasto, flete o retiro que no quedó anotado.
 									</p>
@@ -244,7 +272,7 @@
 							<div class="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3.5 text-blue-800">
 								<CheckCircleIcon class="size-6 text-blue-600 shrink-0" />
 								<div>
-									<p class="font-black text-base">Sobran {formatMoney(diff)} en el cajón</p>
+									<p class="font-black text-base">Sobran {formatMoney(diffCents / 100)} en el cajón</p>
 									<p class="text-xs text-blue-700">Tenés más efectivo físico que el teórico registrado.</p>
 								</div>
 							</div>
@@ -263,18 +291,19 @@
 		<div class="mt-5 flex gap-2.5">
 			<button
 				type="button"
-				onclick={onclose}
+				disabled={isClosing}
+				onclick={() => step === 'count' ? onclose() : (step = 'count')}
 				class="flex-1 rounded-xl bg-gray-100 py-3 text-sm font-bold text-gray-700 hover:bg-gray-200 transition-colors"
 			>
-				Volver a la venta
+				{step === 'count' ? 'Volver a la venta' : 'Corregir conteo'}
 			</button>
 			<button
 				type="button"
 				onclick={closeSession}
-				disabled={isClosing}
+				disabled={isClosing || isLoadingSummary}
 				class="flex-1 rounded-xl bg-red-600 py-3 text-base font-black text-white hover:bg-red-700 transition-colors shadow-sm disabled:opacity-40"
 			>
-				{isClosing ? 'Cerrando...' : 'Confirmar Cierre de Caja'}
+				{step === 'count' ? 'Revisar arqueo' : isClosing ? 'Cerrando...' : 'Confirmar Cierre de Caja'}
 			</button>
 		</div>
 	</Dialog.Content>

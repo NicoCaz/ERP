@@ -9,6 +9,7 @@ export class Cart<P extends { id: string }, L extends Line<P>> {
 	/** Suma a precio de línea, sin ofertas. */
 	total = $derived(this.items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0));
 
+	#requestSeq = 0;
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#fetch: (query: string) => Promise<P[]>;
 	#onResults?: (results: P[], query: string) => void;
@@ -21,31 +22,38 @@ export class Cart<P extends { id: string }, L extends Line<P>> {
 
 	debounceSearch(delay = 200) {
 		clearTimeout(this.#timer);
+		const seq = ++this.#requestSeq;
 		const query = this.query.trim();
 		this.#timer = setTimeout(async () => {
 			if (!query) {
+				this.isSearching = false;
 				this.results = [];
 				return;
 			}
 			this.isSearching = true;
 			try {
-				this.results = await this.#fetch(query);
+				const results = await this.#fetch(query);
+				if (seq !== this.#requestSeq || query !== this.query.trim()) return;
+				this.results = results;
 				this.#onResults?.(this.results, query);
 			} catch {
+				if (seq !== this.#requestSeq) return;
 				this.results = [];
 			} finally {
-				this.isSearching = false;
+				if (seq === this.#requestSeq) this.isSearching = false;
 			}
 		}, delay);
 	}
 
 	/** Suma uno si el producto ya está; si no, agrega `line`. Limpia el buscador. */
-	add(product: P, line: L) {
+	add(product: P, line: L, clearOnlyIfQuery?: string) {
 		const existing = this.items.find((i) => i.product?.id === product.id);
 		if (existing) existing.quantity += 1;
 		else this.items.push(line);
-		this.query = '';
-		this.results = [];
+		if (clearOnlyIfQuery === undefined || this.query.trim() === clearOnlyIfQuery) {
+			this.query = '';
+			this.results = [];
+		}
 	}
 
 	setQuantity(index: number, qty: number) {

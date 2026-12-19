@@ -9,6 +9,7 @@
 		type PosSaleItem,
 		type PosPayment
 	} from '$lib/services/pos.service';
+	import ConfirmDialog from '$lib/components/confirm-dialog.svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import CajaMovementModal from '$lib/components/caja/caja-movement-modal.svelte';
 	import CajaMovementTicket from '$lib/components/caja/caja-movement-ticket.svelte';
@@ -111,6 +112,8 @@
 	// Sin precio mayorista cargado: se cobra el minorista, pero el cajero tiene que verlo.
 	const missingWholesale = (p: PosProduct | null) => wholesale && !!p && Number(p.wholesalePrice) <= 0;
 	// Last query whose search resolved, and an Enter pressed before it resolved.
+	let barcodeError = $state('');
+	let barcodeTimer: ReturnType<typeof setTimeout>;
 	let resolvedQuery = '';
 	let enterPending = false;
 	const cart = new Cart<PosProduct, CartItem>(posService.searchProducts, (results, query) => {
@@ -118,7 +121,13 @@
 		const pending = enterPending;
 		enterPending = false;
 		// Escáner: un barcode con un único resultado se agrega solo.
-		if (isBarcodeQuery(query) && results.length === 1 && !consultarPrecio) addToCart(results[0]);
+		if (isBarcodeQuery(query) && results.length === 1 && !consultarPrecio) addToCart(results[0], query);
+		else if (isBarcodeQuery(query) && results.length === 0) {
+			searchInputEl?.select();
+			barcodeError = `Código no encontrado: ${query}`;
+			clearTimeout(barcodeTimer);
+			barcodeTimer = setTimeout(() => (barcodeError = ''), 4000);
+		}
 		else if (consultarPrecio) searchInputEl?.select();
 		else if (pending && query === cart.query.trim()) addEnterTarget();
 	});
@@ -365,12 +374,12 @@
 		setTimeout(() => document.querySelector(`[data-line-id="${id}"]`)?.scrollIntoView({ block: 'nearest' }));
 	}
 
-	function addToCart(product: PosProduct) {
+	function addToCart(product: PosProduct, clearOnlyIfQuery?: string) {
 		if (consultarPrecio) return;
 		cart.add(product, {
 			product, quantity: 1, description: product.name, unitPrice: linePrice(product),
 			wholesale: wholesale && Number(product.wholesalePrice) > 0
-		});
+		}, clearOnlyIfQuery);
 		showAdded(product.id);
 		focusSearch();
 	}
@@ -455,7 +464,22 @@
 		montoAmount = '';
 	}
 
-	function clearCart() { cart.clear(); saleKey = null; focusSearch(); }
+	let confirmClear = $state(false);
+	const dialogOpen = $derived(confirmClear || showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal);
+	$effect(() => {
+		if (session && !dialogOpen && !showTicket && !activeMovementVoucher) searchInputEl?.focus();
+	});
+
+	function clearCart() {
+		if (cart.items.length > 1 && !confirmClear) {
+			confirmClear = true;
+			return;
+		}
+		confirmClear = false;
+		cart.clear();
+		saleKey = null;
+		focusSearch();
+	}
 
 	function focusSearch() { setTimeout(() => searchInputEl?.focus(), 50); }
 
@@ -552,9 +576,7 @@
 		if (e.defaultPrevented) return;
 		// F keys never reach the browser (F5 would reload and drop the cart), even with a dialog open.
 		if (/^F\d+$/.test(e.key)) e.preventDefault();
-		if (
-			showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal
-		) return;
+		if (dialogOpen) return;
 		if (activeMovementVoucher) {
 			if (e.key === 'Escape') { e.preventDefault(); closeMovementVoucher(); }
 			return;
@@ -705,8 +727,10 @@
 					<SearchIcon class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
 					<input bind:this={searchInputEl} type="text"
 						placeholder={consultarPrecio ? 'Escaneá o buscá para consultar precio...' : 'Escaneá código de barras o buscá producto / promo...'}
-						bind:value={cart.query}
-						oninput={() => {
+						value={cart.query}
+						oninput={(e) => {
+							cart.query = e.currentTarget.value;
+							barcodeError = '';
 							enterPending = false;
 							if (consultarPrecio) {
 								const q = cart.query.trim();
@@ -715,8 +739,8 @@
 							cart.debounceSearch(isBarcodeQuery(cart.query.trim()) ? 50 : 200);
 						}}
 						onkeydown={handleSearchKeydown}
-						class="w-full rounded-lg border bg-gray-50 py-3 pl-10 pr-4 text-sm focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-200 focus:outline-none {consultarPrecio ? 'border-amber-300' : ''}"
-						autofocus />
+						class="w-full rounded-lg border bg-gray-50 py-3 pl-10 pr-4 text-sm focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-200 focus:outline-none {consultarPrecio ? 'border-amber-300' : ''}" />
+					{#if barcodeError}<p role="alert" class="mt-1 font-semibold text-red-700">{barcodeError}</p>{/if}
 				</div>
 				<p class="mt-1.5 text-[11px] text-gray-400">
 					Enter=agregar · F2=cobrar · F3=consultar precio · F4=temporal · F5=tickets · F6=retiro · F7=resúmenes · F8=limpiar · F9=mayorista · F1=atajos
@@ -882,6 +906,9 @@
 									<td class="max-w-0 px-3 py-1">
 										<div class="flex items-center gap-1.5">
 											<span class="truncate font-medium text-gray-900" title={item.description}>{item.description}</span>
+											{#if item.product && item.product.stock > 0 && item.quantity > item.product.stock}
+												<span class="shrink-0 rounded bg-amber-100 px-1 text-xs font-semibold text-amber-900">Stock: {item.product.stock}</span>
+											{/if}
 											{#if !item.product}<span class="shrink-0 text-xs text-amber-500">(temporal)</span>{/if}
 											{#if item.product}
 												<button
@@ -985,6 +1012,10 @@
 	</div>
 
 	<!-- ===================== MODAL COBRAR ===================== -->
+	<ConfirmDialog open={confirmClear} title="¿Limpiar carrito?"
+		description="Se quitarán todos los productos del ticket." confirmLabel="Limpiar"
+		onconfirm={clearCart} oncancel={() => { confirmClear = false; focusSearch(); }} />
+
 	<Dialog.Root bind:open={showPayModal}>
 		<Dialog.Content class="block p-6 sm:max-w-md" onOpenAutoFocus={focusCashInput} onCloseAutoFocus={refocusSearch}>
 			<Dialog.Title class="mb-4 text-lg font-bold">Cobrar{#if wholesale}<span class="ml-2 rounded bg-amber-100 px-2 py-0.5 text-sm text-amber-800">Mayorista</span>{/if}</Dialog.Title>
@@ -1015,8 +1046,19 @@
 					<div class="space-y-3">
 						<div>
 							<label for="pay-cash-input" class="mb-1 block text-xs font-medium text-gray-500">Cliente paga con</label>
-							<MoneyInput id="pay-cash-input" bind:value={cashReceived} bind:ref={cashInput} min="0"
-								class="py-3 text-lg font-bold focus:ring-2 focus:ring-blue-200" />
+							<div class="flex items-center gap-2">
+								<MoneyInput id="pay-cash-input" bind:value={cashReceived} bind:ref={cashInput} min="0"
+									onkeydown={(e) => {
+										if (e.key === 'Enter' && payMode === 'CASH' && !String(cashReceived ?? "").trim()) {
+											e.preventDefault();
+											cashReceived = String(totalToCharge);
+											void confirmSale();
+										}
+									}}
+									class="py-3 text-lg font-bold focus:ring-2 focus:ring-blue-200" />
+								<button type="button" class="rounded bg-blue-50 p-3 font-semibold text-blue-700"
+									onclick={() => (cashReceived = String(totalToCharge))}>Exacto</button>
+							</div>
 						</div>
 						{#if cash.kind === 'change'}
 							<div class="rounded-lg bg-green-50 p-4 text-center" aria-live="polite">
