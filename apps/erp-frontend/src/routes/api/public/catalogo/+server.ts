@@ -2,6 +2,8 @@ import { json } from "@sveltejs/kit";
 import { eq } from "drizzle-orm";
 import { db, schema } from "$lib/server/db";
 import { offersService } from "$lib/server/offers";
+import { reportEvent } from "$lib/server/observability";
+import { extractSafeErrorCode } from "$lib/observability-sanitize";
 import type { RequestHandler } from "./$types";
 
 const corsHeaders = {
@@ -15,7 +17,7 @@ export const OPTIONS: RequestHandler = async () => {
 	return new Response(null, { headers: corsHeaders });
 };
 
-export const GET: RequestHandler = async () => {
+export const GET: RequestHandler = async ({ locals, route }) => {
 	try {
 		// Tiers and products are essential: their failure is a 503, never a cached empty catalog.
 		// Offers and settings degrade to defaults.
@@ -91,6 +93,15 @@ export const GET: RequestHandler = async () => {
 		);
 	} catch (err) {
 		console.error("Public catalog unavailable:", err);
+		reportEvent({
+			level: "error",
+			source: "db",
+			event: "public_catalog_unavailable",
+			requestId: locals.requestId,
+			routePattern: route.id,
+			status: 503,
+			errorCode: extractSafeErrorCode(err)
+		});
 		return json(
 			{ message: "Catálogo no disponible. Probá de nuevo en unos minutos." },
 			{ status: 503, headers: { ...corsHeaders, "Cache-Control": "no-store" } }

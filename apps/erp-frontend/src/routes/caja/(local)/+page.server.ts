@@ -2,11 +2,16 @@ import { fail } from '@sveltejs/kit';
 import { cashSessionService } from '$lib/server/cash-session';
 import { BusinessError } from '$lib/server/catalog';
 import { settingsService } from '$lib/server/settings';
+import { reportEvent } from '$lib/server/observability';
+import { extractSafeErrorCode } from '$lib/observability-sanitize';
 import { offersService } from '$lib/server/offers';
 import { isValidCashAmount, parseCajaNumber } from '$lib/cash-session-guards';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, url }) => {
+const reportSessionError = (err: unknown, requestId: string | undefined, routePattern: string) =>
+	reportEvent({ level: 'warn', source: 'db', event: 'caja_session_read_failed', requestId, routePattern, errorCode: extractSafeErrorCode(err) });
+
+export const load: PageServerLoad = async ({ cookies, url, locals, route }) => {
 	const cajaParam = url.searchParams.get('caja');
 	let cajaNumber = cajaParam ? parseInt(cajaParam, 10) : parseInt(cookies.get('caja_terminal') || '1', 10);
 	if (isNaN(cajaNumber) || cajaNumber < 1) cajaNumber = 1;
@@ -26,8 +31,9 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 	// the last known session instead of showing "Abrir Caja".
 	let sessionError = null as string | null;
 	const [session, settings, offers] = await Promise.all([
-		cashSessionService.getActive('LOCAL', cajaNumber).catch(() => {
+		cashSessionService.getActive('LOCAL', cajaNumber).catch((err) => {
 			sessionError = 'No se pudo leer la caja. Reintentando…';
+			reportSessionError(err, locals.requestId, route.id);
 			return null;
 		}),
 		settingsService.getSettings().catch(() => ({

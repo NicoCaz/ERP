@@ -14,10 +14,11 @@ W2-V1..W2-V5. Visual fixes owned by the visual agent (T2); see its report.
 
 ## Tasks
 
-- T1 Core W2-S1–W2-S6 — core agent (`claude/claude-opus-5-5`, `NicoCaz/erp-wave2-core`) — inline — in progress
+- T1 Core W2-S1–W2-S6 — core agent (`claude/claude-opus-5-5`, `NicoCaz/erp-wave2-core`) — inline — done, pending review (commits `76a8673` W2-S1, `d02efe5` W2-S2/S3, `f49427c` W2-S4, plus the W2-S5/S6 commit that carries this entry)
 - T2 Visual W2-V1–W2-V5 — visual agent — pending
 - T3 Review — independent reviewer — pending
 
 ## Log
 
 L1 (2026-12-18) User: "dale, con la misma logica de la ola anterior avanza con la segunda ola"
+L2 (2026-12-18) Core agent (T1): implemented W2-S1–W2-S6 in four commits. Checks: `node --test src/lib/*.test.ts` 154/154 pass; `check-pos-invoicing.mjs` ok; `check-day-report.mjs` ok; `svelte-check` 0 errors / 18 warnings (same 2 files as baseline); `vite build` ok. Deviations: `apps/erp-frontend/.env.example` not edited (local permission settings deny reading or writing `.env*` files), so the OpenObserve placeholders are documented in `env.ts` only; the product page accepts `expectedStock` but the form field lives in a `.svelte` file owned by the visual agent (T2), so until T2 sends it the adjustment is atomic but not stale-checked; the close/movement endpoints accept `sessionId`/`expectedCash` but `pos.service.ts` (T2) must send them for the 409 checks to fire. Pending: production pre-check for duplicate OPEN sessions per (channel, cajaNumber) before `/db-migrate erp` (`20261218220000_audit_wave2_cash_auth`), real Postgres concurrency tests, OpenObserve credentials in the deploy env.

@@ -2,6 +2,8 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { env } from './env';
+import { reportEvent } from './observability';
+import { extractSafeErrorCode } from '$lib/observability-sanitize';
 
 export const OrderNotInvoiceableError = (orderId: string) =>
   new BusinessError(`El pedido ${orderId} no puede facturarse (estado inválido).`, 400, 'ORDER_NOT_INVOICEABLE');
@@ -153,6 +155,7 @@ async function emit(orderId: string, idempotent: boolean): Promise<InvoiceRow | 
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : 'Error desconocido';
         console.error(`Error al solicitar CAE para order ${orderId}: ${errorMsg}`);
+        reportEvent({ level: 'error', source: 'arca', event: 'invoice_error', errorCode: extractSafeErrorCode(err) });
 
         const [invoice] = await save({
             type: 'FACTURA_C',

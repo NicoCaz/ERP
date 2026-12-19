@@ -17,6 +17,13 @@ const schema = z.object({
   LLM_BASE_URL: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
   OPENROUTER_API_KEY: z.string().optional(),
+  // OpenObserve: events are sent only when URL, USER and PASSWORD are all set.
+  OPENOBSERVE_URL: z.string().url().optional(),
+  OPENOBSERVE_ORG: z.string().default("default"),
+  OPENOBSERVE_STREAM: z.string().default("erp"),
+  OPENOBSERVE_USER: z.string().optional(),
+  OPENOBSERVE_PASSWORD: z.string().optional(),
+  APP_RELEASE: z.string().optional(),
 });
 
 function parseEnv() {
