@@ -116,13 +116,21 @@
 	let barcodeTimer: ReturnType<typeof setTimeout>;
 	let resolvedQuery = '';
 	let enterPending = false;
-	const cart = new Cart<PosProduct, CartItem>(posService.searchProducts, (results, query) => {
+	function parseSearch(raw: string) {
+		const match = /^(\d{1,3})\*(.*)$/.exec(raw);
+		return { term: match ? match[2].trim() : raw, quantity: Math.max(1, Number(match?.[1] ?? 1)) };
+	}
+
+	const cart = new Cart<PosProduct, CartItem>(async (raw) => {
+		const { term } = parseSearch(raw);
+		return term ? posService.searchProducts(term) : [];
+	}, (results, query) => {
 		resolvedQuery = query;
 		const pending = enterPending;
 		enterPending = false;
 		// Escáner: un barcode con un único resultado se agrega solo.
-		if (isBarcodeQuery(query) && results.length === 1 && !consultarPrecio) addToCart(results[0], query);
-		else if (isBarcodeQuery(query) && results.length === 0) {
+		if (isBarcodeQuery(parseSearch(query).term) && results.length === 1 && !consultarPrecio) addToCart(results[0], query);
+		else if (isBarcodeQuery(parseSearch(query).term) && results.length === 0) {
 			searchInputEl?.select();
 			barcodeError = `Código no encontrado: ${query}`;
 			clearTimeout(barcodeTimer);
@@ -238,6 +246,11 @@
 	const reportQuery = $derived(`date=${encodeURIComponent(reportDate)}&caja=${data.cajaNumber || 1}`);
 
 	const SHORTCUTS = [
+		['Cantidad antes del código o nombre', 'N*'],
+		['Cantidad del último producto', '+/-'],
+		['Eliminar último producto', 'Supr'],
+		['Efectivo / Tarjeta / QR / Mixto', 'Alt+E/T/Q/M'],
+		['Imprimir ticket', 'P'],
 		['Agregar producto', 'Enter'],
 		['Cobrar', 'F2'],
 		['Consultar precio', 'F3'],
@@ -376,8 +389,11 @@
 
 	function addToCart(product: PosProduct, clearOnlyIfQuery?: string) {
 		if (consultarPrecio) return;
+		const { quantity } = parseSearch(cart.query.trim());
+		const existing = cart.items.find((item) => item.product?.id === product.id);
+		if (existing) existing.quantity += quantity - 1; // Cart.add adds one more.
 		cart.add(product, {
-			product, quantity: 1, description: product.name, unitPrice: linePrice(product),
+			product, quantity, description: product.name, unitPrice: linePrice(product),
 			wholesale: wholesale && Number(product.wholesalePrice) > 0
 		}, clearOnlyIfQuery);
 		showAdded(product.id);
@@ -579,13 +595,29 @@
 		if (e.defaultPrevented) return;
 		// F keys never reach the browser (F5 would reload and drop the cart), even with a dialog open.
 		if (/^F\d+$/.test(e.key)) e.preventDefault();
+		if (showPayModal && e.altKey) {
+			const shortcut = document.querySelector<HTMLButtonElement>(`button[data-payment-key="${CSS.escape(e.key.toLowerCase())}"]`);
+			if (shortcut) { e.preventDefault(); shortcut.click(); }
+		}
 		if (dialogOpen) return;
 		if (activeMovementVoucher) {
 			if (e.key === 'Escape') { e.preventDefault(); closeMovementVoucher(); }
 			return;
 		}
 		if (showTicket) {
+			if (e.key.toLowerCase() === 'p' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+				e.preventDefault();
+				window.print();
+			}
 			if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') { e.preventDefault(); closeTicketAndReset(); }
+			return;
+		}
+		if (!cart.query.trim() && cart.items.length && (e.target === searchInputEl || e.target === document.body)
+			&& ['+', '-', 'Delete'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+			e.preventDefault();
+			const last = cart.items.length - 1;
+			if (e.key === 'Delete') cart.remove(last);
+			else cart.setQuantity(last, cart.items[last].quantity + (e.key === '+' ? 1 : -1));
 			return;
 		}
 		if (e.key === 'F1') { e.preventDefault(); showShortcuts = !showShortcuts; }
@@ -739,7 +771,7 @@
 								const q = cart.query.trim();
 								if (/^\d{16,28}$/.test(q)) cart.query = q.slice(-13);
 							}
-							cart.debounceSearch(isBarcodeQuery(cart.query.trim()) ? 50 : 200);
+							cart.debounceSearch(isBarcodeQuery(parseSearch(cart.query.trim()).term) ? 50 : 200);
 						}}
 						onkeydown={handleSearchKeydown}
 						class="w-full rounded-lg border bg-gray-50 py-3 pl-10 pr-4 text-sm focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-200 focus:outline-none {consultarPrecio ? 'border-amber-300' : ''}" />
@@ -1033,10 +1065,10 @@
 					{/if}
 				</div>
 				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
-					<button type="button" onclick={() => { payMode = 'CASH'; cashReceived = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Efectivo</button>
-					<button type="button" onclick={() => { payMode = 'CARD'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Tarjeta</button>
-					<button type="button" onclick={() => { payMode = 'QR'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'QR' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">QR</button>
-					<button type="button" onclick={() => { payMode = 'SPLIT'; splitFirst = ''; splitSecond = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Mixto</button>
+					<button type="button" onclick={() => { payMode = 'CASH'; cashReceived = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}" data-payment-key="e">Efectivo <small class="opacity-60">Alt+E</small></button>
+					<button type="button" onclick={() => { payMode = 'CARD'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}" data-payment-key="t">Tarjeta <small class="opacity-60">Alt+T</small></button>
+					<button type="button" onclick={() => { payMode = 'QR'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'QR' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}" data-payment-key="q">QR <small class="opacity-60">Alt+Q</small></button>
+					<button type="button" onclick={() => { payMode = 'SPLIT'; splitFirst = ''; splitSecond = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}" data-payment-key="m">Mixto <small class="opacity-60">Alt+M</small></button>
 				</div>
 
 				{#if hasExcludedCashOffers}
