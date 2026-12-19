@@ -317,12 +317,12 @@ export const inventoryService = {
     });
     // Same price rule as each row: the default tier price (or the first price when there is
     // no default tier), ordered by id so both pick the same row; 0 when missing.
-    const tierFilter = defaultTier ? sql`and ${schema.productPrices.priceTierId} = ${defaultTier.id}` : sql``;
+    const tierFilter = defaultTier ? sql`and "ProductPrice"."priceTierId" = ${defaultTier.id}` : sql``;
     const [{ total, totalCostValue, totalSaleValue }] = await db
       .select({
         total: count(),
         totalCostValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * ${schema.inventory.avgCost}), 0)`,
-        totalSaleValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * coalesce((select ${schema.productPrices.price} from ${schema.productPrices} where ${schema.productPrices.productId} = ${schema.inventory.productId} ${tierFilter} order by ${schema.productPrices.id} limit 1), 0)), 0)`,
+        totalSaleValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * coalesce((select "ProductPrice"."price" from ${schema.productPrices} where "ProductPrice"."productId" = "Inventory"."productId" ${tierFilter} order by "ProductPrice"."id" limit 1), 0)), 0)`,
       })
       .from(schema.inventory);
 
