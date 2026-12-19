@@ -276,7 +276,8 @@ export function summarizeByDay(sales) {
  * - Arqueo y diferencia de caja si hubo sesión.
  *
  * @param {ReportSale[]} sales
- * @param {Array<any>} [sessions]
+ * @param {Array<any>} [sessions] each may carry `sessionCashTotal`: the shift's lifetime cash,
+ *   used for its expected cash instead of only this day's sales (overnight shifts).
  */
 export function summarizeCajas(sales, sessions = []) {
   /** @type {Set<string>} */
@@ -411,7 +412,25 @@ export function summarizeCajas(sales, sessions = []) {
       }
     }
 
-    const cashRevenue = byMethod.CASH?.total ?? 0;
+    // Sessions that bring `sessionCashTotal` (all the cash of the shift, even the part taken on
+    // another day) use it; the rest fall back to the cash of this day's sales of that session.
+    /** @type {Set<string>} */
+    const lifetimeIds = new Set();
+    let lifetimeCash = 0;
+    for (const s of cajaSessions) {
+      if (typeof s.sessionCashTotal === 'number' && Number.isFinite(s.sessionCashTotal)) {
+        lifetimeIds.add(s.id);
+        lifetimeCash += s.sessionCashTotal;
+      }
+    }
+    let dayCash = 0;
+    for (const sale of cajaSales) {
+      if (sale.cashSessionId && lifetimeIds.has(sale.cashSessionId)) continue;
+      for (const p of sale.payments ?? []) {
+        if (p.method === 'CASH') dayCash += Number(p.amount ?? 0);
+      }
+    }
+    const cashRevenue = round2(lifetimeCash + dayCash);
     const expectedCash = hasSession ? round2(openingCash + cashRevenue - totalWithdrawn) : null;
     const difference = (hasSession && allClosed && closingCash !== null && expectedCash !== null)
       ? round2(closingCash - expectedCash)

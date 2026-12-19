@@ -2,6 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { driverService, deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
 import { listParams } from '$lib/list-params';
+import { isIsoDate } from '$lib/pos-invoicing';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -70,6 +71,9 @@ export const actions: Actions = {
 
 		if (!date || !driverId) {
 			return fail(400, { error: 'Fecha y Repartidor son requeridos.' });
+		}
+		if (!isIsoDate(date)) {
+			return fail(400, { error: 'Fecha inválida.' });
 		}
 
 		try {

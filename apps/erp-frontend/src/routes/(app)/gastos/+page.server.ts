@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { expenseService } from '$lib/server/expenses';
 import { BusinessError } from '$lib/server/catalog';
 import { hasExactCents } from '$lib/checkout-guards';
+import { isIsoDate } from '$lib/pos-invoicing';
 import { listParams } from '$lib/list-params';
 import type { PageServerLoad, Actions } from './$types';
 
@@ -14,7 +15,11 @@ const expenseSchema = z.object({
 		.max(9_999_999_999.99, 'El monto es demasiado grande')
 		.refine(hasExactCents, 'El monto admite hasta 2 decimales'),
 	description: z.string().min(3, 'La descripción debe tener al menos 3 caracteres').max(500),
-	date: z.string().optional()
+	date: z
+		.string()
+		.optional()
+		.transform((d) => d || undefined)
+		.refine((d) => d === undefined || isIsoDate(d), 'Fecha inválida')
 });
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -32,6 +37,7 @@ export const actions: Actions = {
 		try {
 			await expenseService.create(parsed.data);
 		} catch (err) {
+			if (err instanceof BusinessError) return fail(err.status, { values, error: err.message });
 			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al registrar el gasto' });
 		}
 

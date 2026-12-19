@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 import { argentineDayRangeUtc, hasElectronicPayment } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
@@ -149,7 +149,31 @@ export const reportsService = {
         sessionMap.set(sess.id, sess as (typeof daySessions)[number]);
       }
     }
-    const allSessions = Array.from(sessionMap.values());
+    // An overnight shift spans two report days: its closing count is checked against ALL the
+    // cash it took (same rule as the close modal), not only the slice that fell on `date`.
+    const sessionIds = [...sessionMap.keys()];
+    const lifetimeCash = sessionIds.length
+      ? await db
+          .select({
+            sessionId: schema.orders.cashSessionId,
+            total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)`,
+          })
+          .from(schema.payments)
+          .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
+          .where(
+            and(
+              inArray(schema.orders.cashSessionId, sessionIds),
+              ne(schema.orders.status, 'CANCELLED'),
+              eq(schema.payments.method, 'CASH'),
+            ),
+          )
+          .groupBy(schema.orders.cashSessionId)
+      : [];
+    const cashBySession = new Map(lifetimeCash.map((r) => [r.sessionId, Number(r.total)]));
+    const allSessions = Array.from(sessionMap.values(), (s) => ({
+      ...s,
+      sessionCashTotal: cashBySession.get(s.id) ?? 0,
+    }));
 
     // Resumen caja por caja
     const summary = summarizeCajas(orders as any, allSessions);

@@ -4,6 +4,7 @@ import { BusinessError } from './catalog';
 import { isUuid } from '$lib/checkout-guards';
 import { isValidCashAmount } from '$lib/cash-session-guards';
 import { round2 } from '$lib/utils';
+import { parseCivilDate } from './date';
 
 type ExpenseCategory = (typeof schema.expenseCategoryEnum.enumValues)[number];
 
@@ -12,13 +13,15 @@ export const expenseService = {
     if (!isValidCashAmount(data.amount, true)) {
       throw new BusinessError('El monto debe ser mayor a 0, con hasta 2 decimales.', 400, 'INVALID_AMOUNT');
     }
+    // Validated before the insert: an invalid calendar date throws a 400.
+    const date = data.date ? parseCivilDate(data.date) : new Date();
     const [expense] = await db
       .insert(schema.expenses)
       .values({
         category: data.category,
         amount: String(round2(data.amount)),
         description: data.description,
-        date: data.date ? new Date(data.date) : new Date(),
+        date,
         status: 'ACTIVE',
       })
       .returning();
