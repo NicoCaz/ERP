@@ -20,6 +20,9 @@
 	import CajaOpenScreen from '$lib/components/caja/caja-open-screen.svelte';
 	import CajaTicket from '$lib/components/caja/caja-ticket.svelte';
 	import DebtClientPicker from '$lib/components/caja/debt-client.svelte';
+	import Accounts from '$lib/components/deudores/accounts.svelte';
+	import BookUserIcon from '@lucide/svelte/icons/book-user';
+	import type { Register } from '$lib/services/deudores.service';
 	import DebtCollection from '$lib/components/caja/debt-collection.svelte';
 	import MoneyInput from '$lib/components/caja/money-input.svelte';
 	import QtyStepper from '$lib/components/caja/qty-stepper.svelte';
@@ -187,7 +190,10 @@
 	let editing = $state<number | null>(null);
 	let newPrice = $state('');
 	let reason = $state('');
-	let collection = $state<{ sessionId: string; cajaNumber: number } | null>(null);
+	let accounts = $state<Register | null>(null);
+	let accountSaving = $state(false);
+	let accountKey = $state<RequestKey | null>(null);
+	let collection = $state<Register | null>(null);
 	let collectionKey = $state<RequestKey | null>(null);
 	let client = $state<DebtClient | null>(null);
 
@@ -507,7 +513,7 @@
 	}
 
 	let confirmClear = $state(false);
-	const dialogOpen = $derived(confirmClear || showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal || !!collection || !!portion || editing !== null);
+	const dialogOpen = $derived(confirmClear || showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal || !!accounts || !!collection || !!portion || editing !== null);
 	let prevCanFocus = false;
 	$effect(() => {
 		const canFocus = Boolean(session && !dialogOpen && !showTicket && !activeMovementVoucher);
@@ -805,8 +811,12 @@
 						<button disabled={consultarPrecio} onclick={() => { portionAmount = ''; portion = sku; }}
 							class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-blue-700 hover:bg-blue-100 disabled:opacity-40">+ {portions[sku]}</button>
 					{/each}
+					<button onclick={() => accounts = { sessionId: session.id, cajaNumber: data.cajaNumber || 1 }}
+						class="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-white hover:bg-blue-800">
+						<BookUserIcon class="size-4" /> Deudores
+					</button>
 					<button onclick={() => collection = { sessionId: session.id, cajaNumber: data.cajaNumber || 1 }}
-						class="ml-auto rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-700 hover:bg-gray-50">Cobrar deuda</button>
+						class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-700 hover:bg-gray-50">Cobrar deuda</button>
 				</div>
 			</div>
 
@@ -1097,6 +1107,18 @@
 	<ConfirmDialog open={confirmClear} title="¿Limpiar carrito?"
 		description="Se quitarán todos los productos del ticket." confirmLabel="Limpiar"
 		onconfirm={clearCart} oncancel={() => { confirmClear = false; focusSearch(); }} />
+
+	{#if accounts}
+		<Dialog.Root bind:open={() => true, (open) => { if (!open && !accountSaving) accounts = null; }}>
+			<Dialog.Content class="block max-h-[92vh] overflow-y-auto p-5 sm:max-w-3xl" onCloseAutoFocus={refocusSearch} showCloseButton={!accountSaving}>
+				<Dialog.Title class="text-xl font-bold">Deudores</Dialog.Title>
+				<Dialog.Description class="mb-4 text-sm text-muted-foreground">
+					Caja {accounts.cajaNumber} · La venta en curso se conserva.
+				</Dialog.Description>
+				<Accounts register={accounts} bind:saving={accountSaving} bind:requestKey={accountKey} bind:collectionKey />
+			</Dialog.Content>
+		</Dialog.Root>
+	{/if}
 
 	{#if collection}
 		<DebtCollection {...collection} bind:requestKey={collectionKey} onclose={() => collection = null} />

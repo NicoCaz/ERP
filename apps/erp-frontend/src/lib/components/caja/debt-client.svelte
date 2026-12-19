@@ -36,14 +36,14 @@
 	<div class="flex items-center justify-between gap-2 rounded-lg bg-blue-50 p-3">
 		<div>
 			<p class="font-semibold text-blue-900">{client.name}</p>
-			<p class="text-xs text-blue-700">Deuda actual {formatMoney(client.balance)}</p>
+			<p class="text-xs text-blue-700">{client.balance < 0 ? 'A favor' : 'Deuda actual'} {formatMoney(Math.abs(client.balance))}</p>
 		</div>
 		<button type="button" class="text-xs font-semibold text-blue-700 underline" onclick={() => client = null}>Cambiar</button>
 	</div>
 {:else}
 	<label class="block text-xs font-medium text-gray-600">
 		Cliente
-		<input type="search" bind:value={query} placeholder="Nombre, razón social o CUIT" autocomplete="off"
+		<input type="search" bind:value={query} placeholder="Nombre, alias, razón social o CUIT" autocomplete="off"
 			class="mt-1 w-full rounded-lg border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none" />
 	</label>
 	{#if message}<p role="status" class="mt-2 text-xs text-gray-600">{message}</p>{/if}
@@ -52,7 +52,7 @@
 			<button type="button" onclick={() => client = customer}
 				class="flex w-full justify-between gap-2 px-2 py-2.5 text-left hover:bg-blue-50">
 				<span>{customer.name}</span>
-				<span class="shrink-0 text-xs tabular-nums text-gray-600">Debe {formatMoney(customer.balance)}</span>
+				<span class="shrink-0 text-xs tabular-nums text-gray-600">{customer.balance < 0 ? 'A favor' : 'Debe'} {formatMoney(Math.abs(customer.balance))}</span>
 			</button>
 		{/each}
 	</div>

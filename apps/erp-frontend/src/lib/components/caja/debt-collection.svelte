@@ -7,14 +7,16 @@
 	import DebtClientPicker from './debt-client.svelte';
 	import MoneyInput from './money-input.svelte';
 
-	let { sessionId, cajaNumber, requestKey = $bindable(), onclose }: {
+	let { sessionId, cajaNumber, selected, requestKey = $bindable(), onclose }: {
+		selected?: DebtClient;
 		sessionId: string;
 		cajaNumber: number;
 		requestKey: RequestKey | null;
 		onclose: () => void;
 	} = $props();
 
-	let client = $state<DebtClient | null>(null);
+	let picked = $state<DebtClient | null>(null);
+	const client = $derived(selected ?? picked);
 	let amount = $state('');
 	let saving = $state(false);
 	let error = $state('');
@@ -48,12 +50,16 @@
 				<p class="text-xl font-bold">{formatMoney(amount)}</p>
 				<p>Saldo pendiente {formatMoney(balance)}</p>
 			</div>
-			<button class="mt-4 w-full rounded-lg bg-blue-700 py-3 font-semibold text-white" onclick={onclose}>Volver a la caja</button>
+			<button class="mt-4 w-full rounded-lg bg-blue-700 py-3 font-semibold text-white" onclick={onclose}>{selected ? 'Volver a la cuenta' : 'Volver a la caja'}</button>
 		{:else}
 			<Dialog.Description class="mb-4 text-xs text-gray-500">El efectivo ingresa en esta caja sin registrar otra venta.</Dialog.Description>
 			<form onsubmit={(e) => { e.preventDefault(); collect(); }}>
 				<fieldset disabled={saving} class="space-y-3">
-					<DebtClientPicker collecting bind:client={() => client, (next) => { client = next; amount = ''; error = ''; }} />
+					{#if selected}
+						<p class="rounded-lg bg-blue-50 p-3 font-medium text-blue-900">{selected.name} · Debe {formatMoney(selected.balance)}</p>
+					{:else}
+						<DebtClientPicker collecting bind:client={() => picked, (next) => { picked = next; amount = ''; error = ''; }} />
+					{/if}
 					{#if client}
 						<label for="debt-amount" class="block text-xs font-medium text-gray-600">Efectivo recibido</label>
 						<div class="flex gap-2">

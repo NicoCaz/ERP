@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle
 import { db, schema, type DB, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { toCents } from '$lib/checkout-guards';
+import { MAX_CASH_AMOUNT } from '$lib/cash-session-guards';
 import {
   CONSUMIDOR_FINAL_CUIT,
   isEligibleDebtClient,
@@ -20,7 +21,7 @@ export const DebtIdempotencyConflictError = () =>
     'IDEMPOTENCY_CONFLICT',
   );
 
-async function lockClient(tx: Tx, clientId: string) {
+export async function lockClient(tx: Tx, clientId: string) {
   await tx.execute(sql`SELECT id FROM "Client" WHERE id = ${clientId} FOR NO KEY UPDATE`);
   const client = await tx.query.clients.findFirst({ where: eq(schema.clients.id, clientId) });
   if (!client) throw ClientNotFoundError();
@@ -42,18 +43,32 @@ async function findByClientRequestId(q: DB | Tx, clientRequestId: string) {
   });
 }
 
+/** Operador, sesión e idempotencia opcionales que quedan en el historial auditado. */
+export type EntryMeta = {
+  userId?: string | null;
+  cashSessionId?: string | null;
+  clientRequestId?: string | null;
+  importKey?: string | null;
+  createdAt?: Date;
+};
+
 /** Lock del cliente → saldo anterior → asiento con el saldo nuevo. `delta` > 0 suma deuda. */
-async function post(
+export async function post(
   tx: Tx,
   clientId: string,
   type: (typeof schema.transactionTypeEnum.enumValues)[number],
   delta: number,
   description: string,
   orderId?: string | null,
+  meta: EntryMeta = {},
 ) {
   await lockClient(tx, clientId);
   const deltaCents = toCents(delta);
   const newBalance = (toCents(await lastBalance(tx, clientId)) + deltaCents) / 100;
+  // numeric(12,2): avisar con un mensaje claro en vez de un error de desborde de la base.
+  if (Math.abs(newBalance) > MAX_CASH_AMOUNT) {
+    throw new BusinessError('El saldo resultante supera el máximo permitido.', 400, 'BALANCE_OUT_OF_RANGE');
+  }
   const [row] = await tx
     .insert(schema.accountTransactions)
     .values({
@@ -63,6 +78,7 @@ async function post(
       balance: newBalance.toFixed(2),
       description,
       orderId: orderId ?? undefined,
+      ...meta,
     })
     .returning();
   return row;
@@ -70,8 +86,8 @@ async function post(
 
 export const ledgerService = {
   /** Carga una deuda al cliente (al crear un pedido a cuenta corriente). Must run inside a db.transaction. */
-  async charge(tx: Tx, clientId: string, amount: number, orderId?: string) {
-    return post(tx, clientId, 'CHARGE', amount, 'Cargo por pedido', orderId);
+  async charge(tx: Tx, clientId: string, amount: number, orderId?: string, meta?: EntryMeta) {
+    return post(tx, clientId, 'CHARGE', amount, 'Cargo por pedido', orderId, meta);
   },
 
   /** Registra un pago del cliente (reduce deuda). */
@@ -122,6 +138,7 @@ export const ledgerService = {
           eligible,
           or(
             ilike(schema.clients.name, `%${term}%`),
+            ilike(schema.clients.alias, `%${term}%`),
             ilike(schema.clients.businessName, `%${term}%`),
             ilike(schema.clients.cuit, `%${term}%`),
           ),

@@ -152,6 +152,16 @@
 				{/if}
 			</div>
 
+			{#if channel === 'LOCAL' && closeSummary.containerMovements?.length}
+				<section class="mb-4 rounded-lg border bg-white p-3 text-sm">
+					<h3 class="font-semibold">Envases · neto del turno</h3>
+					<p class="mb-2 text-xs text-gray-600">Entregas (+) y devoluciones (−). No modifican el efectivo ni la diferencia de caja.</p>
+					{#each closeSummary.containerMovements as item}
+						{@render row(`${item.kind === 'BOTTLE' ? 'Botella' : 'Cajón'} · ${item.label}`, `${item.quantity > 0 ? '+' : ''}${item.quantity}`, 'font-semibold tabular-nums')}
+					{/each}
+				</section>
+			{/if}
+
 			<!-- ACCORDION CON DETALLE (POR SI QUIERE CHEQUEAR OTRA COSA) -->
 			<div class="mb-4 rounded-lg border bg-gray-50/70 overflow-hidden text-sm">
 				<button

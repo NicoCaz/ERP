@@ -1,3 +1,4 @@
+import type { ContainerBalance } from '../deudores';
 import { cajaApi } from './api';
 import type { VariableSku } from '../pos-sale-lines';
 
@@ -54,6 +55,7 @@ export interface SessionSummary {
 	totalTransfer: number;
 	totalAccount: number;
 	totalDebtCollected: number;
+	containerMovements: ContainerBalance[];
 	totalWithdrawn: number;
 	movements: CashMovement[];
 	employees?: string[];

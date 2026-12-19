@@ -468,13 +468,22 @@ export const cashSessionService = {
       .groupBy(schema.payments.method);
     const byMethod = Object.fromEntries(paid.map((p) => [p.method, Number(p.total)]));
 
-    const [movements, activeEmployees, totalDebtCollected] = await Promise.all([
+    const cm = schema.containerMovements;
+    const [movements, activeEmployees, totalDebtCollected, containerTotals] = await Promise.all([
       db.query.cashMovements.findMany({
         where: eq(schema.cashMovements.cashSessionId, session.id),
         orderBy: desc(schema.cashMovements.createdAt),
       }),
       cashEmployeeService.list({ activeOnly: true }),
       ledgerService.getSessionDebtCollected(db, session.id),
+      // Envases prestados (+) y devueltos (-) en la sesión; no son efectivo.
+      db
+        .select({ kind: cm.kind, label: cm.label, quantity: sql<number>`sum(${cm.quantity})::int` })
+        .from(cm)
+        .where(eq(cm.cashSessionId, session.id))
+        .groupBy(cm.kind, cm.label)
+        .having(sql`sum(${cm.quantity}) <> 0`)
+        .orderBy(cm.kind, cm.label),
     ]);
 
     const totalWithdrawn = movements
@@ -504,6 +513,7 @@ export const cashSessionService = {
       totalTransfer,
       totalAccount,
       totalDebtCollected,
+      containerMovements: containerTotals.map((c) => ({ ...c, quantity: Number(c.quantity) })),
       totalWithdrawn,
       movements,
       employees: activeEmployees.map((e) => e.name),

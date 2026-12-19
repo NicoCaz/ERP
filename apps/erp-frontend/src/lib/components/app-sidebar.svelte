@@ -5,6 +5,7 @@
 	import BoxesIcon from "@lucide/svelte/icons/boxes";
 	import ShoppingCartIcon from "@lucide/svelte/icons/shopping-cart";
 	import TruckIcon from "@lucide/svelte/icons/truck";
+	import BookUserIcon from "@lucide/svelte/icons/book-user";
 	import CalculatorIcon from "@lucide/svelte/icons/calculator";
 	import ReceiptIcon from "@lucide/svelte/icons/receipt";
 	import UserCogIcon from "@lucide/svelte/icons/user-cog";
@@ -100,6 +101,11 @@
 		{
 			label: "Finanzas & Caja",
 			groups: [
+				{
+					title: "Deudores",
+					url: "/deudores",
+					icon: BookUserIcon
+				},
 				{
 					title: "Cierre Diario",
 					url: "/ventas/resumen",

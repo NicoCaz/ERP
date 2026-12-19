@@ -200,12 +200,14 @@ const vite = await createServer({
 											where(w) { this._where = w; return this; },
 											orderBy() { return this; },
 											groupBy() { this._groupBy = true; return this; },
+											having() { return this; },
 											limit() { return this; },
 											for() { return this; },
 											as(alias) { return { _alias: alias, _subquery: this }; },
 											then(resolve, reject) {
 												Promise.resolve().then(() => {
 													const vals = extractValues(this._where);
+													if (this._table === schema.containerMovements) return [];
 													if (this._table === schema.cashSessions) {
 														if (vals.length === 3) {
 															const [status, channel, cajaNumber] = vals;

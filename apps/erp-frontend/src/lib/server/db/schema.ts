@@ -9,6 +9,7 @@ import {
   numeric,
   timestamp,
   serial,
+  date,
 } from "drizzle-orm/pg-core";
 import { sql, relations } from "drizzle-orm";
 
@@ -81,6 +82,7 @@ export const ivaConditionEnum = pgEnum("IvaCondition", [
 export const offerTypeEnum = pgEnum("OfferType", ["QTY_BREAK", "COMBO"]);
 export const invoiceTypeEnum = pgEnum("InvoiceType", ["FACTURA_C"]);
 export const invoiceStatusEnum = pgEnum("InvoiceStatus", ["PENDING", "ISSUED", "ERROR"]);
+export const containerKindEnum = pgEnum("ContainerKind", ["BOTTLE", "CRATE"]);
 
 const uuidPk = () =>
   uuid("id").primaryKey().default(sql`gen_random_uuid()`);
@@ -178,6 +180,13 @@ export const clients = pgTable("Client", {
     .references(() => priceTiers.id),
   isActive: boolean("isActive").notNull().default(true),
   version: integer("version").notNull().default(0),
+  /** Nombre corto para buscar deudores en caja. */
+  alias: text("alias"),
+  /** Vencimiento de la deuda a nivel cliente (YYYY-MM-DD). */
+  dueDate: date("dueDate", { mode: "string" }),
+  uncollectible: boolean("uncollectible").notNull().default(false),
+  /** Idempotencia del alta rápida desde deudores. */
+  clientRequestId: text("clientRequestId"),
   ...timestamps,
 });
 
@@ -196,7 +205,38 @@ export const accountTransactions = pgTable("AccountTransaction", {
   userId: uuid("userId").references(() => users.id, { onDelete: "set null" }),
   /** Clave de idempotencia del navegador para cobros de deuda en caja. */
   clientRequestId: text("clientRequestId"),
+  /** Clave estable por fila de origen de una importación; única entre clientes. */
+  importKey: text("importKey"),
   ...timestamps,
+});
+
+/** Envases prestados (+) o devueltos (-) por cliente; no tocan saldo ni efectivo. */
+export const containerMovements = pgTable("ContainerMovement", {
+  id: uuidPk(),
+  seq: serial("seq").notNull(),
+  clientId: uuid("clientId")
+    .notNull()
+    .references(() => clients.id),
+  kind: containerKindEnum("kind").notNull(),
+  label: text("label").notNull(),
+  quantity: integer("quantity").notNull(),
+  note: text("note").notNull(),
+  cashSessionId: uuid("cashSessionId").references(() => cashSessions.id, { onDelete: "set null" }),
+  userId: uuid("userId").references(() => users.id, { onDelete: "set null" }),
+  clientRequestId: text("clientRequestId"),
+  importKey: text("importKey"),
+  ...timestamps,
+});
+
+/** Huella de cada acción de deudores aceptada: un reintento distinto con la misma clave es conflicto. */
+export const debtorRequests = pgTable("DebtorRequest", {
+  clientRequestId: text("clientRequestId").primaryKey(),
+  importKey: text("importKey"),
+  clientId: uuid("clientId")
+    .notNull()
+    .references(() => clients.id),
+  fingerprint: text("fingerprint").notNull(),
+  createdAt: timestamp("createdAt", { withTimezone: false }).notNull().defaultNow(),
 });
 
 // --- INVENTARIO ---
@@ -476,6 +516,15 @@ export const accountTransactionsRelations = relations(accountTransactions, ({ on
     references: [cashSessions.id],
   }),
   user: one(users, { fields: [accountTransactions.userId], references: [users.id] }),
+}));
+
+export const containerMovementsRelations = relations(containerMovements, ({ one }) => ({
+  client: one(clients, { fields: [containerMovements.clientId], references: [clients.id] }),
+  cashSession: one(cashSessions, {
+    fields: [containerMovements.cashSessionId],
+    references: [cashSessions.id],
+  }),
+  user: one(users, { fields: [containerMovements.userId], references: [users.id] }),
 }));
 
 export const inventoryRelations = relations(inventory, ({ one }) => ({

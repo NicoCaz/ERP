@@ -398,7 +398,9 @@ export const posService = {
           surcharge: String(surcharge),
         });
         // Credit sale: same ledger entry as backoffice orders, inside this transaction.
-        if (payment.method === 'ACCOUNT') await ledgerService.charge(tx, saleClientId, payment.amount, order.id);
+        if (payment.method === 'ACCOUNT') {
+          await ledgerService.charge(tx, saleClientId, payment.amount, order.id, { userId, cashSessionId: session.id });
+        }
       }
 
       if (emitsInvoice) await reservePendingInvoice(tx, order.id, total);
