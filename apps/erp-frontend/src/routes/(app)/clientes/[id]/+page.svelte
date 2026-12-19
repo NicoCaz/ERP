@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from "$app/forms";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
@@ -9,7 +10,19 @@
 	import { formatMoney } from "$lib/format-price";
 
 	let { data, form } = $props();
+
 	let submitting = $state(false);
+	const submit: SubmitFunction = ({ cancel }) => {
+		if (submitting) return cancel();
+		submitting = true;
+		return async ({ update }) => {
+			try {
+				await update();
+			} finally {
+				submitting = false;
+			}
+		};
+	};
 </script>
 
 <PageHeader
@@ -36,7 +49,7 @@
 	<div class="lg:col-span-2 rounded-md border p-6 bg-card">
 		<h3 class="font-bold text-lg mb-4">Editar Datos del Cliente</h3>
 
-		<form method="POST" action="?/updateClient" use:enhance class="space-y-6">
+		<form method="POST" action="?/updateClient" use:enhance={submit} class="space-y-6">
 			{#if form?.error}
 				<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
 					{form.error}
@@ -47,7 +60,7 @@
 
 			<div class="flex justify-end gap-4">
 				<Button variant="outline" href="/clientes">Cancelar</Button>
-				<Button type="submit">Guardar Cambios</Button>
+				<Button type="submit" disabled={submitting}>Guardar Cambios</Button>
 			</div>
 		</form>
 	</div>
@@ -74,13 +87,7 @@
 				method="POST"
 				action="?/registerPayment"
 				class="space-y-4"
-				use:enhance={() => {
-					submitting = true;
-					return async ({ update }) => {
-						await update();
-						submitting = false;
-					};
-				}}
+				use:enhance={submit}
 			>
 				{#if form?.success}
 					<div class="p-3 rounded-md bg-green-50 text-green-700 text-xs font-semibold border border-green-200">
@@ -93,7 +100,7 @@
 				{/if}
 				<div class="space-y-1">
 					<label for="payment-amount" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Monto ($) *</label>
-					<Input type="number" id="payment-amount" name="amount" min="1" step="any" placeholder="Ej: 5000" required />
+					<Input type="number" id="payment-amount" name="amount" min="1" step="0.01" class="tabular-nums" placeholder="Ej: 5000" required />
 				</div>
 				<div class="space-y-1">
 					<label for="payment-desc" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Descripción</label>

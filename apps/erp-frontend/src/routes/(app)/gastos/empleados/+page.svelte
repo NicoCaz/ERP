@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from '$app/forms';
 	import * as Table from '$lib/components/ui/table/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
@@ -48,6 +49,20 @@
 		editingId = null;
 		editingName = '';
 	}
+
+	let submitting = $state(false);
+	const submit: SubmitFunction = ({ cancel, action }) => {
+		if (submitting) return cancel();
+		submitting = true;
+		return async ({ update, result }) => {
+			try {
+				await update();
+				if (action.search === '?/rename' && (result.type === 'success' || result.type === 'redirect')) cancelEdit();
+			} finally {
+				submitting = false;
+			}
+		};
+	};
 </script>
 
 <PageHeader title="Pagos a empleados" description="Sueldos diarios sacados de caja.">
@@ -81,7 +96,7 @@
 	<form
 		method="POST"
 		action="?/create"
-		use:enhance
+		use:enhance={submit}
 		class="mb-4 flex flex-wrap items-end gap-2"
 	>
 		<div class="min-w-[220px] flex-1 sm:max-w-xs">
@@ -96,7 +111,7 @@
 				required
 			/>
 		</div>
-		<Button type="submit">Agregar</Button>
+		<Button type="submit" disabled={submitting}>Agregar</Button>
 	</form>
 
 	{#if form?.employeeError}
@@ -112,14 +127,7 @@
 					<form
 						method="POST"
 						action="?/rename"
-						use:enhance={() => {
-							return async ({ result, update }) => {
-								await update();
-								if (result.type === 'success' || result.type === 'redirect') {
-									cancelEdit();
-								}
-							};
-						}}
+						use:enhance={submit}
 						class="flex flex-1 flex-wrap items-center gap-2"
 					>
 						<input type="hidden" name="id" value={emp.id} />
@@ -129,7 +137,7 @@
 							class="h-8 max-w-xs"
 							required
 						/>
-						<Button type="submit" size="sm">Guardar</Button>
+						<Button type="submit" disabled={submitting} size="sm">Guardar</Button>
 						<Button type="button" size="sm" variant="ghost" onclick={cancelEdit}>
 							Cancelar
 						</Button>
@@ -152,10 +160,10 @@
 						>
 							Renombrar
 						</Button>
-						<form method="POST" action="?/toggle" use:enhance>
+						<form method="POST" action="?/toggle" use:enhance={submit}>
 							<input type="hidden" name="id" value={emp.id} />
 							<input type="hidden" name="isActive" value={emp.isActive ? 'false' : 'true'} />
-							<Button type="submit" size="sm" variant="ghost">
+							<Button type="submit" disabled={submitting} size="sm" variant="ghost">
 								{emp.isActive ? 'Desactivar' : 'Reactivar'}
 							</Button>
 						</form>
