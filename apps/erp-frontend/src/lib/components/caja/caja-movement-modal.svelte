@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmDialog from '$lib/components/confirm-dialog.svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { posService, type CashMovement, type CashMovementType } from '$lib/services/pos.service';
 	import type { MovementVoucher } from '$lib/cash-voucher';
@@ -52,12 +53,16 @@
 	let movementError = $state('');
 	let isSavingMovement = $state(false);
 	let isLoadingSummary = $state(true);
+	let sessionId: string | undefined;
+	let pendingCancel = $state<CashMovement | null>(null);
+	let cancellingId = $state<string | null>(null);
 	let movements = $state<CashMovement[]>([]);
 	let movementExpectedCash = $state<number | null>(null);
 
 	async function load() {
 		try {
 			const summary = await posService.getSessionSummary(channel, cajaNumber).catch(() => null);
+			sessionId = summary?.sessionId ?? undefined;
 			movements = summary?.movements ?? [];
 			employees = summary?.employees ?? [];
 			if (!employees.includes(movementPayee)) {
@@ -94,6 +99,7 @@
 		movementError = '';
 		try {
 			const created = await posService.createCashMovement({
+				sessionId,
 				channel,
 				type: movementType,
 				amount,
@@ -149,11 +155,16 @@
 	}
 
 	async function cancelMovement(id: string) {
+		if (cancellingId) return;
+		cancellingId = id;
 		try {
 			await posService.cancelCashMovement(id);
 			await load();
 		} catch (err) {
 			movementError = err instanceof Error ? err.message : 'No se pudo anular.';
+		} finally {
+			cancellingId = null;
+			pendingCancel = null;
 		}
 	}
 </script>
@@ -281,7 +292,8 @@
 									>
 								{/if}
 								<button
-									onclick={() => cancelMovement(mov.id)}
+									disabled={!!cancellingId}
+									onclick={() => (pendingCancel = mov)}
 									class="text-red-500 hover:text-red-700"
 									title="Anular">Anular</button
 								>
@@ -293,3 +305,16 @@
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>
+
+{#if pendingCancel}
+	{@const mov = pendingCancel}
+	<ConfirmDialog
+		open
+		title="¿Anular movimiento?"
+		description={`${MOVEMENT_LABELS[mov.type]}${mov.payee ? ' · ' + mov.payee : ''} · ${formatMoney(mov.amount)}`}
+		confirmLabel="Anular"
+		loading={!!cancellingId}
+		onconfirm={() => cancelMovement(mov.id)}
+		oncancel={() => (pendingCancel = null)}
+	/>
+{/if}

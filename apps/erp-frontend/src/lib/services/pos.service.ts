@@ -120,7 +120,7 @@ export interface SaleResponse {
 export const posService = {
 	searchProducts: (query: string) => cajaApi<PosProduct[]>(`/pos/products?q=${encodeURIComponent(query)}`),
 
-	closeCashSession: (data: { closingCash: number; channel: Channel; cajaNumber?: number }) => cajaApi('/cash-sessions/close', data),
+	closeCashSession: (data: { closingCash: number; channel: Channel; cajaNumber?: number; sessionId?: string; expectedCash?: number }) => cajaApi('/cash-sessions/close', data),
 
 	getSessionSummary: (channel: Channel, cajaNumber: number = 1) =>
 		cajaApi<SessionSummary | null>(`/cash-sessions/summary?channel=${channel}&caja=${cajaNumber}`),
@@ -129,6 +129,7 @@ export const posService = {
 		cajaApi<SaleResponse[]>(`/pos/sales?channel=${channel}&caja=${cajaNumber}`),
 
 	createCashMovement: (data: {
+		sessionId?: string;
 		channel: Channel;
 		type: CashMovementType;
 		amount: number;
