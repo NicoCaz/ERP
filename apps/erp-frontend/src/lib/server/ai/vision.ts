@@ -1,5 +1,8 @@
 import { round2 } from '$lib/utils';
+import { reportEvent } from '$lib/server/observability';
 import { chatCompletions } from './llm';
+
+export const VISION_PARSE_ERROR = 'No se pudo procesar la respuesta visual del modelo.';
 
 export interface ExtractedReceiptItem {
   rawName: string;
@@ -70,6 +73,7 @@ FORMATO JSON REQUERIDO:
 export async function extractReceiptData(args: {
   imageBase64: string;
   mimeType?: string;
+  signal?: AbortSignal;
 }): Promise<ExtractedReceiptData> {
   const mimeType = args.mimeType || 'image/jpeg';
   const cleanBase64 = args.imageBase64.replace(/^data:image\/[a-zA-Z]+;base64,/, '');
@@ -96,11 +100,10 @@ export async function extractReceiptData(args: {
       },
     ],
     response_format: { type: 'json_object' },
-  });
-
-  const rawJsonText: string = (await res.json()).choices?.[0]?.message?.content || '';
+  }, args.signal);
 
   try {
+    const rawJsonText: string = (await res.json()).choices?.[0]?.message?.content || '';
     const cleaned = rawJsonText
       .replace(/^```json\s*/i, '')
       .replace(/^```\s*/i, '')
@@ -140,8 +143,9 @@ export async function extractReceiptData(args: {
       receiptTotal: receiptTotal && receiptTotal > 0 ? receiptTotal : undefined,
       items,
     };
-  } catch (err) {
-    console.error('Error parseando respuesta JSON de visión:', rawJsonText, err);
-    throw new Error('No se pudo procesar la respuesta visual del modelo.');
+  } catch {
+    // The raw text is supplier receipt data: never logged, only the event.
+    reportEvent({ level: 'error', source: 'server', event: 'ai_vision_parse_error' });
+    throw new Error(VISION_PARSE_ERROR);
   }
 }

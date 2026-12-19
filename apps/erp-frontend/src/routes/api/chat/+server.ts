@@ -1,20 +1,32 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { streamLlm, resolveLlmConfig, type ChatMessage } from '$lib/server/ai/llm';
+import { streamLlm, resolveLlmConfig, AI_PROVIDER_ERROR, type ChatMessage } from '$lib/server/ai/llm';
 import { TOOL_DEFINITIONS, executeTool } from '$lib/server/ai/tools';
 import { buildSystemPrompt } from '$lib/server/ai/prompt';
 import { requireAdmin } from '$lib/server/auth';
+import { CHAT_MAX_BODY_BYTES, createRateLimiter, parseToolArgs, readCappedText, validateChatMessages } from '$lib/ai-guards';
 
 const MAX_TURNS = 5;
+const limiter = createRateLimiter(20);
 
 export const POST: RequestHandler = async ({ request, locals }) => {
   requireAdmin(locals);
 
-  const body = await request.json().catch(() => null);
-  if (!body || !Array.isArray(body.messages)) {
+  if (!limiter.check(locals.user!.id)) {
+    return json({ error: 'Demasiadas consultas. Esperá un minuto.' }, { status: 429 });
+  }
+  const read = await readCappedText(request, CHAT_MAX_BODY_BYTES);
+  if (!read.ok) return json({ error: 'La conversación es demasiado larga.' }, { status: 413 });
+
+  let body: { messages?: unknown } | null = null;
+  try {
+    body = JSON.parse(read.text);
+  } catch {}
+  const validated = validateChatMessages(body?.messages);
+  if (!validated.ok) {
     return json({ error: 'Formato inválido de mensajes' }, { status: 400 });
   }
 
-  const incomingMessages: ChatMessage[] = body.messages;
+  const incomingMessages: ChatMessage[] = validated.messages;
 
   // Verificamos si hay proveedor configurado
   const config = resolveLlmConfig();
@@ -44,7 +56,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
         for (let turn = 0; turn < MAX_TURNS; turn++) {
           let finalAssistantMessage: ChatMessage | null = null;
-          for await (const event of streamLlm({ messages: history, tools: TOOL_DEFINITIONS })) {
+          for await (const event of streamLlm({ messages: history, tools: TOOL_DEFINITIONS, signal: request.signal })) {
             if (event.type === 'text') {
               sendEvent({ type: 'delta', text: event.text });
             } else if (event.type === 'done') {
@@ -60,24 +72,26 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
           if (toolCalls && toolCalls.length > 0) {
             for (const tc of toolCalls) {
-              let parsedArgs: Record<string, any> = {};
-              try {
-                parsedArgs = JSON.parse(tc.function.arguments || '{}');
-              } catch {}
+              const parsed = parseToolArgs(tc.function.name, tc.function.arguments);
 
               sendEvent({
                 type: 'tool_start',
                 id: tc.id,
                 name: tc.function.name,
-                args: parsedArgs,
+                args: parsed.ok ? parsed.args : {},
               });
 
               let toolResultContent = '';
-              try {
-                const result = await executeTool(tc.function.name, parsedArgs);
-                toolResultContent = JSON.stringify(result);
-              } catch (err: any) {
-                toolResultContent = JSON.stringify({ error: err?.message || 'Error al ejecutar herramienta' });
+              if (!parsed.ok) {
+                toolResultContent = JSON.stringify({ error: 'Parámetros inválidos' });
+              } else {
+                try {
+                  const result = await executeTool(tc.function.name, parsed.args);
+                  toolResultContent = JSON.stringify(result);
+                } catch {
+                  // DB/driver messages can carry SQL or row data: the model gets a generic error.
+                  toolResultContent = JSON.stringify({ error: 'Error al ejecutar herramienta' });
+                }
               }
 
               sendEvent({
@@ -98,13 +112,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
             break;
           }
         }
-      } catch (err: any) {
-        sendEvent({
-          type: 'error',
-          error: err?.message || 'Ocurrió un error inesperado al consultar el modelo de IA.',
-        });
+      } catch (err) {
+        if (!request.signal.aborted) {
+          // Only our own clean message (provider failure) is shown; anything else stays generic.
+          const known = err instanceof Error && err.message === AI_PROVIDER_ERROR;
+          sendEvent({
+            type: 'error',
+            error: known ? AI_PROVIDER_ERROR : 'Ocurrió un error inesperado al consultar el modelo de IA.',
+          });
+        }
       } finally {
-        controller.close();
+        try {
+          controller.close();
+        } catch {}
       }
     },
   });

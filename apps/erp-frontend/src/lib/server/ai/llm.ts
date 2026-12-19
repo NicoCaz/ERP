@@ -1,4 +1,8 @@
 import { env } from '$lib/server/env';
+import { reportEvent } from '$lib/server/observability';
+
+const LLM_TIMEOUT_MS = 45_000;
+export const AI_PROVIDER_ERROR = 'El asistente de IA no está disponible en este momento. Probá de nuevo en unos minutos.';
 
 export interface ToolCall {
   id: string;
@@ -49,7 +53,7 @@ export function resolveLlmConfig(): ResolvedLlmConfig | null {
 }
 
 /** POST a `/chat/completions` del endpoint configurado. Tira si no hay config o si el proveedor responde error. */
-export async function chatCompletions(body: Record<string, unknown>): Promise<Response> {
+export async function chatCompletions(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
   const config = resolveLlmConfig();
   if (!config) {
     throw new Error(
@@ -68,11 +72,16 @@ export async function chatCompletions(body: Record<string, unknown>): Promise<Re
       'X-Title': 'Sede de Bebidas ERP',
     },
     body: JSON.stringify({ model: config.model, ...body }),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(LLM_TIMEOUT_MS)])
+      : AbortSignal.timeout(LLM_TIMEOUT_MS),
   });
 
   if (!res.ok || !res.body) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Error en el proveedor de IA (${res.status}): ${errText}`);
+    // The provider body can echo prompts, keys or account details: never forwarded.
+    await res.body?.cancel().catch(() => {});
+    reportEvent({ level: 'error', source: 'server', event: 'ai_provider_error', status: res.status });
+    throw new Error(AI_PROVIDER_ERROR);
   }
   return res;
 }
@@ -80,6 +89,7 @@ export async function chatCompletions(body: Record<string, unknown>): Promise<Re
 export async function* streamLlm(args: {
   messages: ChatMessage[];
   tools: ToolDefinition[];
+  signal?: AbortSignal;
 }): AsyncGenerator<StreamEvent> {
   const res = await chatCompletions({
     messages: args.messages.map((m) => {
@@ -104,7 +114,7 @@ export async function* streamLlm(args: {
     }),
     stream: true,
     ...(args.tools.length > 0 ? { tools: args.tools, tool_choice: 'auto' } : {}),
-  });
+  }, args.signal);
 
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();

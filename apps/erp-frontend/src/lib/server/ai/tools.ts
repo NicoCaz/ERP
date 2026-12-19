@@ -1,7 +1,8 @@
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
 import { reportsService } from '$lib/server/reports';
-import { endOfDay } from '$lib/server/date';
+import { argentineDayRangeUtc, todayInArgentina } from '$lib/pos-invoicing';
+import { validateToolArgs } from '$lib/ai-guards';
 import { round2 } from '$lib/utils';
 import type { ToolDefinition } from './llm';
 
@@ -193,18 +194,22 @@ export function parseSearchTokens(raw: string): string[] {
   return text.split(/\s+/).map((t) => t.trim()).filter((t) => t.length > 1 && !stopWords.has(t));
 }
 
-export async function executeTool(name: string, args: Record<string, any>): Promise<any> {
+export async function executeTool(name: string, rawArgs: unknown): Promise<any> {
+  const validated = validateToolArgs(name, rawArgs);
+  if (!validated.ok) throw new Error('Parámetros inválidos');
+  const args = validated.args;
+
   switch (name) {
     case 'get_daily_sales': {
-      const targetDate = args.date ? new Date(args.date) : new Date();
-      const dateStr = targetDate.toISOString().slice(0, 10);
-      const startOfDay = new Date(`${dateStr}T00:00:00.000Z`);
+      // Days are Argentine calendar days (UTC−3), not UTC ones.
+      const dateStr: string = args.date ?? todayInArgentina();
+      const day = argentineDayRangeUtc(dateStr);
 
       const orders = await db.query.orders.findMany({
         where: and(
           inArray(schema.orders.status, ['CONFIRMED', 'DELIVERED']),
-          gte(schema.orders.createdAt, startOfDay),
-          lte(schema.orders.createdAt, endOfDay(dateStr))
+          gte(schema.orders.createdAt, day.from),
+          lt(schema.orders.createdAt, day.to)
         ),
         with: {
           payments: true,
@@ -246,8 +251,7 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
     }
 
     case 'get_sales_period_report': {
-      const from = (args.from as string) || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-      const to = (args.to as string) || new Date().toISOString().slice(0, 10);
+      const { from, to } = args as { from: string; to: string };
       const summary = await reportsService.getSalesSummary(from, to);
       return {
         period: { from, to },
@@ -429,30 +433,23 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
       const limit = Math.min(Math.max(1, args.limit || 15), 50);
       const clientName = (args.clientName || '').trim();
 
-      const clients = await db.query.clients.findMany({
-        where: clientName ? ilike(schema.clients.name, `%${clientName}%`) : undefined,
-        with: {
-          accountTransactions: {
-            orderBy: (tx, { desc }) => [desc(tx.seq)],
-            limit: 1,
-          },
-        },
-        limit: 100,
-      });
+      // Latest balance per client over ALL clients (a cap before sorting hid the real top debtors).
+      // No phone: the model only needs name and balance.
+      const tx = schema.accountTransactions;
+      const latest = db
+        .selectDistinctOn([tx.clientId], { clientId: tx.clientId, balance: tx.balance })
+        .from(tx)
+        .orderBy(tx.clientId, desc(tx.seq))
+        .as('latest');
+      const balance = sql<string>`coalesce(${latest.balance}, 0)`;
+      const rows = await db
+        .select({ id: schema.clients.id, name: schema.clients.name, balance })
+        .from(schema.clients)
+        .leftJoin(latest, eq(latest.clientId, schema.clients.id))
+        .where(clientName ? ilike(schema.clients.name, `%${clientName}%`) : undefined)
+        .orderBy(desc(balance), schema.clients.name);
 
-      const withBalances = clients.map((c) => {
-        const lastTx = c.accountTransactions?.[0];
-        const currentBalance = Number(lastTx?.balance ?? 0);
-        return {
-          id: c.id,
-          name: c.name,
-          phone: c.phone,
-          currentBalance,
-        };
-      });
-
-      // ordenar por balance descendente (los que más deben)
-      withBalances.sort((a, b) => b.currentBalance - a.currentBalance);
+      const withBalances = rows.map((c) => ({ id: c.id, name: c.name, currentBalance: Number(c.balance) }));
 
       const debtors = withBalances.filter((c) => c.currentBalance > 0);
 
@@ -491,16 +488,15 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
     }
 
     case 'get_expenses_summary': {
-      const now = new Date();
-      const firstDayOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-      const fromDate = args.from ? new Date(args.from) : firstDayOfMonth;
-      const toDate = args.to ? endOfDay(args.to) : now;
+      const today = todayInArgentina();
+      const from: string = args.from ?? `${today.slice(0, 8)}01`;
+      const to: string = args.to ?? today;
 
       const expenses = await db.query.expenses.findMany({
         where: and(
           eq(schema.expenses.status, 'ACTIVE'),
-          gte(schema.expenses.date, fromDate),
-          lte(schema.expenses.date, toDate)
+          gte(schema.expenses.date, argentineDayRangeUtc(from).from),
+          lt(schema.expenses.date, argentineDayRangeUtc(to).to)
         ),
       });
 
@@ -515,10 +511,7 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
       }
 
       return {
-        period: {
-          from: fromDate.toISOString().slice(0, 10),
-          to: toDate.toISOString().slice(0, 10),
-        },
+        period: { from, to },
         totalExpenses: round2(totalAmount),
         byCategory: Object.entries(byCategory).map(([category, amount]) => ({
           category,
@@ -534,8 +527,7 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
     }
 
     case 'get_business_overview': {
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const startOfDay = new Date(`${todayStr}T00:00:00.000Z`);
+      const today = argentineDayRangeUtc(todayInArgentina());
 
       const [totalClients, totalProducts, todayOrders, [stock]] = await Promise.all([
         db.$count(schema.clients),
@@ -543,7 +535,8 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
         db.query.orders.findMany({
           where: and(
             inArray(schema.orders.status, ['CONFIRMED', 'DELIVERED']),
-            gte(schema.orders.createdAt, startOfDay)
+            gte(schema.orders.createdAt, today.from),
+            lt(schema.orders.createdAt, today.to)
           ),
           columns: { total: true },
         }),
