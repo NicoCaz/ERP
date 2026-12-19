@@ -1,5 +1,7 @@
 <script lang="ts">
+	import ConfirmDialog from "$lib/components/confirm-dialog.svelte";
 	import { untrack } from "svelte";
+	import type { SubmitFunction } from "@sveltejs/kit";
 	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
@@ -21,7 +23,6 @@
 
 	type Product = PageData["products"][number];
 	type ComboRow = { product: Product; quantity: number };
-	type ScaleRow = { product: Product; quantity: number; totalPrice: number };
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -39,27 +40,48 @@
 	] as const;
 	const PRESETS = [[3, 2], [2, 1], [4, 3], [6, 5]] as const;
 
-	// Determinar modo inicial a partir de la oferta existente
-	const initialMode =
-		data.offer.discountType === "PAY_X_GET_Y"
-			? "PROMO_PAY_X"
-			: data.offer.type === "COMBO"
-				? "COMBO"
-				: "QTY_BREAK";
+	function initialValues() {
+		const offer = data.offer;
+		const promo = offer.discountType === "PAY_X_GET_Y";
+		const first = offer.items[0];
+		const scale = !promo && offer.type === "QTY_BREAK" ? first : undefined;
+		const mode: (typeof MODES)[number]["id"] = promo ? "PROMO_PAY_X" : offer.type === "COMBO" ? "COMBO" : "QTY_BREAK";
+		const comboPriceMode: "FIXED" | "PERCENTAGE" = offer.discountType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED";
+		const comboItems: ComboRow[] = offer.type === "COMBO" ? offer.items.flatMap((item) => {
+			const product = findProduct(item.productId) ?? (item.product as unknown as Product);
+			return product ? [{ product, quantity: item.quantity }] : [];
+		}) : [];
+		return {
+			id: offer.id, mode, name: offer.name,
+			promoProductId: promo ? first?.productId ?? "" : "",
+			promoBuyQty: promo ? first?.quantity ?? 3 : 3,
+			promoPayQty: promo ? offer.payQuantity ?? 2 : 2,
+			comboItems, comboPriceMode,
+			comboDiscountPercent: Number(offer.discountPercent ?? 10),
+			comboTotalPrice: Number(offer.totalPrice ?? 0),
+			selectedComboProductId: "", selectedComboQuantity: 1,
+			selectedScaleProductId: scale?.productId ?? "",
+			selectedScaleQuantity: scale?.quantity ?? 10,
+			selectedScalePrice: scale ? Number(offer.totalPrice ?? 0) : 0
+		};
+	}
 
-	let mode = $state<(typeof MODES)[number]["id"]>(initialMode);
-	let name = $state(data.offer.name);
-
-	// --- Estado Promo 3x2 ---
-	let promoProductId = $state(
-		data.offer.discountType === "PAY_X_GET_Y" ? (data.offer.items[0]?.productId ?? "") : ""
-	);
-	let promoBuyQty = $state(
-		data.offer.discountType === "PAY_X_GET_Y" ? (data.offer.items[0]?.quantity ?? 3) : 3
-	);
-	let promoPayQty = $state(
-		data.offer.discountType === "PAY_X_GET_Y" ? (data.offer.payQuantity ?? 2) : 2
-	);
+	const initial = untrack(initialValues);
+	let currentId = initial.id;
+	let mode = $state(initial.mode);
+	let name = $state(initial.name);
+	let promoProductId = $state(initial.promoProductId);
+	let promoBuyQty = $state(initial.promoBuyQty);
+	let promoPayQty = $state(initial.promoPayQty);
+	let comboItems = $state(initial.comboItems);
+	let comboPriceMode = $state(initial.comboPriceMode);
+	let comboDiscountPercent = $state(initial.comboDiscountPercent);
+	let comboTotalPrice = $state(initial.comboTotalPrice);
+	let selectedComboProductId = $state(initial.selectedComboProductId);
+	let selectedComboQuantity = $state(initial.selectedComboQuantity);
+	let selectedScaleProductId = $state(initial.selectedScaleProductId);
+	let selectedScaleQuantity = $state(initial.selectedScaleQuantity);
+	let selectedScalePrice = $state(initial.selectedScalePrice);
 	const selectedPromoProd = $derived(promoProductId ? findProduct(promoProductId) : undefined);
 
 	// The stored name keeps following buy/pay only if it is still the auto-generated one.
@@ -85,47 +107,20 @@
 		mode = next;
 	}
 
-	// --- Estado Combo ---
-	const initialComboItems: ComboRow[] =
-		data.offer.type === "COMBO"
-			? data.offer.items
-					.map((item) => {
-						const prod = findProduct(item.productId) ?? (item.product as unknown as Product);
-						return prod ? { product: prod, quantity: item.quantity } : null;
-					})
-					.filter((x): x is ComboRow => x !== null)
-			: [];
+	$effect(() => {
+		if (data.offer.id === currentId) return;
+		untrack(() => {
+			({ id: currentId, mode, name, promoProductId, promoBuyQty, promoPayQty,
+				comboItems, comboPriceMode, comboDiscountPercent, comboTotalPrice,
+				selectedComboProductId, selectedComboQuantity, selectedScaleProductId,
+				selectedScaleQuantity, selectedScalePrice } = initialValues());
+			promoNameManuallyEdited = !selectedPromoProd || name !== promoAutoName(promoBuyQty, promoPayQty, selectedPromoProd.name);
+			confirmDelete = false;
+		});
+	});
 
-	let comboItems = $state<ComboRow[]>(initialComboItems);
-	let comboPriceMode = $state<"FIXED" | "PERCENTAGE">(
-		data.offer.discountType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED"
-	);
-	let comboDiscountPercent = $state(Number(data.offer.discountPercent ?? 10));
-	let comboTotalPrice = $state(Number(data.offer.totalPrice ?? 0));
-	let selectedComboProductId = $state("");
-	let selectedComboQuantity = $state(1);
-
-	// --- Estado Escalas fijas ---
-	const initialScaleItems: ScaleRow[] =
-		data.offer.type === "QTY_BREAK" && data.offer.discountType !== "PAY_X_GET_Y"
-			? data.offer.items
-					.map((item) => {
-						const prod = findProduct(item.productId) ?? (item.product as unknown as Product);
-						return prod
-							? {
-									product: prod,
-									quantity: item.quantity,
-									totalPrice: Number(data.offer.totalPrice ?? 0)
-								}
-							: null;
-					})
-					.filter((x): x is ScaleRow => x !== null)
-			: [];
-
-	// Editing is a single scale: these inputs are the only source of the submitted payload.
-	let selectedScaleProductId = $state(initialScaleItems[0]?.product.id ?? "");
-	let selectedScaleQuantity = $state(initialScaleItems[0]?.quantity ?? 10);
-	let selectedScalePrice = $state(initialScaleItems[0]?.totalPrice ?? 0);
+	let confirmDelete = $state(false);
+	let deleteForm: HTMLFormElement;
 
 	function addComboItem() {
 		if (!selectedComboProductId || selectedComboQuantity <= 0) return;
@@ -166,7 +161,7 @@
 	);
 	const promoSavingsAmount = $derived(round2(promoListUnitPrice * (promoBuyQty - promoPayQty)));
 	const promoSavingsPercent = $derived(
-		promoBuyQty > 0 ? Math.round(((promoBuyQty - promoPayQty) / promoBuyQty) * 100) : 0
+		promoListUnitPrice * promoBuyQty > 0 ? Math.round((promoSavingsAmount / (promoListUnitPrice * promoBuyQty)) * 100) : 0
 	);
 
 	const itemsJson = $derived.by(() => {
@@ -204,6 +199,19 @@
 		}
 		return Boolean(selectedScaleProductId && selectedScaleQuantity >= 1 && isPositivePrice(selectedScalePrice));
 	});
+
+	let submitting = $state(false);
+	const submit: SubmitFunction = ({ cancel }) => {
+		if (submitting) return cancel();
+		submitting = true;
+		return async ({ update }) => {
+			try {
+				await update();
+			} finally {
+				submitting = false;
+			}
+		};
+	};
 </script>
 
 <PageHeader
@@ -212,19 +220,18 @@
 	back="/catalogo/ofertas"
 >
 	<div class="flex items-center gap-2">
-		<form method="POST" action="?/toggleActive">
-			<Button type="submit" variant={data.offer.isActive ? "outline" : "default"}>
+		<form method="POST" action="?/toggleActive" use:enhance={submit}>
+			<Button type="submit" disabled={submitting} variant={data.offer.isActive ? "outline" : "default"}>
 				{data.offer.isActive ? "Desactivar" : "Activar"}
 			</Button>
 		</form>
 		<form
 			method="POST"
 			action="?/delete"
-			onsubmit={(e) => {
-				if (!confirm("¿Eliminar esta oferta definitivamente?")) e.preventDefault();
-			}}
+			bind:this={deleteForm}
+			use:enhance={submit}
 		>
-			<Button type="submit" variant="destructive">
+			<Button type="button" disabled={submitting} onclick={() => (confirmDelete = true)} variant="destructive">
 				<TrashIcon class="mr-1.5 h-4 w-4" />
 				Eliminar
 			</Button>
@@ -251,7 +258,7 @@
 		{/each}
 	</div>
 
-	<form method="POST" action="?/save" use:enhance class="space-y-6">
+	<form method="POST" action="?/save" use:enhance={submit} class="space-y-6">
 		{#if form?.error}
 			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
 				{form.error}
@@ -319,7 +326,7 @@
 								type="number"
 								min="2"
 								bind:value={promoBuyQty}
-								class="text-lg font-bold"
+								class="pr-20 text-lg font-bold"
 							/>
 							<span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-medium">unidades</span>
 						</div>
@@ -335,7 +342,7 @@
 								min="1"
 								max={promoBuyQty - 1}
 								bind:value={promoPayQty}
-								class="text-lg font-bold"
+								class="pr-20 text-lg font-bold"
 							/>
 							<span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-medium">unidades</span>
 						</div>
@@ -602,7 +609,12 @@
 
 		<div class="flex justify-end gap-4">
 			<Button variant="outline" href="/catalogo/ofertas">Cancelar</Button>
-			<Button type="submit" disabled={!canSubmit}>Guardar Cambios</Button>
+			<Button type="submit" disabled={submitting || !canSubmit}>Guardar Cambios</Button>
 		</div>
 	</form>
 </div>
+
+<ConfirmDialog open={confirmDelete} title="¿Eliminar esta oferta definitivamente?"
+	description={data.offer.name} confirmLabel="Eliminar"
+	oncancel={() => (confirmDelete = false)}
+	onconfirm={() => { confirmDelete = false; deleteForm.requestSubmit(); }} />

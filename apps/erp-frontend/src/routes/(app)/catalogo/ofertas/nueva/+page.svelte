@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SubmitFunction } from "@sveltejs/kit";
 	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
@@ -172,6 +173,19 @@
 		}
 		return scales.length > 0;
 	});
+
+	let submitting = $state(false);
+	const submit: SubmitFunction = ({ cancel }) => {
+		if (submitting) return cancel();
+		submitting = true;
+		return async ({ update }) => {
+			try {
+				await update();
+			} finally {
+				submitting = false;
+			}
+		};
+	};
 </script>
 
 <PageHeader
@@ -199,7 +213,7 @@
 		{/each}
 	</div>
 
-	<form method="POST" use:enhance class="space-y-6">
+	<form method="POST" use:enhance={submit} class="space-y-6">
 		{#if form?.error}
 			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
 				{form.error}
@@ -267,7 +281,7 @@
 								type="number"
 								min="2"
 								bind:value={promoBuyQty}
-								class="text-lg font-bold"
+								class="pr-20 text-lg font-bold"
 							/>
 							<span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-medium">unidades</span>
 						</div>
@@ -283,7 +297,7 @@
 								min="1"
 								max={promoBuyQty - 1}
 								bind:value={promoPayQty}
-								class="text-lg font-bold"
+								class="pr-20 text-lg font-bold"
 								{...invalid(form?.errors, "payQuantity")}
 							/>
 							<span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-medium">unidades</span>
@@ -298,7 +312,7 @@
 					{@const normalTotal = promoBuyQty * unitPrice}
 					{@const promoTotal = promoPayQty * unitPrice}
 					{@const savings = normalTotal - promoTotal}
-					{@const savingsPercent = Math.round((savings / normalTotal) * 100)}
+					{@const savingsPercent = normalTotal > 0 ? Math.round((savings / normalTotal) * 100) : 0}
 					<div class="rounded-xl border border-blue-200 bg-blue-50/60 p-4 space-y-3">
 						<div class="flex items-center justify-between text-xs text-blue-900 font-semibold border-b border-blue-200 pb-2">
 							<span>Simulación con el precio de lista actual</span>
@@ -577,7 +591,7 @@
 
 		<div class="flex justify-end gap-4">
 			<Button variant="outline" href="/catalogo/ofertas">Cancelar</Button>
-			<Button type="submit" disabled={!canSubmit}>Crear Oferta</Button>
+			<Button type="submit" disabled={submitting || !canSubmit}>Crear Oferta</Button>
 		</div>
 	</form>
 </div>

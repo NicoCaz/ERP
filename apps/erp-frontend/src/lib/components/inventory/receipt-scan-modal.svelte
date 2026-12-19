@@ -40,10 +40,13 @@
 	let isAnalyzing = $state(false);
 	let isSubmitting = $state(false);
 	let errorMsg = $state('');
+	let nextUid = 0;
+	let zoomed = $state(false);
 	let imageBase64 = $state('');
 	let referenceValue = $state('');
 	let receiptTotal = $state<number | null>(null);
 	let items = $state<Array<{
+		_uid: number;
 		rawName: string;
 		packNote?: string;
 		productId: string;
@@ -57,11 +60,19 @@
 	);
 
 	// Validación para confirmar
-	const hasUnmatchedOrInvalid = $derived(
-		items.length === 0 ||
-		// Costo vacío ≠ $0: guardarlo como 0 rompe el costo promedio.
-		items.some((i) => !i.productId || !(Number(i.quantity) > 0) || i.unitCost === '' || i.unitCost == null || Number(i.unitCost) < 0)
-	);
+	const validationError = $derived.by(() => {
+		if (!items.length) return "Agregá al menos una fila.";
+		for (const [index, item] of items.entries()) {
+			const row = `Fila ${index + 1}: `;
+			if (!item.productId) return row + "asigná un producto.";
+			if (!Number.isFinite(Number(item.quantity)) || !(Number(item.quantity) > 0))
+				return row + "ingresá una cantidad mayor que cero.";
+			if (!String(item.unitCost ?? "").trim() || !Number.isFinite(Number(item.unitCost)) || Number(item.unitCost) < 0)
+				return row + "ingresá un costo igual o mayor que cero.";
+		}
+		return "";
+	});
+	const hasUnmatchedOrInvalid = $derived(!!validationError);
 
 	// Compresión en canvas a JPEG (evita enviar imágenes pesadas al backend)
 	async function compressImage(file: File, maxDim = 2400, quality = 0.9): Promise<string> {
@@ -105,6 +116,7 @@
 
 		try {
 			const base64 = await compressImage(file);
+			zoomed = false;
 			imageBase64 = base64;
 
 			const json = await postJson(
@@ -120,6 +132,7 @@
 
 			if (Array.isArray(json.items) && json.items.length > 0) {
 				items = json.items.map((i: any) => ({
+					_uid: nextUid++,
 					rawName: i.rawName || '',
 					packNote: i.packNote || undefined,
 					productId: i.productId || '',
@@ -147,7 +160,7 @@
 	}
 
 	function addItem() {
-		items = [...items, { rawName: '', productId: '', quantity: '', unitCost: '' }];
+		items = [...items, { _uid: nextUid++, rawName: '', productId: '', quantity: '', unitCost: '' }];
 	}
 
 	function removeItem(index: number) {
@@ -270,7 +283,7 @@
 
 <Dialog.Root bind:open>
 	<Dialog.Content class="sm:max-w-6xl max-h-[92vh] flex flex-col p-6 overflow-hidden">
-		<Dialog.Header class="shrink-0 pb-3 border-b">
+		<Dialog.Header class="shrink-0 pb-3 pr-8 border-b">
 			<div class="flex items-center justify-between">
 				<Dialog.Title class="text-xl font-bold flex items-center gap-2">
 					<CameraIcon class="h-5 w-5 text-primary" />
@@ -301,30 +314,26 @@
 				<input
 					type="file"
 					accept="image/*"
-					capture="environment"
 					class="hidden"
 					bind:this={fileInput}
 					onchange={handleFileSelect}
 				/>
-				<div 
+				<button type="button"
 					class="border-2 border-dashed border-muted-foreground/30 hover:border-primary/50 transition-colors rounded-xl p-10 max-w-lg w-full flex flex-col items-center justify-center cursor-pointer bg-muted/20 hover:bg-muted/40"
 					onclick={() => fileInput?.click()}
-					role="button"
-					tabindex="0"
-					onkeydown={(e) => { if (e.key === 'Enter') fileInput?.click(); }}
 				>
-					<div class="h-16 w-16 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-4 shadow-inner">
+					<span class="h-16 w-16 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-4 shadow-inner">
 						<UploadIcon class="h-8 w-8" />
-					</div>
-					<h3 class="font-semibold text-lg">Hacé clic para subir o sacar foto</h3>
-					<p class="text-sm text-muted-foreground mt-1 max-w-sm">
+					</span>
+					<span class="font-semibold text-lg">Hacé clic para subir o sacar foto</span>
+					<span class="text-sm text-muted-foreground mt-1 max-w-sm">
 						Soporta facturas comerciales (A, B, C), remitos o tickets de compra en formato JPG o PNG.
-					</p>
-					<Button class="mt-5 gap-2 font-medium">
+					</span>
+					<span class="mt-5 inline-flex items-center gap-2 font-medium">
 						<CameraIcon class="h-4 w-4" />
 						Seleccionar Comprobante
-					</Button>
-				</div>
+					</span>
+				</button>
 			</div>
 		{:else if isAnalyzing}
 			<!-- Estado de carga / procesando con IA -->
@@ -339,19 +348,20 @@
 			</div>
 		{:else}
 			<!-- PASO 2: Split View (Foto + Tabla de verificación y WAC) -->
-			<div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-hidden pt-4 min-h-0">
+			<div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-y-auto lg:overflow-hidden auto-rows-max lg:auto-rows-fr pt-4 min-h-0">
 				<!-- LADO IZQUIERDO: Visualizador de la foto original -->
 				<div class="lg:col-span-4 flex flex-col border rounded-lg overflow-hidden bg-muted/20">
 					<div class="bg-muted px-3 py-2 text-xs font-semibold text-muted-foreground border-b flex items-center justify-between">
 						<span>Comprobante Escaneado</span>
-						<Badge variant="outline" class="text-[10px] bg-background">Guardado en BD</Badge>
+						<Badge variant="outline" class="text-[10px] bg-background">Vista previa local</Badge>
 					</div>
-					<div class="flex-1 overflow-auto p-2 flex items-center justify-center bg-black/5">
-						<img
-							src={imageBase64}
-							alt="Comprobante de compra"
-							class="max-w-full max-h-[500px] object-contain rounded shadow-sm hover:scale-105 transition-transform origin-top-left cursor-zoom-in"
-						/>
+					<div class="flex-1 max-h-[500px] overflow-auto p-2 bg-black/5">
+						<button type="button" aria-pressed={zoomed} aria-label="Ampliar comprobante"
+							onclick={() => (zoomed = !zoomed)}
+							class={zoomed ? "block w-[200%] cursor-zoom-out" : "block w-full cursor-zoom-in"}>
+							<img src={imageBase64} alt="Comprobante de compra"
+								class="w-full rounded shadow-sm object-contain {zoomed ? '' : 'max-h-[480px]'}" />
+						</button>
 					</div>
 				</div>
 
@@ -405,7 +415,7 @@
 								</Table.Row>
 							</Table.Header>
 							<Table.Body>
-								{#each items as item, index}
+								{#each items as item, index (item._uid)}
 									{@const wac = getWacProjection(item.productId, item.quantity, item.unitCost)}
 									<Table.Row class={!item.productId ? 'bg-amber-500/5' : ''}>
 										<Table.Cell class="align-top py-2.5">
@@ -549,7 +559,7 @@
 					{#if hasUnmatchedOrInvalid}
 						<span class="text-amber-600 font-medium flex items-center gap-1">
 							<AlertTriangleIcon class="h-3.5 w-3.5" />
-							Asigná un producto del catálogo a todas las filas para poder confirmar.
+							{validationError}
 						</span>
 					{:else}
 						<span class="text-emerald-600 font-medium flex items-center gap-1">

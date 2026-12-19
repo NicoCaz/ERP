@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmDialog from "$lib/components/confirm-dialog.svelte";
 	import { enhance } from "$app/forms";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Label } from "$lib/components/ui/label/index.js";
@@ -15,9 +16,20 @@
 	// `ondone` llega cuando la página vive en el modal de la lista: ahí un guardado
 	// no sigue el redirect, refresca la lista y cierra.
 	let { data, form, ondone }: { data: PageData; form: ActionData; ondone?: () => void } = $props();
-	const submit: SubmitFunction = () => async ({ result, update }) => {
-		if (ondone && result.type === "redirect") ondone();
-		else await update();
+	let submitting = $state(false);
+	let confirmDeactivate = $state(false);
+	let toggleForm: HTMLFormElement;
+	const submit: SubmitFunction = ({ cancel }) => {
+		if (submitting) return cancel();
+		submitting = true;
+		return async ({ result, update }) => {
+			try {
+				if (ondone && result.type === "redirect") ondone();
+				else await update();
+			} finally {
+				submitting = false;
+			}
+		};
 	};
 
 	const values = $derived(form?.values ?? data.values);
@@ -41,8 +53,10 @@
 	description="Actualizá los datos de {data.product.name} en el catálogo."
 	back={ondone ? undefined : "/catalogo/productos"}
 >
-	<form method="POST" action="?/toggleActive" use:enhance={submit}>
-		<Button type="submit" variant={data.product.isActive ? "destructive" : "default"}>
+	<form method="POST" bind:this={toggleForm} action="?/toggleActive" use:enhance={submit}>
+		<Button type={data.product.isActive ? "button" : "submit"} disabled={submitting}
+			onclick={() => { if (data.product.isActive) confirmDeactivate = true; }}
+			variant={data.product.isActive ? "destructive" : "default"}>
 			{data.product.isActive ? 'Desactivar' : 'Activar'}
 		</Button>
 	</form>
@@ -67,7 +81,7 @@
 
 		<div class="border rounded-md p-6 space-y-4 bg-card">
 			<h3 class="text-lg font-semibold">Calculadora de Precio por Margen</h3>
-			<div class="grid grid-cols-2 gap-4 items-end">
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
 				<div class="space-y-1">
 					<label for="cost-input" class="text-sm font-medium">Costo ($)</label>
 					<Input id="cost-input" type="number" step="0.01" bind:value={costInput} placeholder="0.00" onkeydown={noSubmit} />
@@ -90,7 +104,7 @@
 
 		<div class="flex justify-end gap-4">
 			<Button variant="outline" href={ondone ? undefined : "/catalogo/productos"} onclick={ondone}>Cancelar</Button>
-			<Button type="submit" disabled={!!skuCheck.conflict}>Guardar Cambios</Button>
+			<Button type="submit" disabled={submitting || !!skuCheck.conflict}>Guardar Cambios</Button>
 		</div>
 	</form>
 
@@ -110,7 +124,7 @@
 				</div>
 			{/if}
 
-			<div class="grid grid-cols-2 gap-4">
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 				<div class="space-y-2">
 					<Label for="quantity">Nueva cantidad *</Label>
 					<Input id="quantity" name="quantity" type="number" step="1" bind:value={quantity} {...invalid(form?.stockErrors, "quantity")} />
@@ -141,7 +155,7 @@
 			</div>
 
 			<div class="flex justify-end">
-				<Button type="submit" disabled={stockDelta === 0}>Guardar stock</Button>
+				<Button type="submit" disabled={submitting || stockDelta === 0}>Guardar stock</Button>
 			</div>
 		</form>
 	{:else}
@@ -151,3 +165,8 @@
 		</div>
 	{/if}
 </div>
+
+<ConfirmDialog open={confirmDeactivate} title="¿Desactivar producto?"
+	description={data.product.name} confirmLabel="Desactivar"
+	oncancel={() => (confirmDeactivate = false)}
+	onconfirm={() => { confirmDeactivate = false; toggleForm.requestSubmit(); }} />
