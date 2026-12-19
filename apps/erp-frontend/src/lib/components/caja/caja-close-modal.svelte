@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { posService, type SessionSummary } from '$lib/services/pos.service';
 	import { formatMoney, formatTime } from '$lib/format-price';
@@ -14,13 +15,14 @@
 	type Props = {
 		channel: 'LOCAL' | 'DISTRIBUIDORA';
 		cajaNumber?: number;
+		initialSessionId?: string;
 		onclose: () => void;
 		onclosed: () => void;
 	};
 
-	let { channel, cajaNumber = 1, onclose, onclosed }: Props = $props();
+	let { channel, cajaNumber = 1, initialSessionId, onclose, onclosed }: Props = $props();
 
-	let pinnedSessionId: string | undefined;
+	let pinnedSessionId: string | undefined = untrack(() => initialSessionId);
 	let closeSummary = $state<SessionSummary | null>(null);
 	let closingCashInput = $state('');
 	let step = $state<'count' | 'review'>('count');

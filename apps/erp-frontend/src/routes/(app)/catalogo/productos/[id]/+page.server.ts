@@ -95,7 +95,13 @@ export const actions: Actions = {
 				locals.user?.id
 			);
 		} catch (err) {
-			if (err instanceof BusinessError) return fail(err.status, { stockValues, stockError: err.message });
+			if (err instanceof BusinessError) {
+				if (err.code === 'STOCK_CONFLICT') {
+					const currentStock = await inventoryService.getStock(id);
+					return fail(err.status, { stockValues, stockError: err.message, currentStock });
+				}
+				return fail(err.status, { stockValues, stockError: err.message });
+			}
 			throw err;
 		}
 

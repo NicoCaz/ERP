@@ -466,8 +466,11 @@
 
 	let confirmClear = $state(false);
 	const dialogOpen = $derived(confirmClear || showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal);
+	let prevCanFocus = false;
 	$effect(() => {
-		if (session && !dialogOpen && !showTicket && !activeMovementVoucher) searchInputEl?.focus();
+		const canFocus = Boolean(session && !dialogOpen && !showTicket && !activeMovementVoucher);
+		if (canFocus && !prevCanFocus) searchInputEl?.focus();
+		prevCanFocus = canFocus;
 	});
 
 	function clearCart() {
@@ -1364,7 +1367,7 @@
 	</Dialog.Root>
 
 	{#if showCloseModal}
-		<CajaCloseModal channel="LOCAL" cajaNumber={data.cajaNumber || 1} onclose={() => { showCloseModal = false; }} onclosed={onSessionClosed} />
+		<CajaCloseModal channel="LOCAL" cajaNumber={data.cajaNumber || 1} initialSessionId={session?.id} onclose={() => { showCloseModal = false; }} onclosed={onSessionClosed} />
 	{/if}
 	{#if showMovementModal}
 		<CajaMovementModal

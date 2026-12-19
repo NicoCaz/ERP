@@ -493,7 +493,7 @@
 {/if}
 
 {#if showCloseModal}
-	<CajaCloseModal channel="DISTRIBUIDORA" onclose={() => { showCloseModal = false; }} onclosed={onSessionClosed} />
+	<CajaCloseModal channel="DISTRIBUIDORA" initialSessionId={session?.id} onclose={() => { showCloseModal = false; }} onclosed={onSessionClosed} />
 {/if}
 {#if showMovementModal}
 	<CajaMovementModal

@@ -48,8 +48,13 @@ export const handleError: HandleServerError = ({ error, event, status, message }
 		status,
 		errorCode: extractSafeErrorCode(error)
 	});
+	const isCajaApi = event.url.pathname.startsWith('/caja/api/');
 	return {
-		message: status >= 500 ? 'Ocurrió un error interno. Reintentá o avisá a soporte.' : message,
+		message: status >= 500
+			? isCajaApi
+				? 'No se pudo confirmar la operación. Revisá los tickets/ventas antes de reintentar.'
+				: 'Ocurrió un error interno. Reintentá o avisá a soporte.'
+			: message,
 		requestId: event.locals.requestId
 	};
 };

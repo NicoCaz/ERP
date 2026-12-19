@@ -5,6 +5,20 @@ import { z } from "zod";
 import { building } from "$app/environment";
 import { env as runtimeEnv } from "$env/dynamic/private";
 
+const emptyToUndefined = (v: unknown) =>
+  typeof v === "string" && v.trim() === "" ? undefined : v;
+
+const optionalOpenObserveUrl = z.preprocess((v) => {
+  if (typeof v !== "string" || v.trim() === "") return undefined;
+  try {
+    new URL(v.trim());
+    return v.trim();
+  } catch {
+    console.warn("Invalid OPENOBSERVE_URL ignored; telemetry disabled.");
+    return undefined;
+  }
+}, z.string().url().optional());
+
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().url(),
@@ -18,12 +32,12 @@ const schema = z.object({
   OPENAI_API_KEY: z.string().optional(),
   OPENROUTER_API_KEY: z.string().optional(),
   // OpenObserve: events are sent only when URL, USER and PASSWORD are all set.
-  OPENOBSERVE_URL: z.string().url().optional(),
-  OPENOBSERVE_ORG: z.string().default("default"),
-  OPENOBSERVE_STREAM: z.string().default("erp"),
-  OPENOBSERVE_USER: z.string().optional(),
-  OPENOBSERVE_PASSWORD: z.string().optional(),
-  APP_RELEASE: z.string().optional(),
+  OPENOBSERVE_URL: optionalOpenObserveUrl,
+  OPENOBSERVE_ORG: z.preprocess(emptyToUndefined, z.string().default("default")),
+  OPENOBSERVE_STREAM: z.preprocess(emptyToUndefined, z.string().default("erp")),
+  OPENOBSERVE_USER: z.preprocess(emptyToUndefined, z.string().optional()),
+  OPENOBSERVE_PASSWORD: z.preprocess(emptyToUndefined, z.string().optional()),
+  APP_RELEASE: z.preprocess(emptyToUndefined, z.string().optional()),
 });
 
 function parseEnv() {

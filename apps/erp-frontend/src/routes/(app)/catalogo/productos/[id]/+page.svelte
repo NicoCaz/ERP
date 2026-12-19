@@ -36,8 +36,11 @@
 	let price = $derived(values.price);
 	const skuCheck = createSkuChecker(() => data.product.id);
 
-	let quantity = $derived(form?.stockValues?.quantity ?? data.currentStock);
-	const stockDelta = $derived(Number(quantity) - data.currentStock);
+	const currentStock = $derived(
+		form && 'currentStock' in form && typeof form.currentStock === 'number' ? form.currentStock : data.currentStock
+	);
+	let quantity = $derived(form?.stockValues?.quantity ?? currentStock);
+	const stockDelta = $derived(Number(quantity) - currentStock);
 
 	let costInput = $state(0);
 	let marginInput = $state(30);
@@ -110,10 +113,10 @@
 
 	{#if data.product.isStockManaged}
 		<form method="POST" action="?/adjustStock" use:enhance={submit} class="border rounded-md p-6 space-y-4 bg-card mt-6">
-			<input type="hidden" name="expectedStock" value={data.currentStock} />
+			<input type="hidden" name="expectedStock" value={currentStock} />
 			<h3 class="text-lg font-semibold">Stock</h3>
 			<p class="text-sm text-muted-foreground">
-				Stock actual: <strong>{data.currentStock}</strong> {data.product.unitLabel}
+				Stock actual: <strong>{currentStock}</strong> {data.product.unitLabel}
 				{#if data.product.minStock > 0}
 					· mínimo {data.product.minStock}
 				{/if}
