@@ -324,6 +324,7 @@ export const users = pgTable("User", {
   passwordHash: text("passwordHash").notNull(),
   role: userRoleEnum("role").notNull().default("ADMIN"),
   isActive: boolean("isActive").notNull().default(true),
+  tokenVersion: integer("tokenVersion").notNull().default(0),
   ...timestamps,
 });
 
