@@ -62,9 +62,9 @@
 />
 
 <div
-	class="flex flex-1 justify-center bg-gray-100 overflow-y-auto p-4 md:py-8 print:block print:bg-white print:p-0"
+	class="flex flex-1 justify-center bg-gray-100 overflow-y-auto p-4 md:py-8 print:block print:bg-white print:p-0 print:overflow-visible"
 >
-	<div class="w-full max-w-sm my-auto pb-4 print:max-w-none print:pb-0">
+	<div class="w-full max-w-sm my-auto pb-4 print:max-w-none print:my-0 print:pb-0">
 		<div class="mb-3 flex gap-2 print:hidden">
 			<!-- svelte-ignore a11y_autofocus -->
 			<button
@@ -85,7 +85,7 @@
 
 		<div
 			id="ticket-print"
-			class="rounded-xl border bg-white p-6 shadow-lg print:shadow-none print:border-none print:p-2 print:rounded-none"
+			class="rounded-xl border bg-white p-6 shadow-lg print:shadow-none print:border-none print:px-0.5 print:py-0 print:rounded-none"
 		>
 			<div class="text-center">
 				<h3 class="text-base font-bold leading-tight">{settings.businessName}</h3>

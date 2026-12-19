@@ -112,7 +112,7 @@
 
 <!-- Mismo molde que el ticket de venta (caja-ticket): sale por la misma impresora. -->
 <div class="flex flex-1 justify-center bg-gray-100 overflow-y-auto py-6 px-4 print:block print:bg-white print:p-0 print:overflow-visible">
-	<div class="w-full max-w-sm print:max-w-none tabular-nums my-auto pb-4">
+	<div class="w-full max-w-sm print:max-w-none print:my-0 print:pb-0 tabular-nums my-auto pb-4">
 		<form class="mb-3 space-y-2 print:hidden">
 			{#if sources}
 				<label for="summary-caja" class="block text-xs font-medium text-gray-500">Caja</label>
@@ -147,7 +147,7 @@
 		</form>
 		<div
 			id="ticket-print"
-			class="rounded-xl border bg-white p-6 shadow-lg print:shadow-none print:border-none print:p-2 print:rounded-none"
+			class="rounded-xl border bg-white p-6 shadow-lg print:shadow-none print:border-none print:px-0.5 print:py-0 print:rounded-none"
 		>
 			<div class="mb-4 text-center">
 				<h3 class="text-lg font-bold">{settings.businessName}</h3>

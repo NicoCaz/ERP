@@ -269,8 +269,8 @@
 		onclose={() => { activeMovementVoucher = null; }}
 	/>
 {:else if showTicket && lastOrder}
-	<div class="flex flex-1 justify-center bg-gray-100 overflow-y-auto p-4 md:py-8">
-		<div class="w-full max-w-sm my-auto pb-4">
+	<div class="flex flex-1 justify-center bg-gray-100 overflow-y-auto p-4 md:py-8 print:block print:bg-white print:p-0 print:overflow-visible">
+		<div class="w-full max-w-sm my-auto pb-4 print:max-w-none print:my-0 print:pb-0">
 			<div class="mb-3 flex gap-2 print:hidden">
 				<button
 					onclick={() => window.print()}
