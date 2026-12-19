@@ -132,15 +132,37 @@ export function validateToolArgs(
 	return parsed.success ? { ok: true, args: parsed.data } : { ok: false };
 }
 
-/** Tool-call arguments as sent by the model: JSON text, `''` meaning no arguments. Never `{}` on garbage. */
+/** Tool-call arguments as sent by the model: JSON text; zero-arg tools must send `{}`. Never `{}` on garbage or empty input. */
 export function parseToolArgs(toolName: string, rawJson: string) {
+	if (rawJson.trim() === '') return { ok: false } as const;
 	let raw: unknown;
 	try {
-		raw = rawJson.trim() === '' ? {} : JSON.parse(rawJson);
+		raw = JSON.parse(rawJson);
 	} catch {
 		return { ok: false } as const;
 	}
 	return validateToolArgs(toolName, raw);
+}
+
+/** Money amount of at least one cent, in whole cents, that fits numeric(12, 2). No tolerance: 0.0000001 is rejected. */
+export function isPositiveExactCents(amount: number): boolean {
+	return (
+		Number.isFinite(amount) &&
+		amount <= 9_999_999_999.99 &&
+		Math.round(amount * 100) >= 1 &&
+		Math.round(amount * 100) / 100 === amount
+	);
+}
+
+/**
+ * Argentine calendar day (YYYY-MM-DD) of an expense date. Legacy rows store a civil date at UTC
+ * midnight (`new Date('2026-12-01')`): that is the intended day, not 21:00 ART of the day before.
+ * Any other timestamp is a real instant, read in UTC−3. Mirrors `expenseCivilInstantSql`.
+ */
+export function expenseCivilDay(date: Date): string {
+	const ms = date.getTime();
+	const civil = ms % 86_400_000 === 0 ? ms + 12 * 3_600_000 : ms;
+	return new Date(civil - 3 * 3_600_000).toISOString().slice(0, 10);
 }
 
 export const RECEIPT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;

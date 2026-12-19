@@ -9,6 +9,8 @@ import {
 	TTS_MAX_BODY_BYTES,
 	VISION_MAX_BODY_BYTES,
 	createRateLimiter,
+	expenseCivilDay,
+	isPositiveExactCents,
 	parseToolArgs,
 	readCappedText,
 	validateChatMessages,
@@ -194,8 +196,34 @@ describe('validateToolArgs', () => {
 
 	it('parseToolArgs never falls back to {} on invalid JSON', () => {
 		assert.deepEqual(parseToolArgs('get_business_overview', '{not json'), { ok: false });
-		assert.deepEqual(parseToolArgs('get_business_overview', ''), { ok: true, args: {} });
+		assert.deepEqual(parseToolArgs('get_business_overview', ''), { ok: false });
+		assert.deepEqual(parseToolArgs('get_business_overview', '   '), { ok: false });
+		assert.deepEqual(parseToolArgs('get_business_overview', '{}'), { ok: true, args: {} });
 		assert.deepEqual(parseToolArgs('get_daily_sales', '{"date":"2026-12-10"}'), { ok: true, args: { date: '2026-12-10' } });
+	});
+});
+
+describe('isPositiveExactCents', () => {
+	it('accepts whole cents from 0.01 up to the numeric(12,2) max', () => {
+		for (const v of [0.01, 10.05, 9_999_999_999.99]) assert.equal(isPositiveExactCents(v), true, String(v));
+	});
+
+	it('rejects sub-cent, zero, negative, overflow and non-finite amounts', () => {
+		for (const v of [0.0000001, 0.005, 1.005, 0, -1, 10_000_000_000, Number.NaN, Number.POSITIVE_INFINITY]) {
+			assert.equal(isPositiveExactCents(v), false, String(v));
+		}
+	});
+});
+
+describe('expenseCivilDay', () => {
+	it('reads a legacy UTC-midnight civil date as that same day', () => {
+		assert.equal(expenseCivilDay(new Date('2026-12-01T00:00:00.000Z')), '2026-12-01');
+	});
+
+	it('reads real timestamps in UTC−3', () => {
+		assert.equal(expenseCivilDay(new Date('2026-12-01T01:00:00.000Z')), '2026-11-30');
+		assert.equal(expenseCivilDay(new Date('2026-12-01T12:00:00.000Z')), '2026-12-01');
+		assert.equal(expenseCivilDay(new Date('2026-12-02T02:59:59.999Z')), '2026-12-01');
 	});
 });
 

@@ -179,7 +179,8 @@ export async function* streamLlm(args: {
     type: 'function',
     function: {
       name: tc.name || '',
-      arguments: tc.arguments || '{}',
+      // Raw: an empty argument string is rejected by parseToolArgs, never read as `{}`.
+      arguments: tc.arguments,
     },
   }));
 

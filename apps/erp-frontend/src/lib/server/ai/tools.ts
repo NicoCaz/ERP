@@ -2,7 +2,7 @@ import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
 import { reportsService } from '$lib/server/reports';
 import { argentineDayRangeUtc, todayInArgentina } from '$lib/pos-invoicing';
-import { validateToolArgs } from '$lib/ai-guards';
+import { expenseCivilDay, validateToolArgs } from '$lib/ai-guards';
 import { round2 } from '$lib/utils';
 import type { ToolDefinition } from './llm';
 
@@ -492,11 +492,16 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
       const from: string = args.from ?? `${today.slice(0, 8)}01`;
       const to: string = args.to ?? today;
 
+      // Legacy civil rows sit at UTC midnight: shifted to UTC noon so they land on their own
+      // Argentine day; real timestamps keep exact UTC−3 boundaries (same rule as expenseCivilDay).
+      const d = schema.expenses.date;
+      const civilInstant = sql`(case when ${d} = date_trunc('day', ${d}) then ${d} + interval '12 hours' else ${d} end)`;
       const expenses = await db.query.expenses.findMany({
         where: and(
           eq(schema.expenses.status, 'ACTIVE'),
-          gte(schema.expenses.date, argentineDayRangeUtc(from).from),
-          lt(schema.expenses.date, argentineDayRangeUtc(to).to)
+          // Naive UTC column: the ISO string's Z is ignored by the ::timestamp cast, as intended.
+          sql`${civilInstant} >= ${argentineDayRangeUtc(from).from.toISOString()}::timestamp`,
+          sql`${civilInstant} < ${argentineDayRangeUtc(to).to.toISOString()}::timestamp`
         ),
       });
 
@@ -521,7 +526,7 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
           description: e.description,
           category: e.category,
           amount: Number(e.amount),
-          date: e.date.toISOString().slice(0, 10),
+          date: expenseCivilDay(e.date),
         })),
       };
     }

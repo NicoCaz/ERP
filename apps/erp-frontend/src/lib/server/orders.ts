@@ -164,6 +164,15 @@ async function deleteQuoteTx(tx: Tx, id: string) {
 
 const INT4_MAX = 2_147_483_647;
 
+/** Only what a ticket shows: never the raw ARCA request/response. */
+function ticketInvoice(inv: {
+  id: string; status: string; puntoDeVenta: number; numero: number | null; cae: string | null;
+  caeVto: Date | string | null; isMock: boolean; arcaErrorMsg: string | null;
+}) {
+  const { id, status, puntoDeVenta, numero, cae, caeVto, isMock, arcaErrorMsg } = inv;
+  return { id, status, puntoDeVenta, numero, cae, caeVto, isMock, arcaErrorMsg };
+}
+
 export const orderService = {
   async createOrder(input: CreateOrderInput, userId?: string) {
     const status = input.status || 'PENDING';
@@ -197,7 +206,7 @@ export const orderService = {
       const invoice = existing.status !== 'CANCELLED' && invoices.some((i) => i.status === 'PENDING')
         ? await arcaService.ensureFacturaC(existing.id)
         : (invoices.find((i) => i.status === 'ISSUED') ?? invoices[0]);
-      return { ...order, ...(invoice ? { invoice } : {}) };
+      return { ...order, ...(invoice ? { invoice: ticketInvoice(invoice) } : {}) };
     };
     // Replay before touching the quote: the first attempt already deleted it.
     if (input.clientRequestId) {
@@ -374,7 +383,7 @@ export const orderService = {
     // Outside the transaction on purpose: the order survives an ARCA failure (ERROR invoice).
     const invoice = order && emitsInvoice ? await arcaService.ensureFacturaC(order.id) : undefined;
 
-    return order && { ...order, ...(invoice ? { invoice } : {}) };
+    return order && { ...order, ...(invoice ? { invoice: ticketInvoice(invoice) } : {}) };
   },
 
   async deleteQuote(id: string) {

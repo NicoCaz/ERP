@@ -1,7 +1,8 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { clientService } from '$lib/server/clients';
 import { BusinessError, catalogService } from '$lib/server/catalog';
-import { hasExactCents, isUuid } from '$lib/checkout-guards';
+import { isUuid } from '$lib/checkout-guards';
+import { isPositiveExactCents } from '$lib/ai-guards';
 import { clientSchema } from '../nuevo/schema';
 import type { PageServerLoad, Actions } from './$types';
 
@@ -34,7 +35,7 @@ export const actions: Actions = {
 		const amount = Number(data.get('amount'));
 		const description = data.get('description')?.toString() || undefined;
 
-		if (!data.get('amount') || !Number.isFinite(amount) || amount <= 0 || amount > 9_999_999_999.99 || !hasExactCents(amount)) {
+		if (!data.get('amount') || !isPositiveExactCents(amount)) {
 			return fail(400, { paymentError: 'Importe de pago inválido: mayor a 0 y con hasta 2 decimales.' });
 		}
 
