@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { requestKeyFor, type RequestKey } from '$lib/checkout-guards';
+	import { isValidCashAmount } from '$lib/cash-session-guards';
+	import { isVariableSku, VARIABLE_SKUS, type VariableSku } from '$lib/pos-sale-lines';
+	import { checkoutPayments, portions, priceCart, saleItem, splitRemainder, unitIncrease, type CartItem } from '$lib/caja-checkout';
 	import type { PageData } from './$types';
-	import { tick } from 'svelte';
 	import {
 		posService,
 		type PosProduct,
 		type SaleResponse,
-		type PosSaleItem,
+		type DebtClient,
 		type PosPayment
 	} from '$lib/services/pos.service';
 	import ConfirmDialog from '$lib/components/confirm-dialog.svelte';
@@ -17,6 +19,8 @@
 	import CajaCloseModal from '$lib/components/caja/caja-close-modal.svelte';
 	import CajaOpenScreen from '$lib/components/caja/caja-open-screen.svelte';
 	import CajaTicket from '$lib/components/caja/caja-ticket.svelte';
+	import DebtClientPicker from '$lib/components/caja/debt-client.svelte';
+	import DebtCollection from '$lib/components/caja/debt-collection.svelte';
 	import MoneyInput from '$lib/components/caja/money-input.svelte';
 	import QtyStepper from '$lib/components/caja/qty-stepper.svelte';
 	import { Cart } from '$lib/caja-cart.svelte';
@@ -46,14 +50,6 @@
 	let { data }: { data: PageData } = $props();
 
 	type Offer = PageData['offers'][number];
-
-	type CartItem = {
-		product: PosProduct | null;
-		quantity: number;
-		description: string;
-		unitPrice: number;
-		wholesale?: boolean;
-	};
 
 	const settings = $derived(data.settings);
 
@@ -93,7 +89,6 @@
 
 	function viewTicket(ticket: SaleResponse) {
 		lastSale = ticket;
-		lastPayMode = (ticket.payments[0]?.method as any) ?? 'CASH';
 		lastCashReceived = 0;
 		showTicketsModal = false;
 		showTicket = true;
@@ -123,7 +118,7 @@
 
 	const cart = new Cart<PosProduct, CartItem>(async (raw) => {
 		const { term } = parseSearch(raw);
-		return term ? posService.searchProducts(term) : [];
+		return term ? await posService.searchProducts(term) : [];
 	}, (results, query) => {
 		resolvedQuery = query;
 		const pending = enterPending;
@@ -187,17 +182,28 @@
 	let montoDescription = $state('');
 	let montoQty = $state('');
 	let montoAmount = $state('');
+	let portion = $state<VariableSku | null>(null);
+	let portionAmount = $state('');
+	let editing = $state<number | null>(null);
+	let newPrice = $state('');
+	let reason = $state('');
+	let collection = $state<{ sessionId: string; cajaNumber: number } | null>(null);
+	let collectionKey = $state<RequestKey | null>(null);
+	let client = $state<DebtClient | null>(null);
 
 	// Cobro modal
 	let showPayModal = $state(false);
-	let payMode = $state<'CASH' | 'CARD' | 'QR' | 'SPLIT'>('CASH');
+	let payMode = $state<PosPayment['method'] | 'SPLIT'>('CASH');
 	let cashReceived = $state('');
 	let cashInput = $state<HTMLInputElement | null>(null);
 	const SURCHARGE_PRESETS = [5, 10, 15] as const;
 	const SPLIT_PAIRS = [
 		{ id: 'CASH_CARD', first: 'CASH', second: 'CARD', label: 'Efectivo + Tarjeta' },
 		{ id: 'CASH_QR', first: 'CASH', second: 'QR', label: 'Efectivo + QR' },
-		{ id: 'CARD_QR', first: 'CARD', second: 'QR', label: 'Tarjeta + QR' }
+		{ id: 'CARD_QR', first: 'CARD', second: 'QR', label: 'Tarjeta + QR' },
+		{ id: 'CASH_ACCOUNT', first: 'CASH', second: 'ACCOUNT', label: 'Efectivo + Cuenta' },
+		{ id: 'CARD_ACCOUNT', first: 'CARD', second: 'ACCOUNT', label: 'Tarjeta + Cuenta' },
+		{ id: 'QR_ACCOUNT', first: 'QR', second: 'ACCOUNT', label: 'QR + Cuenta' }
 	] as const;
 	type SplitPairId = (typeof SPLIT_PAIRS)[number]['id'];
 
@@ -213,7 +219,6 @@
 	// Ticket post-venta
 	let lastSale = $state<SaleResponse | null>(null);
 	let showTicket = $state(false);
-	let lastPayMode = $state<'CASH' | 'CARD' | 'QR' | 'SPLIT'>('CASH');
 	let lastCashReceived = $state(0);
 
 	// Cerrar caja / retiros
@@ -285,18 +290,13 @@
 	});
 
 	// El carrito guarda SIEMPRE precio de lista. Estas son las líneas que se cobran.
-	const priced = $derived(applyOffersToCart(cart.items, offers as any, activePayMethods));
-	const chargedByProduct = $derived.by(() => {
-		const totals = new Map<string, number>();
-		for (const { productId, quantity, unitPrice } of priced.lines) {
-			if (productId) totals.set(productId, (totals.get(productId) ?? 0) + quantity * unitPrice);
-		}
-		return totals;
-	});
+	const priced = $derived(priceCart(cart.items, offers, activePayMethods));
+	const priceBase = $derived(editing === null ? 0 : priced.rows[editing].unit);
+	const increase = $derived(unitIncrease(priceBase, Number(newPrice)));
 	const appliedOffers = $derived(priced.applied);
 	const offerDiscount = $derived(priced.applied.reduce((sum, a) => sum + a.discount, 0));
 
-	const cashPriced = $derived(applyOffersToCart(cart.items, offers as any, 'CASH'));
+	const cashPriced = $derived(applyOffersToCart(cart.items, offers, 'CASH'));
 	const missingWholesaleCount = $derived(cart.items.filter((i) => missingWholesale(i.product)).length);
 	const isCashOnlyMethod = $derived(
 		activePayMethods === 'CASH' ||
@@ -361,17 +361,14 @@
 			(payMode === 'SPLIT' && splitPair.first === 'CASH' && (parseFloat(splitSecond) || 0) <= 0)
 	);
 
-	const canConfirmSale = $derived.by(() => {
-		if (cart.items.length === 0) return false;
-		if (needsSurchargeDecision && applyCardSurcharge && !surchargeParsed.valid) return false;
-		if (payMode === 'CASH') return cash.kind === 'exact' || cash.kind === 'change';
-		if (payMode === 'SPLIT') {
-			const c = parseFloat(splitFirst) || 0;
-			const d = parseFloat(splitSecond) || 0;
-			return Math.abs(c + d - cartTotal) < 0.01 && c >= 0 && d >= 0;
-		}
-		return true; // CARD / QR
-	});
+	const credit = $derived(payMode === 'ACCOUNT' ? cartTotal :
+		payMode === 'SPLIT' && splitPair.second === 'ACCOUNT' ? Number(splitSecond) || 0 : 0);
+	const payment = $derived(checkoutPayments(cartTotal, payMode === 'SPLIT'
+		? [{ method: splitPair.first, amount: Number(splitFirst ?? 0) },
+			{ method: splitPair.second, amount: Number(splitSecond ?? 0) }]
+		: [{ method: payMode, amount: cartTotal }], client?.id));
+	const canConfirmSale = $derived(cart.items.length > 0 && payment && surchargeParsed.valid &&
+		(payMode !== 'CASH' || cash.kind === 'exact' || cash.kind === 'change'));
 
 	// --- Sesión de caja ---
 	function onSessionClosed() {
@@ -380,6 +377,28 @@
 	}
 
 	// --- Carrito ---
+	function addPortion() {
+		const unitPrice = Number(portionAmount);
+		if (!portion || !isValidCashAmount(unitPrice, true)) return;
+		cart.items.push({ product: null, variableSku: portion, description: portions[portion], unitPrice, quantity: 1 });
+		portion = null;
+	}
+
+	function editPrice(index: number) {
+		editing = index;
+		const item = cart.items[index];
+		newPrice = String(roundCent(priceBase + (item.unitSurcharge ?? 0)));
+		reason = item.surchargeReason ?? '';
+	}
+
+	function savePrice(reset = false) {
+		if (editing === null || (!reset && (!increase || !reason.trim()))) return;
+		const item = cart.items[editing];
+		item.unitSurcharge = reset ? undefined : increase;
+		item.surchargeReason = reset ? undefined : reason.trim();
+		editing = null;
+	}
+
 	// Last scanned product: highlighted and scrolled into view so the cashier sees it landed.
 	let lastAddedId = $state<string | null>(null);
 	function showAdded(id: string) {
@@ -389,6 +408,13 @@
 
 	function addToCart(product: PosProduct, clearOnlyIfQuery?: string) {
 		if (consultarPrecio) return;
+		if (isVariableSku(product.sku)) {
+			portionAmount = '';
+			portion = product.sku;
+			cart.query = '';
+			cart.results = [];
+			return;
+		}
 		const { quantity } = parseSearch(cart.query.trim());
 		const existing = cart.items.find((item) => item.product?.id === product.id);
 		if (existing) existing.quantity += quantity - 1; // Cart.add adds one more.
@@ -481,7 +507,7 @@
 	}
 
 	let confirmClear = $state(false);
-	const dialogOpen = $derived(confirmClear || showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal);
+	const dialogOpen = $derived(confirmClear || showPayModal || showMontoModal || showReportsModal || showTicketsModal || showShortcuts || showCloseModal || showMovementModal || !!collection || !!portion || editing !== null);
 	let prevCanFocus = false;
 	$effect(() => {
 		const canFocus = Boolean(session && !dialogOpen && !showTicket && !activeMovementVoucher);
@@ -515,18 +541,23 @@
 	function startPayment() {
 		if (cart.items.length === 0) return;
 		saleError = ''; payMode = 'CASH'; cashReceived = '';
+		client = null;
 		splitPairId = 'CASH_CARD'; splitFirst = ''; splitSecond = '';
 		emitFactura = false; applyCardSurcharge = false;
 		surchargePercentInput = String(defaultSurchargePercent);
 		showPayModal = true;
 	}
 
-	async function selectSplitPair(id: SplitPairId) {
+	function selectSplitPair(id: SplitPairId) {
 		splitPairId = id;
-		await tick();
-		if (splitFirst.trim() !== '') {
-			splitSecond = String(roundCent(Math.max(0, cartTotal - (parseFloat(splitFirst) || 0))));
-		}
+		if (splitFirst !== '') updateSplit('first', splitFirst);
+	}
+
+	function updateSplit(side: 'first' | 'second', value: string) {
+		const other = side === 'first' ? 'second' : 'first';
+		const remaining = splitRemainder(cart.items, offers, Number(value), splitPair[side], splitPair[other]);
+		splitFirst = side === 'first' ? value : String(remaining);
+		splitSecond = side === 'second' ? value : String(remaining);
 	}
 
 	function selectSurchargePreset(pct: number) {
@@ -544,24 +575,12 @@
 	}
 
 	async function confirmSale() {
-		if (isSaving || !canConfirmSale) return;
+		if (isSaving || !canConfirmSale || !payment) return;
 		isSaving = true; saleError = '';
 
-		const items: PosSaleItem[] = cart.items.map(({ product, quantity, unitPrice, description, wholesale }) => ({
-			productId: product?.id, quantity, unitPrice, description, wholesale
-		}));
-
-		const payments: PosPayment[] =
-			payMode === 'SPLIT'
-				? [
-						{ method: splitPair.first, amount: parseFloat(splitFirst) || 0 },
-						{ method: splitPair.second, amount: parseFloat(splitSecond) || 0 }
-					].filter((p) => p.amount > 0)
-				: [{ method: payMode, amount: cartTotal }];
-
 		const sale = {
-			items,
-			payments,
+			items: cart.items.map(saleItem),
+			...payment,
 			// Solo aplica al efectivo puro: el servidor ignora este flag cuando
 			// entra un cobro electrónico.
 			emitInvoice: isPureCash ? emitFactura : undefined,
@@ -575,7 +594,7 @@
 
 		try {
 			lastSale = await posService.createSale({ ...sale, clientRequestId: saleKey.id });
-			lastPayMode = payMode;
+			if (sale.clientId && client && !lastSale.client) lastSale.client = { name: client.name };
 			lastCashReceived = payMode === 'CASH' ? (parseFloat(cashReceived) || 0) : 0;
 			showPayModal = false; showTicket = true; cart.clear(); saleKey = null; wholesale = false;
 			// El POS queda abierto todo el día: sin esto, una oferta creada por el admin
@@ -618,7 +637,7 @@
 			if (e.repeat) return;
 			const last = cart.items.length - 1;
 			if (e.key === 'Delete') cart.remove(last);
-			else cart.setQuantity(last, e.key === '+' ? cart.items[last].quantity + 1 : Math.max(1, cart.items[last].quantity - 1));
+			else if (!cart.items[last].variableSku) cart.setQuantity(last, e.key === '+' ? cart.items[last].quantity + 1 : Math.max(1, cart.items[last].quantity - 1));
 			return;
 		}
 		if (e.key === 'F1') { e.preventDefault(); showShortcuts = !showShortcuts; }
@@ -701,12 +720,12 @@
 				</button>
 			</div>
 			<CajaTicket {settings} label="Ticket" doc={lastSale}>
-				{#if lastSale.payments.some((p) => Number(p.surcharge) > 0)}
+				{#if lastSale.payments.some((p) => p.method === 'ACCOUNT' || Number(p.surcharge) > 0)}
 					<div class="flex justify-between text-sm font-bold mt-1">
-						<span>TOTAL COBRADO</span><span>{formatMoney(lastSale.payments.reduce((s, p) => s + Number(p.amount), 0))}</span>
+						<span>TOTAL COBRADO</span><span>{formatMoney(lastSale.payments.reduce((s, p) => p.method === 'ACCOUNT' ? s : s + Number(p.amount), 0))}</span>
 					</div>
 				{/if}
-				{#if lastPayMode === 'CASH' && lastCashReceived > Number(lastSale.total)}
+				{#if lastCashReceived > Number(lastSale.total)}
 					<div class="flex justify-between text-xs font-bold text-green-700 mt-1">
 						<span>Vuelto</span><span>{formatMoney(lastCashReceived - Number(lastSale.total))}</span>
 					</div>
@@ -781,6 +800,14 @@
 				<p class="mt-1.5 text-[11px] text-gray-400">
 					Enter=agregar · F2=cobrar · F3=consultar precio · F4=temporal · F5=tickets · F6=retiro · F7=resúmenes · F8=limpiar · F9=mayorista · F1=atajos
 				</p>
+				<div class="mt-2 flex flex-wrap gap-2 text-xs font-semibold">
+					{#each VARIABLE_SKUS as sku}
+						<button disabled={consultarPrecio} onclick={() => { portionAmount = ''; portion = sku; }}
+							class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-blue-700 hover:bg-blue-100 disabled:opacity-40">+ {portions[sku]}</button>
+					{/each}
+					<button onclick={() => collection = { sessionId: session.id, cajaNumber: data.cajaNumber || 1 }}
+						class="ml-auto rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-700 hover:bg-gray-50">Cobrar deuda</button>
+				</div>
 			</div>
 
 			<div class="flex-1 overflow-y-auto p-3">
@@ -874,12 +901,16 @@
 												</p>
 											</div>
 											<div class="ml-3 text-right flex-shrink-0">
-												<p class="text-sm font-bold {wholesale ? 'text-amber-800' : 'text-gray-900'}">{formatMoney(linePrice(product))}</p>
-												{#if missingWholesale(product)}<p class="text-[11px] font-semibold text-red-600">sin precio mayorista</p>{/if}
-												<p class="text-[11px] {product.isLowStock ? 'text-red-500 font-medium' : product.stock > 0 ? 'text-green-600' : 'text-red-500'}">
-													{product.stock > 0 ? `${product.stock} en stock` : 'Sin stock'}
-													{#if product.isLowStock && product.stock > 0} (bajo){/if}
-												</p>
+												{#if isVariableSku(product.sku)}
+													<span class="text-sm font-semibold text-blue-700">Importe variable</span>
+												{:else}
+													<p class="text-sm font-bold {wholesale ? 'text-amber-800' : 'text-gray-900'}">{formatMoney(linePrice(product))}</p>
+													{#if missingWholesale(product)}<p class="text-[11px] font-semibold text-red-600">sin precio mayorista</p>{/if}
+													<p class="text-[11px] {product.isLowStock ? 'text-red-500 font-medium' : product.stock > 0 ? 'text-green-600' : 'text-red-500'}">
+														{product.stock > 0 ? `${product.stock} en stock` : 'Sin stock'}
+														{#if product.isLowStock && product.stock > 0} (bajo){/if}
+													</p>
+												{/if}
 											</div>
 										</button>
 									{/each}
@@ -945,7 +976,7 @@
 											{#if item.product && item.product.stock > 0 && item.quantity > item.product.stock}
 												<span class="shrink-0 rounded bg-amber-100 px-1 text-xs font-semibold text-amber-900">Stock: {item.product.stock}</span>
 											{/if}
-											{#if !item.product}<span class="shrink-0 text-xs text-amber-500">(temporal)</span>{/if}
+											{#if !item.product}<span class="shrink-0 text-xs text-amber-700">{item.variableSku ? 'Porción' : '(temporal)'}</span>{/if}
 											{#if item.product}
 												<button
 													type="button"
@@ -959,10 +990,20 @@
 											{/if}
 											{#if missingWholesale(item.product)}<span class="shrink-0 text-xs font-semibold text-red-600" title="Sin precio mayorista: va a precio minorista">sin mayorista<span class="sr-only">: va a precio minorista</span></span>{/if}
 										</div>
+										{#if item.product}
+											<div class="flex gap-2 text-xs">
+												<button class="shrink-0 text-blue-700 hover:underline" onclick={() => editPrice(i)}>Modificar precio</button>
+												{#if item.unitSurcharge}
+													<span class="truncate text-amber-800" title={item.surchargeReason}>+{formatMoney(item.unitSurcharge)}/u · {item.surchargeReason}</span>
+												{/if}
+											</div>
+										{/if}
 									</td>
-									<td class="px-2 py-1"><div class="flex justify-center"><QtyStepper quantity={item.quantity} onchange={(qty) => { cart.setQuantity(i, qty); focusSearch(); }} /></div></td>
-									<td class="px-2 py-1 text-right tabular-nums text-gray-600">{formatMoney(item.unitPrice)}</td>
-									<td class="px-2 py-1 text-right font-bold tabular-nums text-gray-900">{formatMoney(item.product ? chargedByProduct.get(item.product.id) : item.unitPrice * item.quantity)}</td>
+									<td class="px-2 py-1"><div class="flex justify-center">
+										{#if item.variableSku}1{:else}<QtyStepper quantity={item.quantity} onchange={(qty) => { cart.setQuantity(i, qty); focusSearch(); }} />{/if}
+									</div></td>
+									<td class="px-2 py-1 text-right tabular-nums text-gray-600" title="Precio promedio con ofertas y aumentos">{formatMoney(priced.rows[i].unit + (item.unitSurcharge ?? 0))}</td>
+									<td class="px-2 py-1 text-right font-bold tabular-nums text-gray-900">{formatMoney(priced.rows[i].total)}</td>
 									<td class="py-1 pr-2">
 										<button onmousedown={(e) => e.preventDefault()} onclick={() => { cart.remove(i); focusSearch(); }} class="flex h-6 w-6 items-center justify-center rounded text-gray-300 hover:bg-red-50 hover:text-red-500" title="Quitar">
 											<XIcon class="h-4 w-4" />
@@ -1004,8 +1045,13 @@
 						<span class="tabular-nums line-through">{formatMoney(cart.total)}</span>
 					</div>
 					<div class="flex items-center justify-between px-5 pb-1 text-xs font-semibold text-emerald-700">
-						<span>Descuento por ofertas <span class="font-normal text-emerald-600">(solo efectivo)</span></span>
+						<span>Descuento por ofertas</span>
 						<span class="tabular-nums">-{formatMoney(offerDiscount)}</span>
+					</div>
+				{/if}
+				{#if priced.increase > 0}
+					<div class="flex justify-between px-5 py-2 text-xs font-semibold text-amber-800">
+						<span>Aumentos de precio</span><span>+{formatMoney(priced.increase)}</span>
 					</div>
 				{/if}
 				<div class="flex items-center justify-between px-5 py-4 text-white {wholesale ? 'bg-amber-700' : 'bg-gray-900'}">
@@ -1052,24 +1098,83 @@
 		description="Se quitarán todos los productos del ticket." confirmLabel="Limpiar"
 		onconfirm={clearCart} oncancel={() => { confirmClear = false; focusSearch(); }} />
 
-	<Dialog.Root bind:open={showPayModal}>
-		<Dialog.Content class="block p-6 sm:max-w-md" onOpenAutoFocus={focusCashInput} onCloseAutoFocus={refocusSearch}>
+	{#if collection}
+		<DebtCollection {...collection} bind:requestKey={collectionKey} onclose={() => collection = null} />
+	{/if}
+
+	{#if portion}
+		<Dialog.Root open onOpenChange={(open) => { if (!open) portion = null; }}>
+			<Dialog.Content class="block p-6" onCloseAutoFocus={refocusSearch}>
+				<Dialog.Title class="mb-4 text-lg font-bold">{portions[portion]} por porción</Dialog.Title>
+				<form onsubmit={(e) => { e.preventDefault(); addPortion(); }}>
+					<label for="portion" class="mb-1 block text-xs font-medium text-gray-600">Importe de esta porción</label>
+					<MoneyInput id="portion" min="0.01" required bind:value={portionAmount} />
+					<button type="submit" disabled={!isValidCashAmount(Number(portionAmount), true)}
+						class="mt-4 w-full rounded-lg bg-blue-700 py-3 font-semibold text-white disabled:opacity-40">Agregar al ticket</button>
+				</form>
+			</Dialog.Content>
+		</Dialog.Root>
+	{/if}
+
+	{#if editing !== null}
+		{@const item = cart.items[editing]}
+		<Dialog.Root open onOpenChange={(open) => { if (!open) editing = null; }}>
+			<Dialog.Content class="block p-6" onCloseAutoFocus={refocusSearch}>
+				<Dialog.Title class="mb-1 text-lg font-bold">Modificar precio</Dialog.Title>
+				<Dialog.Description class="mb-4 text-sm text-gray-600">{item.description} · {item.quantity} u.</Dialog.Description>
+				<form class="space-y-3" onsubmit={(e) => { e.preventDefault(); savePrice(); }}>
+					<div class="rounded-lg bg-gray-50 p-3 text-xs">
+						<p>Lista {formatMoney(item.unitPrice)} · Base por unidad {formatMoney(priceBase)}</p>
+						<p class="mt-1 text-gray-600">La base es el promedio con las ofertas actuales. El aumento se suma a cada unidad después de las ofertas, incluso si cambia el medio de pago.</p>
+					</div>
+					<div>
+						<label for="new-price" class="mb-1 block text-xs font-medium">Nuevo precio por unidad</label>
+						<MoneyInput id="new-price" min={roundCent(priceBase + 0.01)} required bind:value={newPrice} />
+					</div>
+					<label class="block text-xs font-medium">Motivo del aumento
+						<input required maxlength="200" bind:value={reason} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+					</label>
+					<div aria-live="polite" class="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">
+						{#if increase}
+							+{formatMoney(increase)}/u · Total del producto <strong>{formatMoney(priced.rows[editing].base + item.quantity * increase)}</strong>
+						{:else}
+							El precio debe superar {formatMoney(priceBase)}.
+						{/if}
+					</div>
+					<div class="flex gap-2">
+						{#if item.unitSurcharge}
+							<button type="button" onclick={() => savePrice(true)} class="flex-1 rounded-lg bg-gray-100 py-3 font-medium">Restablecer precio</button>
+						{/if}
+						<button type="submit" disabled={!increase || !reason.trim()} class="flex-1 rounded-lg bg-blue-700 py-3 font-semibold text-white disabled:opacity-40">Aplicar</button>
+					</div>
+				</form>
+			</Dialog.Content>
+		</Dialog.Root>
+	{/if}
+
+	<Dialog.Root bind:open={() => showPayModal, (open) => { if (!isSaving) showPayModal = open; }}>
+		<Dialog.Content class="block max-h-[94vh] overflow-y-auto p-5 sm:max-w-lg" onOpenAutoFocus={focusCashInput} onCloseAutoFocus={refocusSearch} showCloseButton={!isSaving}>
 			<Dialog.Title class="mb-4 text-lg font-bold">Cobrar{#if wholesale}<span class="ml-2 rounded bg-amber-100 px-2 py-0.5 text-sm text-amber-800">Mayorista</span>{/if}</Dialog.Title>
 			<!-- novalidate: el vuelto/mixto deja decimales flotantes que el step=0.01 nativo rechazaría;
 			     la validación es canConfirmSale. Enter en cualquier campo confirma (submit implícito). -->
 			<form novalidate onsubmit={(e) => { e.preventDefault(); confirmSale(); }}>
+				<fieldset disabled={isSaving}>
 				<div class="mb-4 rounded-lg bg-gray-900 px-4 py-3 text-center">
-					<p class="text-xs text-gray-400">Total a cobrar</p>
+					<p class="text-xs text-gray-400">{credit > 0 ? 'Total de la venta' : 'Total a cobrar'}</p>
 					<p class="text-3xl font-black text-white tabular-nums">{formatMoney(totalToCharge)}</p>
+					{#if priced.increase > 0}
+						<p class="text-xs text-amber-300">Incluye aumentos de precio por {formatMoney(priced.increase)}</p>
+					{/if}
 					{#if cardSurcharge > 0}
 						<p class="text-[11px] text-amber-400">incluye recargo tarjeta {formatMoney(cardSurcharge)} ({activeSurchargePercent}%)</p>
 					{/if}
 				</div>
-				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
+				<div class="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1 [&_small]:block">
 					<button type="button" onclick={() => { payMode = 'CASH'; cashReceived = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CASH' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}" data-payment-key="e">Efectivo <small class="opacity-60">Alt+E</small></button>
 					<button type="button" onclick={() => { payMode = 'CARD'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'CARD' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}" data-payment-key="t">Tarjeta <small class="opacity-60">Alt+T</small></button>
 					<button type="button" onclick={() => { payMode = 'QR'; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'QR' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}" data-payment-key="q">QR <small class="opacity-60">Alt+Q</small></button>
 					<button type="button" onclick={() => { payMode = 'SPLIT'; splitFirst = ''; splitSecond = ''; }} class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {payMode === 'SPLIT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}" data-payment-key="m">Mixto <small class="opacity-60">Alt+M</small></button>
+					<button type="button" onclick={() => payMode = 'ACCOUNT'} class="flex-1 rounded-md py-2 text-sm font-medium {payMode === 'ACCOUNT' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}">Cuenta</button>
 				</div>
 
 				{#if hasExcludedCashOffers}
@@ -1121,9 +1226,11 @@
 						<p class="text-sm text-violet-700">Se cobrará <span class="font-bold">{formatMoney(cartTotal)}</span> por QR.</p>
 						<p class="mt-1 text-xs text-violet-500">Confirmá que el pago figure aprobado en la app antes de continuar.</p>
 					</div>
+				{:else if payMode === 'ACCOUNT'}
+					<p class="text-sm text-gray-600">Toda la venta queda en cuenta corriente. Para un pago parcial, elegí Mixto.</p>
 				{:else}
 					<div class="space-y-3">
-						<div class="flex gap-1 rounded-lg bg-gray-100 p-1">
+						<div class="grid grid-cols-3 gap-1 rounded-lg bg-gray-100 p-1">
 							{#each SPLIT_PAIRS as pair (pair.id)}
 								<button
 									type="button"
@@ -1137,46 +1244,40 @@
 								</button>
 							{/each}
 						</div>
-						<div>
-							<label for="split-first" class="mb-1 block text-xs font-medium text-gray-500">
-								{PAYMENT_LABELS[splitPair.first]}
-							</label>
-							<MoneyInput
-								id="split-first"
-								bind:value={splitFirst}
-								oninput={() => {
-									splitSecond = String(
-										roundCent(Math.max(0, cartTotal - (parseFloat(splitFirst) || 0)))
-									);
-								}}
-							/>
+						<div class="grid grid-cols-2 gap-3">
+							{#each (['first', 'second'] as const) as side}
+								<div>
+									<label for="split-{side}" class="mb-1 block text-xs font-medium text-gray-500">
+										{PAYMENT_LABELS[splitPair[side]]}
+									</label>
+									<MoneyInput id="split-{side}" min="0" value={side === 'first' ? splitFirst : splitSecond}
+										oninput={(e) => updateSplit(side, e.currentTarget.value)} />
+								</div>
+							{/each}
 						</div>
-						<div>
-							<label for="split-second" class="mb-1 block text-xs font-medium text-gray-500">
-								{PAYMENT_LABELS[splitPair.second]}
-							</label>
-							<MoneyInput
-								id="split-second"
-								bind:value={splitSecond}
-								oninput={() => {
-									splitFirst = String(
-										roundCent(Math.max(0, cartTotal - (parseFloat(splitSecond) || 0)))
-									);
-								}}
-							/>
-						</div>
-						{#if splitPair.second === 'QR'}
+						{#if splitPair.second === 'QR' || splitPair.first === 'QR'}
 							<p class="text-center text-xs text-violet-600">
 								Confirmá que el pago QR figure aprobado en la app antes de continuar.
 							</p>
 						{/if}
-						{#if Math.abs(splitRemaining) > 0.01}
+						{#if Math.abs(roundCent(splitRemaining)) >= 0.01}
 							<p class="text-center text-xs text-red-500">
 								{splitRemaining > 0 ? `Faltan ${formatMoney(splitRemaining)}` : `Sobran ${formatMoney(Math.abs(splitRemaining))}`}
 							</p>
 						{/if}
 						{#if cardSurcharge > 0}
 							<p class="text-center text-xs text-blue-600">Recargo tarjeta {activeSurchargePercent}%: {formatMoney(cardSurcharge)} → total {formatMoney(totalToCharge)}</p>
+						{/if}
+					</div>
+				{/if}
+
+				{#if credit > 0 || (payMode === 'SPLIT' && splitPair.second === 'ACCOUNT')}
+					<div class="mt-3 space-y-2">
+						<DebtClientPicker bind:client />
+						{#if credit > 0 && credit <= cartTotal}
+							<p class="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+								Cobro ahora {formatMoney(totalToCharge - credit)} · Queda en cuenta {formatMoney(credit)}
+							</p>
 						{/if}
 					</div>
 				{/if}
@@ -1260,6 +1361,7 @@
 					class="mt-4 w-full rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 active:bg-green-800 disabled:cursor-not-allowed disabled:opacity-40 transition-colors">
 					{isSaving ? 'Registrando...' : 'Confirmar Venta (Enter)'}
 				</button>
+				</fieldset>
 			</form>
 		</Dialog.Content>
 	</Dialog.Root>

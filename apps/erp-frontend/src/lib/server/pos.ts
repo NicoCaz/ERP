@@ -10,15 +10,24 @@ import { argentineDayRangeUtc, shouldEmitInvoice } from '$lib/pos-invoicing';
 import { applyOffersToCart } from '$lib/pos-offers';
 import { round2 } from '$lib/utils';
 import { NOT_SOLD_STATUSES } from '$lib/order-status';
+import { isValidCashAmount } from '$lib/cash-session-guards';
+import { isEligibleDebtClient } from '$lib/pos-debt';
+import { ledgerService } from './ledger';
+import { isVariableSku, posLineError } from '$lib/pos-sale-lines';
 
 interface PosSaleItem {
   productId?: string;
+  /** Portion sold by entered amount (QUESO-SUELTO / SALAME-SUELTO), quantity 1. */
+  variableSku?: string;
   quantity: number;
   description?: string;
   unitPrice?: number;
+  /** Per-unit surcharge added after offers; requires surchargeReason. */
+  unitSurcharge?: number;
+  surchargeReason?: string;
   wholesale?: boolean;
 }
-const POS_PAYMENT_METHODS = ['CASH', 'CARD', 'QR'] as const;
+const POS_PAYMENT_METHODS = ['CASH', 'CARD', 'QR', 'ACCOUNT'] as const;
 export type PosPaymentMethod = (typeof POS_PAYMENT_METHODS)[number];
 
 interface PosPayment {
@@ -66,6 +75,7 @@ async function replaySale(clientRequestId: string, expected: SaleShape) {
   const order = await db.query.orders.findFirst({
     where: eq(schema.orders.clientRequestId, clientRequestId),
     with: {
+      client: { columns: { name: true } },
       items: { with: { product: { columns: { name: true, sku: true, barcode: true } } } },
       payments: true,
       invoices: { orderBy: (i, { desc }) => desc(i.createdAt) },
@@ -73,7 +83,14 @@ async function replaySale(clientRequestId: string, expected: SaleShape) {
     },
   });
   if (!order) return undefined;
-  assertSameSale(persistedSaleShape(order, { price: 'listPrice', caja: true }), expected);
+  const persisted = persistedSaleShape(order, { price: 'listPrice', caja: true });
+  // Same keys the request side uses: portions by sku, customer only on credit sales.
+  persisted.items = persisted.items.map((it, k) => {
+    const sku = order.items[k].product?.sku;
+    return isVariableSku(sku) ? { ...it, productId: `variable:${sku}` } : it;
+  });
+  persisted.clientId = order.payments.some((p) => p.method === 'ACCOUNT') ? order.clientId : null;
+  assertSameSale(persisted, expected);
   const { invoices, cashSession: _cashSession, ...rest } = order;
   const invoice = order.status !== 'CANCELLED' && invoices.some((i) => i.status === 'PENDING')
     ? await arcaService.ensureFacturaC(order.id)
@@ -93,9 +110,25 @@ export const posService = {
       split?: boolean;
       cajaNumber?: number;
       clientRequestId?: string;
+      /** Identified customer, only for ACCOUNT (credit) payments. */
+      clientId?: string;
     },
   ) {
     assertPosPayments(input.payments);
+    for (const item of input.items) {
+      const error = posLineError(item);
+      if (error) throw new BusinessError(error, 400, 'INVALID_SALE_ITEM');
+    }
+    const accountPayments = input.payments.filter((p) => p.method === 'ACCOUNT');
+    if (accountPayments.length > 0 && !input.clientId) {
+      throw new BusinessError('Para vender a cuenta corriente elegí un cliente identificado.', 400, 'ACCOUNT_CLIENT_REQUIRED');
+    }
+    if (input.clientId && accountPayments.length === 0) {
+      throw new BusinessError('El cliente solo se indica en ventas a cuenta corriente.', 400, 'CLIENT_WITHOUT_ACCOUNT');
+    }
+    if (accountPayments.some((p) => !isValidCashAmount(p.amount, true))) {
+      throw new BusinessError('El monto a cuenta corriente debe ser mayor a 0.', 400, 'INVALID_PAYMENT_AMOUNT');
+    }
     const paidCents = paymentsTotalCents(input.payments);
     // La regla vive aca, no en el navegador: si entro un cobro que no es efectivo
     // el comprobante sale si o si, aunque el cliente no lo haya pedido (o lo haya
@@ -107,13 +140,16 @@ export const posService = {
     const replayExpected: SaleShape = {
       channel: 'LOCAL',
       cajaNumber: input.cajaNumber ?? 1,
+      clientId: input.clientId ?? null,
       owesInvoice: emitsInvoice,
       // A product line without unitPrice cannot be proven equal: the replay is rejected (safe side).
       items: input.items.map((i) => ({
-        productId: i.productId ?? 'temp',
+        productId: i.productId ?? (i.variableSku ? `variable:${i.variableSku}` : 'temp'),
         quantity: i.quantity,
         unitPriceCents: i.unitPrice !== undefined ? toCents(i.unitPrice) : null,
-        tempDescription: i.productId ? null : (i.description ?? null),
+        tempDescription: i.productId || i.variableSku ? null : (i.description ?? null),
+        surchargeCents: toCents(i.unitSurcharge ?? 0),
+        surchargeReason: i.unitSurcharge ? i.surchargeReason!.trim() : null,
       })),
       payments: input.payments.map((p) => ({
         method: p.method,
@@ -136,6 +172,16 @@ export const posService = {
       });
       if (!consumidorFinal) throw new BusinessError('No se encontró el cliente Consumidor Final. Ejecutá el seed.', 500, 'CONSUMIDOR_FINAL_NOT_FOUND');
 
+      // Debt only on an active, identified customer (never the anonymous Consumidor Final).
+      let saleClientId = consumidorFinal.id;
+      if (input.clientId) {
+        const client = await tx.query.clients.findFirst({ where: eq(schema.clients.id, input.clientId) });
+        if (!client || !isEligibleDebtClient(client)) {
+          throw new BusinessError('El cliente para cuenta corriente no existe o está inactivo.', 400, 'INVALID_ACCOUNT_CLIENT');
+        }
+        saleClientId = client.id;
+      }
+
       const defaultTier = await tx.query.priceTiers.findFirst({
         where: eq(schema.priceTiers.isDefault, true),
       });
@@ -148,7 +194,7 @@ export const posService = {
       if (!tier) throw new BusinessError('No existe la lista de precios Mayorista.', 500, 'PRICE_TIER_NOT_FOUND');
       const tierIds = wholesaleTier ? [defaultTier.id, wholesaleTier.id] : [defaultTier.id];
 
-      const cart: Array<{
+      type CartLine = {
         product: { id: string } | null;
         productId: string;
         quantity: number;
@@ -156,13 +202,39 @@ export const posService = {
         unitCost: number;
         description: string;
         isStockManaged: boolean;
-      }> = [];
-      const byProduct = new Map<string | null, (typeof cart)[number]>();
+        surchargeCents: number;
+        surchargeReason: string | null;
+      };
+      // Catalog lines go through offers; free-amount and portion lines keep their entered price.
+      const cart: CartLine[] = [];
+      const fixedLines: CartLine[] = [];
+      const byProduct = new Map<string, CartLine>();
 
       for (const item of input.items) {
         const resolvedProductId = item.productId;
         if (!Number.isInteger(item.quantity) || item.quantity < 1) {
           throw new BusinessError('La cantidad debe ser un entero mayor a 0.', 400, 'INVALID_QUANTITY');
+        }
+
+        // Porcion variable: producto estable sin stock, precio = monto ingresado.
+        if (item.variableSku) {
+          const product = await tx.query.products.findFirst({
+            where: eq(schema.products.sku, item.variableSku),
+            columns: { id: true, name: true, isActive: true, isStockManaged: true },
+          });
+          if (!product || !product.isActive || product.isStockManaged) throw PriceNotFoundError(item.variableSku);
+          fixedLines.push({
+            product: null,
+            productId: product.id,
+            quantity: 1,
+            unitPrice: item.unitPrice!,
+            unitCost: 0,
+            description: product.name,
+            isStockManaged: product.isStockManaged,
+            surchargeCents: 0,
+            surchargeReason: null,
+          });
+          continue;
         }
 
         // Producto temporal / monto suelto: nombre y precio libres sobre "Monto Ajuste"
@@ -176,7 +248,7 @@ export const posService = {
           if (!hasExactCents(price) || round2(price) <= 0 || !item.description?.trim()) {
             throw new BusinessError('El producto temporal necesita nombre y precio mayor a 0.', 400, 'INVALID_TEMP_ITEM');
           }
-          const line = {
+          fixedLines.push({
             product: null,
             productId: montoAjuste.id,
             quantity: item.quantity,
@@ -184,9 +256,9 @@ export const posService = {
             unitCost: 0,
             description: item.description,
             isStockManaged: false,
-          };
-          cart.push(line);
-          byProduct.set(null, line);
+            surchargeCents: 0,
+            surchargeReason: null,
+          });
           continue;
         }
 
@@ -212,7 +284,7 @@ export const posService = {
         const useWholesale = item.wholesale === true || (item.wholesale === undefined && input.wholesale === true);
         const listPrice = useWholesale && wholesalePrice > 0 ? wholesalePrice : localPrice;
         if (!product || !(listPrice > 0)) throw PriceNotFoundError(resolvedProductId);
-        if (item.unitPrice !== undefined && item.unitPrice !== listPrice) {
+        if (item.unitPrice !== undefined && toCents(item.unitPrice) !== toCents(listPrice)) {
           throw new BusinessError(
             `El precio de "${product.name}" cambió en el catálogo. Actualizá el carrito antes de cobrar.`,
             400,
@@ -229,6 +301,8 @@ export const posService = {
           unitCost,
           description: item.description ?? product.name,
           isStockManaged: product.isStockManaged,
+          surchargeCents: toCents(item.unitSurcharge ?? 0),
+          surchargeReason: item.unitSurcharge ? item.surchargeReason!.trim() : null,
         };
         cart.push(line);
         byProduct.set(resolvedProductId, line);
@@ -244,27 +318,39 @@ export const posService = {
           input.payments.filter((payment) => payment.amount > 0).map((payment) => payment.method),
         ),
       ];
-      const { lines, total } = applyOffersToCart(
+      const { lines, total: offersTotal } = applyOffersToCart(
         cart,
         offers,
         activeMethods.length > 0 ? activeMethods : ['CASH'],
       );
-      const resolvedItems = lines.map((line) => {
-        const base = byProduct.get(line.productId)!;
+      // The cashier's surcharge lands once per unit after offers; listPrice keeps the catalog price.
+      const resolvedItems = [
+        ...lines.map((line) => ({ ...line, base: byProduct.get(line.productId!)! })),
+        ...fixedLines.map((base) => ({ ...base, base })),
+      ].map(({ base, ...line }) => {
+        const unitPrice = round2(line.unitPrice + base.surchargeCents / 100);
         return {
-          ...line,
           productId: base.productId,
-          listPrice: line.productId ? base.unitPrice : line.unitPrice,
+          quantity: line.quantity,
+          description: line.description,
+          listPrice: base.unitPrice,
+          unitPrice,
           unitCost: base.unitCost,
-          subtotal: line.unitPrice * line.quantity,
+          subtotal: round2(unitPrice * line.quantity),
           isStockManaged: base.isStockManaged,
+          unitSurcharge: base.surchargeCents / 100,
+          surchargeReason: base.surchargeReason,
         };
       });
+      const extraCents =
+        fixedLines.reduce((sum, l) => sum + toCents(l.unitPrice) * l.quantity, 0) +
+        cart.reduce((sum, l) => sum + l.surchargeCents * l.quantity, 0);
+      const total = (toCents(offersTotal) + extraCents) / 100;
 
       const [order] = await tx
         .insert(schema.orders)
         .values({
-          clientId: consumidorFinal.id,
+          clientId: saleClientId,
           priceTierId: tier.id,
           channel: 'LOCAL',
           cashSessionId: session.id,
@@ -285,6 +371,9 @@ export const posService = {
           unitCost: String(item.unitCost),
           subtotal: String(item.subtotal),
           description: item.description,
+          unitSurcharge: String(item.unitSurcharge),
+          surchargeReason: item.surchargeReason,
+          priceChangedById: item.unitSurcharge > 0 ? userId : null,
         })),
       );
 
@@ -308,6 +397,8 @@ export const posService = {
           amount: String(round2(payment.amount + surcharge)),
           surcharge: String(surcharge),
         });
+        // Credit sale: same ledger entry as backoffice orders, inside this transaction.
+        if (payment.method === 'ACCOUNT') await ledgerService.charge(tx, saleClientId, payment.amount, order.id);
       }
 
       if (emitsInvoice) await reservePendingInvoice(tx, order.id, total);
@@ -315,6 +406,7 @@ export const posService = {
       return tx.query.orders.findFirst({
         where: eq(schema.orders.id, order.id),
         with: {
+          client: { columns: { name: true } },
           items: { with: { product: { columns: { name: true, sku: true, barcode: true } } } },
           payments: true,
         },
@@ -437,6 +529,7 @@ export const posService = {
       ),
       orderBy: desc(schema.orders.createdAt),
       with: {
+        client: { columns: { name: true } },
         items: { with: { product: { columns: { name: true, sku: true, barcode: true } } } },
         payments: true,
         invoices: true,
@@ -448,6 +541,7 @@ export const posService = {
       return {
         id: o.id,
         orderNumber: o.orderNumber,
+        client: o.client,
         total: o.total,
         channel: o.channel,
         status: o.status,
@@ -458,6 +552,8 @@ export const posService = {
           quantity: it.quantity,
           listPrice: it.listPrice,
           unitPrice: it.unitPrice,
+          unitSurcharge: it.unitSurcharge,
+          surchargeReason: it.surchargeReason,
           subtotal: it.subtotal,
           description: it.description,
           product: it.product,

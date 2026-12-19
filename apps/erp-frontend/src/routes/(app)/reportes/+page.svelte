@@ -49,7 +49,7 @@
 		rows.push('');
 
 		rows.push('--- RESUMEN DEL DÍA POR CAJA ---');
-		rows.push('Caja,Total Facturado,Operaciones,Ticket Promedio,Margen %,Margen $,Minorista $,Mayorista $,Efectivo $,Tarjeta $,QR $,Transferencia $,Cta Cte $,Diferencia Arqueo $');
+		rows.push('Caja,Total Facturado,Operaciones,Ticket Promedio,Margen %,Margen $,Minorista $,Mayorista $,Efectivo $,Tarjeta $,QR $,Transferencia $,Cta Cte $,Cobros de deuda del turno $,Diferencia Arqueo $');
 		for (const c of data.dailyBreakdown.cajas) {
 			const diff = c.session?.difference != null ? c.session.difference : '';
 			rows.push([
@@ -66,6 +66,7 @@
 				c.byMethod.QR?.total ?? 0,
 				c.byMethod.TRANSFER?.total ?? 0,
 				c.byMethod.ACCOUNT?.total ?? 0,
+				c.session?.totalDebtCollected ?? 0,
 				diff
 			].join(','));
 		}
@@ -288,9 +289,10 @@
 								{/if}
 							</div>
 
-							<div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-muted-foreground pt-1 border-t border-border/40">
+							<div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-muted-foreground pt-1 border-t border-border/40">
 								<div>Apertura: <span class="font-semibold text-foreground">{formatMoney(caja.session.openingCash)}</span></div>
-								<div>Efectivo Cobrado: <span class="font-semibold text-foreground">+{formatMoney(caja.byMethod.CASH?.total ?? 0)}</span></div>
+								<div>Ventas en efectivo del turno: <span class="font-semibold text-foreground">+{formatMoney(caja.session.cashRevenue)}</span></div>
+								<div>Cobros de deuda del turno: <span class="font-semibold text-foreground">+{formatMoney(caja.session.totalDebtCollected)}</span></div>
 								<div>Retiros/Gastos: <span class="font-semibold text-foreground">-{formatMoney(caja.session.totalWithdrawn)}</span></div>
 								<div>Teórico Esperado: <span class="font-semibold text-foreground">{formatMoney(caja.session.expectedCash)}</span></div>
 								{#if caja.session.closingCash !== null}

@@ -1,4 +1,5 @@
 import { cajaApi } from './api';
+import type { VariableSku } from '../pos-sale-lines';
 
 type Channel = 'LOCAL' | 'DISTRIBUIDORA';
 
@@ -52,6 +53,7 @@ export interface SessionSummary {
 	totalQr: number;
 	totalTransfer: number;
 	totalAccount: number;
+	totalDebtCollected: number;
 	totalWithdrawn: number;
 	movements: CashMovement[];
 	employees?: string[];
@@ -60,6 +62,9 @@ export interface SessionSummary {
 
 export interface PosSaleItem {
 	productId?: string;
+	variableSku?: VariableSku;
+	unitSurcharge?: number;
+	surchargeReason?: string;
 	quantity: number;
 	description?: string;
 	unitPrice?: number;
@@ -67,15 +72,19 @@ export interface PosSaleItem {
 }
 
 export interface PosPayment {
-	method: 'CASH' | 'CARD' | 'QR';
+	method: 'CASH' | 'CARD' | 'QR' | 'ACCOUNT';
 	amount: number;
 }
+
+export type DebtClient = { id: string; name: string; balance: number };
 
 export interface SaleResponseItem {
 	id: string;
 	productId: string;
 	quantity: number;
 	listPrice?: string | number;
+	unitSurcharge?: string | number | null;
+	surchargeReason?: string | null;
 	unitPrice: string | number;
 	subtotal: string | number;
 	description: string | null;
@@ -107,6 +116,7 @@ export interface SaleResponseDocument {
 
 export interface SaleResponse {
 	id: string;
+	client?: { name: string } | null;
 	orderNumber: number;
 	total: string | number;
 	channel: string;
@@ -119,6 +129,16 @@ export interface SaleResponse {
 
 export const posService = {
 	searchProducts: (query: string) => cajaApi<PosProduct[]>(`/pos/products?q=${encodeURIComponent(query)}`),
+
+	searchDebts: (query: string) => cajaApi<DebtClient[]>(`/pos/debts?q=${encodeURIComponent(query)}`),
+
+	collectDebt: (data: {
+		clientId: string;
+		amount: number;
+		cajaNumber: number;
+		sessionId: string;
+		clientRequestId: string;
+	}) => cajaApi<{ balance: number }>('/pos/debts', data),
 
 	closeCashSession: (data: { closingCash: number; channel: Channel; cajaNumber?: number; sessionId?: string; expectedCash?: number }) => cajaApi('/cash-sessions/close', data),
 
@@ -141,6 +161,7 @@ export const posService = {
 	cancelCashMovement: (id: string) => cajaApi<CashMovement>(`/cash-sessions/movements/${id}/cancel`, {}),
 
 	createSale: (data: {
+		clientId?: string;
 		items: PosSaleItem[];
 		payments: PosPayment[];
 		emitInvoice?: boolean;

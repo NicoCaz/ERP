@@ -1,4 +1,5 @@
 const UNCONFIRMED = 'No se confirmó la respuesta del servidor. Revisá los tickets/ventas antes de reintentar.';
+const DEBT_UNCONFIRMED = 'No se confirmó el cobro. Reintentá con el mismo cliente e importe para no duplicarlo.';
 
 /** Timeout or dropped connection, while sending or while reading the body: the sale may have been booked anyway. */
 function isNetworkFailure(err: unknown): boolean {
@@ -20,11 +21,12 @@ export async function cajaApi<T>(path: string, body?: unknown): Promise<T> {
 			throw new Error('Tu sesión venció. Iniciá sesión en otra pestaña y volvé a confirmar la venta.');
 		}
 		if (!res.headers.get('content-type')?.includes('application/json')) {
+			if (path === '/pos/debts') throw new Error(DEBT_UNCONFIRMED);
 			throw new Error('El servidor devolvió una respuesta inesperada. Revisá los tickets antes de repetir el cobro.');
 		}
 		data = await res.json();
 	} catch (err) {
-		if (isNetworkFailure(err)) throw new Error(UNCONFIRMED);
+		if (isNetworkFailure(err)) throw new Error(path === '/pos/debts' ? DEBT_UNCONFIRMED : UNCONFIRMED);
 		throw err;
 	}
 	if (!res.ok) {

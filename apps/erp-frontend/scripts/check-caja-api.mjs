@@ -12,8 +12,12 @@ const vite = await createServer({
   plugins: [{
     name: 'mock-caja-auth',
     enforce: 'pre',
-    resolveId(id) { if (id === '$lib/server/auth' || id === `${root}src/lib/server/auth`) return '\0mock-caja-auth'; },
+    resolveId(id) {
+      if (id === '$lib/server/observability' || id === `${root}src/lib/server/observability`) return '\0mock-telemetry';
+      if (id === '$lib/server/auth' || id === `${root}src/lib/server/auth`) return '\0mock-caja-auth';
+    },
     load(id) {
+      if (id === '\0mock-telemetry') return 'export function reportEvent() {}';
       if (id === '\0mock-caja-auth') return `export function signToken(user, persistent) {
         if (!persistent) throw new Error('Caja debe usar sesión persistente');
         return 'persistent-' + user.id;
@@ -106,6 +110,8 @@ try {
     await assert.rejects(() => cajaApi('/pos/sales', { items: [] }), message);
     assert.equal(calls, 1, 'no se reintenta un cobro automáticamente');
   }
+  globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  await assert.rejects(() => cajaApi('/pos/debts', {}), /mismo cliente e importe/);
   const redirected = new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } });
   Object.defineProperties(redirected, {
     redirected: { value: true }, url: { value: 'https://caja.sededebebidas.com.ar/caja/login' }

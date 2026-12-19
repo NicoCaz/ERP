@@ -192,6 +192,10 @@ export const accountTransactions = pgTable("AccountTransaction", {
   balance: numeric("balance", { precision: 12, scale: 2 }).notNull(),
   description: text("description"),
   orderId: uuid("orderId"),
+  cashSessionId: uuid("cashSessionId").references(() => cashSessions.id, { onDelete: "set null" }),
+  userId: uuid("userId").references(() => users.id, { onDelete: "set null" }),
+  /** Clave de idempotencia del navegador para cobros de deuda en caja. */
+  clientRequestId: text("clientRequestId"),
   ...timestamps,
 });
 
@@ -268,6 +272,9 @@ export const orderItems = pgTable("OrderItem", {
   unitCost: numeric("unitCost", { precision: 12, scale: 2 }).notNull(),
   subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull(),
   description: text("description"),
+  unitSurcharge: numeric("unitSurcharge", { precision: 12, scale: 2 }).notNull().default("0"),
+  surchargeReason: text("surchargeReason"),
+  priceChangedById: uuid("priceChangedById").references(() => users.id, { onDelete: "set null" }),
 });
 
 export const payments = pgTable("Payment", {
@@ -464,6 +471,11 @@ export const clientsRelations = relations(clients, ({ one, many }) => ({
 export const accountTransactionsRelations = relations(accountTransactions, ({ one }) => ({
   client: one(clients, { fields: [accountTransactions.clientId], references: [clients.id] }),
   order: one(orders, { fields: [accountTransactions.orderId], references: [orders.id] }),
+  cashSession: one(cashSessions, {
+    fields: [accountTransactions.cashSessionId],
+    references: [cashSessions.id],
+  }),
+  user: one(users, { fields: [accountTransactions.userId], references: [users.id] }),
 }));
 
 export const inventoryRelations = relations(inventory, ({ one }) => ({
@@ -500,6 +512,7 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   order: one(orders, { fields: [orderItems.orderId], references: [orders.id] }),
   product: one(products, { fields: [orderItems.productId], references: [products.id] }),
+  priceChangedBy: one(users, { fields: [orderItems.priceChangedById], references: [users.id] }),
 }));
 
 export const paymentsRelations = relations(payments, ({ one }) => ({
@@ -524,6 +537,7 @@ export const cashSessionsRelations = relations(cashSessions, ({ one, many }) => 
   user: one(users, { fields: [cashSessions.userId], references: [users.id] }),
   orders: many(orders),
   movements: many(cashMovements),
+  accountTransactions: many(accountTransactions),
 }));
 
 export const cashMovementsRelations = relations(cashMovements, ({ one }) => ({

@@ -1,10 +1,17 @@
 import { and, desc, eq, gte, lt, ne, sql } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
+import { DebtIdempotencyConflictError, ledgerService } from './ledger';
 import { buildSalaryDescription, normalizeCashEmployeeName } from '$lib/cash-employees';
 import { cashEmployeeService } from './cash-employees';
 import { isUuid } from '$lib/checkout-guards';
 import { hasExpectedCashChanged, isUniqueConstraintViolation, isValidCashAmount, parseCajaNumber } from '$lib/cash-session-guards';
+import {
+  computeSessionExpectedCash,
+  matchesDebtCollectionReplay,
+  type DebtCollectionReplayTarget,
+  type PersistedDebtCollection,
+} from '$lib/pos-debt';
 import { round2 } from '$lib/utils';
 import { computeMovementCashSnapshot } from '$lib/cash-voucher';
 import { argentineDayRangeUtc } from '$lib/pos-invoicing';
@@ -64,7 +71,7 @@ function requireCashAmount(value: number, positive: boolean, code: string, messa
   if (!isValidCashAmount(value, positive)) throw new BusinessError(message, 400, code);
 }
 
-/** Cash paid by non-cancelled orders and active movements of a session, read inside `tx`. */
+/** Cash paid by non-cancelled orders, cash debt collections and active movements of a session, read inside `tx`. */
 async function sessionCashTotals(tx: Tx, sessionId: string) {
   const [cashPaid] = await tx
     .select({ total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)` })
@@ -81,7 +88,20 @@ async function sessionCashTotals(tx: Tx, sessionId: string) {
     .select({ total: sql<string>`coalesce(sum(${schema.cashMovements.amount}), 0)` })
     .from(schema.cashMovements)
     .where(and(eq(schema.cashMovements.cashSessionId, sessionId), eq(schema.cashMovements.status, 'ACTIVE')));
-  return { totalCash: Number(cashPaid?.total ?? 0), totalMoved: Number(activeMoved?.total ?? 0) };
+  const totalDebtCollected = await ledgerService.getSessionDebtCollected(tx, sessionId);
+  return {
+    totalCash: Number(cashPaid?.total ?? 0),
+    totalDebtCollected,
+    totalMoved: Number(activeMoved?.total ?? 0),
+  };
+}
+
+function replayDebtCollection(
+  existing: PersistedDebtCollection,
+  target: DebtCollectionReplayTarget,
+): { balance: number } {
+  if (!matchesDebtCollectionReplay(existing, target)) throw DebtIdempotencyConflictError();
+  return { balance: round2(Number(existing.balance)) };
 }
 
 async function getActive(channel: SalesChannel, cajaNumber: number = 1) {
@@ -142,11 +162,16 @@ export const cashSessionService = {
       if (data.sessionId && locked.id !== data.sessionId) throw CashSessionMismatchError('cerrar');
 
       if (data.expectedCash !== undefined) {
-        const { totalCash, totalMoved } = await sessionCashTotals(tx, locked.id);
-        const serverExpectedCash = Number(locked.openingCash) + totalCash - totalMoved;
+        const { totalCash, totalDebtCollected, totalMoved } = await sessionCashTotals(tx, locked.id);
+        const serverExpectedCash = computeSessionExpectedCash({
+          openingCash: Number(locked.openingCash),
+          totalCash,
+          totalDebtCollected,
+          totalWithdrawn: totalMoved,
+        });
         if (hasExpectedCashChanged(serverExpectedCash, data.expectedCash)) {
           throw new BusinessError(
-            'Hubo ventas o retiros mientras cerrabas la caja. Revisá el nuevo efectivo esperado y volvé a confirmar.',
+            'Hubo ventas, cobros de deuda o retiros mientras cerrabas la caja. Revisá el nuevo efectivo esperado y volvé a confirmar.',
             409,
             'CASH_SESSION_CHANGED',
           );
@@ -247,16 +272,95 @@ export const cashSessionService = {
         })
         .returning();
 
-      const { totalCash, totalMoved } = await sessionCashTotals(tx, session.id);
+      const { totalCash, totalDebtCollected, totalMoved } = await sessionCashTotals(tx, session.id);
       const snapshot = computeMovementCashSnapshot({
         openingCash: Number(session.openingCash),
-        totalCash,
+        totalCash: round2(totalCash + totalDebtCollected),
         totalActiveWithdrawnAfter: totalMoved,
         movementAmount: data.amount,
       });
 
       return { ...movement, ...snapshot };
     });
+  },
+
+  /**
+   * Cobro posterior de deuda en efectivo dentro de una sesión LOCAL abierta.
+   * No crea ninguna Order ni Payment: solo impacta cuenta corriente y totalDebtCollected/expectedCash.
+   */
+  async collectDebt(
+    userId: string,
+    data: {
+      clientId: string;
+      amount: number;
+      cajaNumber?: number;
+      sessionId: string;
+      clientRequestId: string;
+    },
+  ): Promise<{ balance: number }> {
+    if (!isUuid(data.clientId)) throw new BusinessError('Elegí un cliente válido.', 400, 'INVALID_CLIENT_ID');
+    if (!isUuid(data.sessionId)) throw new BusinessError('Sesión de caja inválida.', 400, 'INVALID_SESSION_ID');
+    if (!isUuid(data.clientRequestId)) {
+      throw new BusinessError('Clave de operación inválida.', 400, 'INVALID_CLIENT_REQUEST_ID');
+    }
+    const cajaNumber = requireCajaNumber(data.cajaNumber, 'LOCAL');
+    requireCashAmount(
+      data.amount,
+      true,
+      'INVALID_DEBT_PAYMENT_AMOUNT',
+      'El importe debe ser mayor a 0, con hasta 2 decimales.',
+    );
+
+    const replayTarget: DebtCollectionReplayTarget = {
+      clientId: data.clientId,
+      amount: data.amount,
+      sessionId: data.sessionId,
+      cajaNumber,
+    };
+
+    const preExisting = await ledgerService.findByClientRequestId(db, data.clientRequestId);
+    if (preExisting) return replayDebtCollection(preExisting, replayTarget);
+
+    try {
+      return await db.transaction(async (tx: Tx) => {
+        // Lock order: CashSession (FOR SHARE) -> Client (FOR NO KEY UPDATE), igual que ventas POS.
+        const locked = await lockOpenSession(tx, 'LOCAL', cajaNumber, 'share');
+        if (!locked) {
+          const existing = await ledgerService.findByClientRequestId(tx, data.clientRequestId);
+          if (existing) return replayDebtCollection(existing, replayTarget);
+          const [previous] = await tx
+            .select({ status: schema.cashSessions.status, channel: schema.cashSessions.channel })
+            .from(schema.cashSessions)
+            .where(eq(schema.cashSessions.id, data.sessionId));
+          if (previous && previous.channel !== 'LOCAL') {
+            throw new BusinessError('Los cobros de deuda solo se registran en Caja Local.', 400, 'INVALID_CHANNEL');
+          }
+          if (previous?.status === 'CLOSED') throw CashSessionAlreadyClosedError();
+          throw NoCashSessionOpenError();
+        }
+        if (locked.id !== data.sessionId) {
+          const existing = await ledgerService.findByClientRequestId(tx, data.clientRequestId);
+          if (existing) return replayDebtCollection(existing, replayTarget);
+          throw CashSessionMismatchError('cobrar la deuda');
+        }
+
+        return ledgerService.collectCashDebtTx(tx, {
+          clientId: data.clientId,
+          amount: data.amount,
+          sessionId: locked.id,
+          cajaNumber,
+          userId,
+          clientRequestId: data.clientRequestId,
+        });
+      });
+    } catch (err) {
+      if (isUniqueConstraintViolation(err, 'AccountTransaction_clientRequestId_key')) {
+        const existing = await ledgerService.findByClientRequestId(db, data.clientRequestId);
+        if (existing) return replayDebtCollection(existing, replayTarget);
+        throw DebtIdempotencyConflictError();
+      }
+      throw err;
+    }
   },
 
   async cancelMovement(userId: string, movementId: string) {
@@ -364,12 +468,13 @@ export const cashSessionService = {
       .groupBy(schema.payments.method);
     const byMethod = Object.fromEntries(paid.map((p) => [p.method, Number(p.total)]));
 
-    const [movements, activeEmployees] = await Promise.all([
+    const [movements, activeEmployees, totalDebtCollected] = await Promise.all([
       db.query.cashMovements.findMany({
         where: eq(schema.cashMovements.cashSessionId, session.id),
         orderBy: desc(schema.cashMovements.createdAt),
       }),
       cashEmployeeService.list({ activeOnly: true }),
+      ledgerService.getSessionDebtCollected(db, session.id),
     ]);
 
     const totalWithdrawn = movements
@@ -398,10 +503,16 @@ export const cashSessionService = {
       totalQr,
       totalTransfer,
       totalAccount,
+      totalDebtCollected,
       totalWithdrawn,
       movements,
       employees: activeEmployees.map((e) => e.name),
-      expectedCash: openingCash + totalCash - totalWithdrawn,
+      expectedCash: computeSessionExpectedCash({
+        openingCash,
+        totalCash,
+        totalDebtCollected,
+        totalWithdrawn,
+      }),
     };
   },
 };

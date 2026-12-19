@@ -4,6 +4,7 @@ import { posService } from '$lib/server/pos';
 import { run } from '$lib/server/catalog';
 import { parseSalesChannel } from '$lib/server/cash-session';
 import { requireCajaChannel } from '$lib/server/auth';
+import { VARIABLE_SKUS } from '$lib/pos-sale-lines';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ url, cookies, locals }) => {
@@ -23,9 +24,12 @@ const saleSchema = z.object({
 		.array(
 			z.object({
 				productId: z.string().uuid('Producto inválido.').optional(),
+				variableSku: z.enum(VARIABLE_SKUS, { message: 'Producto variable inválido.' }).optional(),
 				quantity: z.number().int('La cantidad debe ser un número entero.').min(1, 'La cantidad mínima es 1.'),
 				description: z.string().optional(),
 				unitPrice: z.number().finite().optional(),
+				unitSurcharge: z.number().finite().positive('El recargo debe ser mayor a 0.').optional(),
+				surchargeReason: z.string().max(200, 'El motivo del recargo es demasiado largo.').optional(),
 				wholesale: z.boolean().optional()
 			})
 		)
@@ -33,7 +37,7 @@ const saleSchema = z.object({
 	payments: z
 		.array(
 			z.object({
-				method: z.enum(['CASH', 'CARD', 'QR'], { message: 'Medio de cobro inválido.' }),
+				method: z.enum(['CASH', 'CARD', 'QR', 'ACCOUNT'], { message: 'Medio de cobro inválido.' }),
 				amount: z.number().finite().nonnegative('Los montos cobrados deben ser >= 0.')
 			})
 		)
@@ -43,7 +47,8 @@ const saleSchema = z.object({
 	wholesale: z.boolean().optional(),
 	split: z.boolean().optional(),
 	cajaNumber: z.number().int().positive().optional(),
-	clientRequestId: z.string().uuid().optional()
+	clientRequestId: z.string().uuid().optional(),
+	clientId: z.string().uuid('Cliente inválido.').optional()
 });
 
 export const POST: RequestHandler = async ({ request, locals, cookies }) => {

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 import { argentineDayRangeUtc, hasElectronicPayment } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
@@ -85,7 +85,7 @@ export const reportsService = {
   async getDailySalesBreakdown(date: string) {
     const { from, to } = argentineDayRangeUtc(date);
 
-    const [orders, daySessions] = await Promise.all([
+    const [orders, daySessions, dayDebtCollections] = await Promise.all([
       db.query.orders.findMany({
         where: and(
           inArray(schema.orders.status, [...SOLD_STATUSES]),
@@ -136,9 +136,36 @@ export const reportsService = {
           movements: true,
         },
       }),
+      db.query.accountTransactions.findMany({
+        where: and(
+          eq(schema.accountTransactions.type, 'PAYMENT'),
+          isNotNull(schema.accountTransactions.cashSessionId),
+          gte(schema.accountTransactions.createdAt, from),
+          lt(schema.accountTransactions.createdAt, to),
+        ),
+        columns: { amount: true, cashSessionId: true },
+        with: {
+          cashSession: {
+            columns: {
+              id: true,
+              cajaNumber: true,
+              channel: true,
+              status: true,
+              openingCash: true,
+              closingCash: true,
+              openedAt: true,
+              closedAt: true,
+            },
+            with: {
+              user: { columns: { username: true } },
+              movements: true,
+            },
+          },
+        },
+      }),
     ]);
 
-    // Unificar sesiones activas en el rango + sesiones referenciadas por las órdenes
+    // Unificar sesiones activas en el rango + sesiones referenciadas por órdenes o cobros de deuda.
     const sessionMap = new Map<string, (typeof daySessions)[number]>();
     for (const s of daySessions) {
       sessionMap.set(s.id, s);
@@ -149,31 +176,57 @@ export const reportsService = {
         sessionMap.set(sess.id, sess as (typeof daySessions)[number]);
       }
     }
+    for (const d of dayDebtCollections) {
+      const sess = (d as any).cashSession;
+      if (sess && !sessionMap.has(sess.id)) {
+        sessionMap.set(sess.id, sess as (typeof daySessions)[number]);
+      }
+    }
     // An overnight shift spans two report days: its closing count is checked against ALL the
-    // cash it took (same rule as the close modal), not only the slice that fell on `date`.
+    // cash sales and cash debt collections it took (same rule as the close modal).
     const sessionIds = [...sessionMap.keys()];
-    const lifetimeCash = sessionIds.length
-      ? await db
-          .select({
-            sessionId: schema.orders.cashSessionId,
-            total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)`,
-          })
-          .from(schema.payments)
-          .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
-          .where(
-            and(
-              inArray(schema.orders.cashSessionId, sessionIds),
-              ne(schema.orders.status, 'CANCELLED'),
-              eq(schema.payments.method, 'CASH'),
-            ),
-          )
-          .groupBy(schema.orders.cashSessionId)
-      : [];
+    const [lifetimeCash, lifetimeDebt] = sessionIds.length
+      ? await Promise.all([
+          db
+            .select({
+              sessionId: schema.orders.cashSessionId,
+              total: sql<string>`coalesce(sum(${schema.payments.amount}), 0)`,
+            })
+            .from(schema.payments)
+            .innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
+            .where(
+              and(
+                inArray(schema.orders.cashSessionId, sessionIds),
+                ne(schema.orders.status, 'CANCELLED'),
+                eq(schema.payments.method, 'CASH'),
+              ),
+            )
+            .groupBy(schema.orders.cashSessionId),
+          db
+            .select({
+              sessionId: schema.accountTransactions.cashSessionId,
+              total: sql<string>`coalesce(sum(-${schema.accountTransactions.amount}), 0)`,
+            })
+            .from(schema.accountTransactions)
+            .where(
+              and(
+                inArray(schema.accountTransactions.cashSessionId, sessionIds),
+                eq(schema.accountTransactions.type, 'PAYMENT'),
+              ),
+            )
+            .groupBy(schema.accountTransactions.cashSessionId),
+        ])
+      : [[], []];
     const cashBySession = new Map(lifetimeCash.map((r) => [r.sessionId, Number(r.total)]));
+    const debtBySession = new Map(lifetimeDebt.map((r) => [r.sessionId, Number(r.total)]));
     const allSessions = Array.from(sessionMap.values(), (s) => ({
       ...s,
       sessionCashTotal: cashBySession.get(s.id) ?? 0,
+      sessionDebtCollected: debtBySession.get(s.id) ?? 0,
     }));
+    const totalDebtCollected = round2(
+      dayDebtCollections.reduce((sum, t) => sum + -Number(t.amount), 0),
+    );
 
     // Resumen caja por caja
     const summary = summarizeCajas(orders as any, allSessions);
@@ -207,6 +260,7 @@ export const reportsService = {
 
     return {
       date,
+      totalDebtCollected,
       segments,
       ...summary,
     };

@@ -58,6 +58,8 @@ export const load: PageServerLoad = async ({ url }) => {
 						cajeroName: c.session.cajeroName,
 						openingCash: Number(c.session.openingCash),
 						closingCash: c.session.closingCash != null ? Number(c.session.closingCash) : null,
+						cashRevenue: Number(c.session.cashRevenue),
+						totalDebtCollected: Number(c.session.totalDebtCollected),
 						totalWithdrawn: Number(c.session.totalWithdrawn),
 						expectedCash: c.session.expectedCash != null ? Number(c.session.expectedCash) : null,
 						difference: c.session.difference != null ? Number(c.session.difference) : null,

@@ -1,0 +1,78 @@
+<script lang="ts">
+	import * as Dialog from '$lib/components/ui/dialog';
+	import { requestKeyFor, type RequestKey } from '$lib/checkout-guards';
+	import { validateDebtCollectionAmount } from '$lib/pos-debt';
+	import { posService, type DebtClient } from '$lib/services/pos.service';
+	import { formatMoney } from '$lib/format-price';
+	import DebtClientPicker from './debt-client.svelte';
+	import MoneyInput from './money-input.svelte';
+
+	let { sessionId, cajaNumber, requestKey = $bindable(), onclose }: {
+		sessionId: string;
+		cajaNumber: number;
+		requestKey: RequestKey | null;
+		onclose: () => void;
+	} = $props();
+
+	let client = $state<DebtClient | null>(null);
+	let amount = $state('');
+	let saving = $state(false);
+	let error = $state('');
+	let balance = $state<number | null>(null);
+	const validation = $derived(validateDebtCollectionAmount(Number(amount), client?.balance ?? 0));
+
+	async function collect() {
+		if (!client || !validation.ok || saving || balance !== null) return;
+		saving = true;
+		error = '';
+		const payload = { clientId: client.id, amount: Number(amount), cajaNumber, sessionId };
+		try {
+			requestKey = requestKeyFor(requestKey, payload);
+			const result = await posService.collectDebt({ ...payload, clientRequestId: requestKey.id });
+			balance = result.balance;
+			requestKey = null;
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'No se pudo confirmar el cobro.';
+		} finally {
+			saving = false;
+		}
+	}
+</script>
+
+<Dialog.Root bind:open={() => true, (open) => { if (!open && !saving) onclose(); }}>
+	<Dialog.Content class="block max-h-[90vh] overflow-y-auto p-6 sm:max-w-md" showCloseButton={!saving}>
+		<Dialog.Title class="mb-2 text-lg font-bold">Cobrar deuda</Dialog.Title>
+		{#if balance !== null}
+			<div role="status" class="space-y-1 rounded-lg bg-green-50 p-4 text-green-800">
+				<p>{client?.name} · Cobro en efectivo registrado</p>
+				<p class="text-xl font-bold">{formatMoney(amount)}</p>
+				<p>Saldo pendiente {formatMoney(balance)}</p>
+			</div>
+			<button class="mt-4 w-full rounded-lg bg-blue-700 py-3 font-semibold text-white" onclick={onclose}>Volver a la caja</button>
+		{:else}
+			<Dialog.Description class="mb-4 text-xs text-gray-500">El efectivo ingresa en esta caja sin registrar otra venta.</Dialog.Description>
+			<form onsubmit={(e) => { e.preventDefault(); collect(); }}>
+				<fieldset disabled={saving} class="space-y-3">
+					<DebtClientPicker collecting bind:client={() => client, (next) => { client = next; amount = ''; error = ''; }} />
+					{#if client}
+						<label for="debt-amount" class="block text-xs font-medium text-gray-600">Efectivo recibido</label>
+						<div class="flex gap-2">
+							<MoneyInput id="debt-amount" required min="0.01" max={client.balance} bind:value={amount} />
+							<button type="button" class="rounded-lg bg-blue-50 px-4 font-semibold text-blue-700"
+								onclick={() => amount = String(client?.balance)}>Total</button>
+						</div>
+						{#if validation.ok}
+							<p class="text-sm">Saldo restante {formatMoney(validation.nextBalance)}</p>
+						{:else if amount}
+							<p class="text-xs text-red-700">{validation.message}</p>
+						{/if}
+					{/if}
+					{#if error}<p role="alert" class="text-sm text-red-700">{error}</p>{/if}
+					<button type="submit" disabled={!validation.ok} class="w-full rounded-lg bg-green-600 py-3 font-bold text-white hover:bg-green-700 disabled:opacity-40">
+						{saving ? 'Registrando…' : 'Confirmar cobro en efectivo'}
+					</button>
+				</fieldset>
+			</form>
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>

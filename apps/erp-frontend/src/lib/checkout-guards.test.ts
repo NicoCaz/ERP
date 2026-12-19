@@ -99,4 +99,21 @@ describe('sameSale', () => {
 	it('rejects another register', () => {
 		assert.equal(sameSale(base, variant({ cajaNumber: 1 })), false);
 	});
+
+	it('binds credit sales to the customer, the surcharge and its reason', () => {
+		const credit = variant({ clientId: 'c1', payments: [{ method: 'ACCOUNT', amountCents: 3500, surchargeCents: 0 }] });
+		assert.equal(sameSale(credit, { ...credit, clientId: 'c2' }), false);
+		const marked = (surchargeCents: number, surchargeReason: string | null): SaleShape =>
+			variant({ items: [{ productId: 'p1', quantity: 3, unitPriceCents: 1000, surchargeCents, surchargeReason }] });
+		assert.equal(sameSale(marked(200, 'Frío'), marked(200, 'Frío')), true);
+		assert.equal(sameSale(marked(200, 'Frío'), marked(300, 'Frío')), false);
+		assert.equal(sameSale(marked(200, 'Frío'), marked(200, 'Otro')), false);
+		// No surcharge: a stored zero matches a request that omits it.
+		assert.equal(sameSale(marked(0, null), variant({ items: [{ productId: 'p1', quantity: 3, unitPriceCents: 1000 }] })), true);
+	});
+
+	it('keeps each variable portion apart from the same-amount temp line', () => {
+		const portion = variant({ items: [{ productId: 'variable:QUESO-SUELTO', quantity: 1, unitPriceCents: 500 }] });
+		assert.equal(sameSale(portion, variant({ items: [{ productId: 'variable:SALAME-SUELTO', quantity: 1, unitPriceCents: 500 }] })), false);
+	});
 });

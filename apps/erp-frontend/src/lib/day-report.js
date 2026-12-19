@@ -219,17 +219,20 @@ export function summarizeDay(sales) {
 
 /**
  * Cierres de caja, uno por sesion, con la misma cuenta que el modal de cierre:
- * esperado = apertura + efectivo cobrado en la sesion - movimientos activos.
+ * esperado = apertura + efectivo cobrado en la sesion + cobros de deuda en efectivo - movimientos activos.
  * Faltantes y sobrantes van por separado: un neto esconde los faltantes.
  * @param {Array<{ id: string; status: string; openingCash: string | number; closingCash: string | number | null;
  *   closedAt: Date | string | null; user?: { username?: string | null } | null;
  *   movements: Array<{ amount: string | number; status: string }> }>} sessions
- * @param {Record<string, number>} cashBySession efectivo cobrado por id de sesion
+ * @param {Record<string, number>} cashBySession efectivo de ventas por id de sesion
+ * @param {Record<string, number>} [debtBySession] cobros de deuda en efectivo por id de sesion
  */
-export function summarizeClosings(sessions, cashBySession) {
+export function summarizeClosings(sessions, cashBySession, debtBySession = {}) {
   const rows = sessions.map((s) => {
     const withdrawn = s.movements.filter((m) => m.status === 'ACTIVE').reduce((a, m) => a + Number(m.amount), 0);
-    const expected = round2(Number(s.openingCash) + (cashBySession[s.id] ?? 0) - withdrawn);
+    const expected = round2(
+      Number(s.openingCash) + (cashBySession[s.id] ?? 0) + (debtBySession[s.id] ?? 0) - withdrawn
+    );
     const closed = s.status === 'CLOSED' && s.closingCash != null;
     const counted = closed ? round2(Number(s.closingCash)) : null;
     let diff = counted === null ? null : round2(counted - expected);
@@ -276,8 +279,9 @@ export function summarizeByDay(sales) {
  * - Arqueo y diferencia de caja si hubo sesión.
  *
  * @param {ReportSale[]} sales
- * @param {Array<any>} [sessions] each may carry `sessionCashTotal`: the shift's lifetime cash,
- *   used for its expected cash instead of only this day's sales (overnight shifts).
+ * @param {Array<any>} [sessions] each may carry `sessionCashTotal` and `sessionDebtCollected`:
+ *   the shift's lifetime cash sales and cash debt collections, used for expected cash instead
+ *   of only this day's sales (overnight shifts or debt-only sessions).
  */
 export function summarizeCajas(sales, sessions = []) {
   /** @type {Set<string>} */
@@ -412,15 +416,19 @@ export function summarizeCajas(sales, sessions = []) {
       }
     }
 
-    // Sessions that bring `sessionCashTotal` (all the cash of the shift, even the part taken on
-    // another day) use it; the rest fall back to the cash of this day's sales of that session.
+    // Sessions that bring `sessionCashTotal` / `sessionDebtCollected` (all the cash of the shift,
+    // even across days or without sales) use them; otherwise fall back to this day's cash sales.
     /** @type {Set<string>} */
     const lifetimeIds = new Set();
     let lifetimeCash = 0;
+    let lifetimeDebt = 0;
     for (const s of cajaSessions) {
       if (typeof s.sessionCashTotal === 'number' && Number.isFinite(s.sessionCashTotal)) {
         lifetimeIds.add(s.id);
         lifetimeCash += s.sessionCashTotal;
+      }
+      if (typeof s.sessionDebtCollected === 'number' && Number.isFinite(s.sessionDebtCollected)) {
+        lifetimeDebt += s.sessionDebtCollected;
       }
     }
     let dayCash = 0;
@@ -431,7 +439,10 @@ export function summarizeCajas(sales, sessions = []) {
       }
     }
     const cashRevenue = round2(lifetimeCash + dayCash);
-    const expectedCash = hasSession ? round2(openingCash + cashRevenue - totalWithdrawn) : null;
+    const totalDebtCollected = round2(lifetimeDebt);
+    const expectedCash = hasSession
+      ? round2(openingCash + cashRevenue + totalDebtCollected - totalWithdrawn)
+      : null;
     const difference = (hasSession && allClosed && closingCash !== null && expectedCash !== null)
       ? round2(closingCash - expectedCash)
       : null;
@@ -483,6 +494,8 @@ export function summarizeCajas(sales, sessions = []) {
             cajeroName,
             openingCash: round2(openingCash),
             closingCash: closingCash !== null ? round2(closingCash) : null,
+            cashRevenue,
+            totalDebtCollected,
             totalWithdrawn: round2(totalWithdrawn),
             expectedCash,
             difference,

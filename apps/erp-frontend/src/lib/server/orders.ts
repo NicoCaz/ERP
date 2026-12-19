@@ -94,6 +94,8 @@ type PersistedSale = {
     listPrice: string;
     unitPrice: string;
     description: string | null;
+    unitSurcharge?: string | null;
+    surchargeReason?: string | null;
     product?: { sku: string | null } | null;
   }>;
   payments: Array<{ method: string; amount: string; surcharge: string }>;
@@ -121,6 +123,8 @@ export function persistedSaleShape(
         quantity: i.quantity,
         unitPriceCents: toCents(Number(i[opts.price])),
         tempDescription: temp ? i.description : null,
+        surchargeCents: toCents(Number(i.unitSurcharge ?? 0)),
+        surchargeReason: i.surchargeReason ?? null,
       };
     }),
     payments: order.payments.map((p) => ({

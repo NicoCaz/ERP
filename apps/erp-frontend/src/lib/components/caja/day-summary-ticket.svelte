@@ -12,6 +12,7 @@
 			to: string;
 			source: string;
 			withdrawn: number;
+			totalDebtCollected?: number;
 			withdrawals: {
 				createdAt: Date;
 				type: keyof typeof MOVEMENT_LABELS;
@@ -33,7 +34,7 @@
 
 	let { data, label, back, sources }: Props = $props();
 
-	// "Solo totales" prints up to TOTAL GENERAL; the detail stays on screen.
+	// "Solo totales" includes sales and collections. The detail stays on screen.
 	let totalsOnly = $state(false);
 	async function printTotalsOnly() {
 		totalsOnly = true;
@@ -195,13 +196,23 @@
 			</div>
 			<div class="mt-3 border-t border-dashed pt-3">
 				<div class="flex justify-between text-base font-bold">
-					<span>TOTAL GENERAL</span><span>{formatMoney(summary.charged)}</span>
+					<span>TOTAL VENTAS</span><span>{formatMoney(summary.charged)}</span>
 				</div>
+				{#if summary.byMethod.ACCOUNT > 0}
+					<div class="mt-1 flex justify-between text-xs">
+						<span>Cobrado por ventas</span><span>{formatMoney(summary.charged - summary.byMethod.ACCOUNT)}</span>
+					</div>
+				{/if}
 				<p class="mt-1 text-xs">{salesLabel(summary.count)}</p>
 				{#if summary.surcharge > 0}
 					<p class="text-right text-[10px] text-gray-500">incluye recargo tarjeta {formatMoney(summary.surcharge)}</p>
 				{/if}
 			</div>
+			{#if data.totalDebtCollected}
+				<div class="mt-3 flex justify-between border-t border-dashed pt-3 text-xs font-bold">
+					<span>Cobros de deuda en efectivo</span><span>{formatMoney(data.totalDebtCollected)}</span>
+				</div>
+			{/if}
 			<div class={totalsOnly ? 'print:hidden' : ''}>
 			<div class="mt-3 border-t border-dashed pt-3 text-xs">
 				<div class="flex justify-between">

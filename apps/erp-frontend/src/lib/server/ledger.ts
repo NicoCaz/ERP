@@ -1,9 +1,24 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { db, schema, type DB, type Tx } from './db';
 import { BusinessError } from './catalog';
+import { toCents } from '$lib/checkout-guards';
+import {
+  CONSUMIDOR_FINAL_CUIT,
+  isEligibleDebtClient,
+  matchesDebtCollectionReplay,
+  validateDebtCollectionAmount,
+} from '$lib/pos-debt';
+import { round2 } from '$lib/utils';
 
 export const ClientNotFoundError = () =>
   new BusinessError('Cliente no encontrado', 404, 'CLIENT_NOT_FOUND');
+
+export const DebtIdempotencyConflictError = () =>
+  new BusinessError(
+    'Esta clave de operación ya fue usada para otro cobro distinto. Revisá el saldo del cliente antes de reintentar.',
+    409,
+    'IDEMPOTENCY_CONFLICT',
+  );
 
 async function lockClient(tx: Tx, clientId: string) {
   await tx.execute(sql`SELECT id FROM "Client" WHERE id = ${clientId} FOR NO KEY UPDATE`);
@@ -20,6 +35,13 @@ async function lastBalance(q: DB | Tx, clientId: string): Promise<number> {
   return last ? Number(last.balance) : 0;
 }
 
+async function findByClientRequestId(q: DB | Tx, clientRequestId: string) {
+  return q.query.accountTransactions.findFirst({
+    where: eq(schema.accountTransactions.clientRequestId, clientRequestId),
+    with: { cashSession: { columns: { channel: true, cajaNumber: true } } },
+  });
+}
+
 /** Lock del cliente → saldo anterior → asiento con el saldo nuevo. `delta` > 0 suma deuda. */
 async function post(
   tx: Tx,
@@ -30,14 +52,15 @@ async function post(
   orderId?: string | null,
 ) {
   await lockClient(tx, clientId);
-  const newBalance = (await lastBalance(tx, clientId)) + delta;
+  const deltaCents = toCents(delta);
+  const newBalance = (toCents(await lastBalance(tx, clientId)) + deltaCents) / 100;
   const [row] = await tx
     .insert(schema.accountTransactions)
     .values({
       clientId,
       type,
-      amount: String(delta),
-      balance: String(newBalance),
+      amount: (deltaCents / 100).toFixed(2),
+      balance: newBalance.toFixed(2),
       description,
       orderId: orderId ?? undefined,
     })
@@ -63,5 +86,133 @@ export const ledgerService = {
 
   async getBalance(clientId: string): Promise<number> {
     return lastBalance(db, clientId);
+  },
+
+  findByClientRequestId,
+
+  /** Efectivo cobrado por deudas de cuenta corriente dentro de una sesión de caja. */
+  async getSessionDebtCollected(q: DB | Tx, sessionId: string): Promise<number> {
+    const [row] = await q
+      .select({ total: sql<string>`coalesce(sum(-${schema.accountTransactions.amount}), 0)` })
+      .from(schema.accountTransactions)
+      .where(
+        and(
+          eq(schema.accountTransactions.cashSessionId, sessionId),
+          eq(schema.accountTransactions.type, 'PAYMENT'),
+        ),
+      );
+    return round2(Number(row?.total ?? 0));
+  },
+
+  /**
+   * Clientes habilitados para cuenta corriente en Caja Local (activos, sin Consumidor Final).
+   * Con búsqueda (`q`): incluye saldos en 0; sin búsqueda: solo clientes con deuda pendiente.
+   */
+  async listEligibleDebts(query = ''): Promise<Array<{ id: string; name: string; balance: number }>> {
+    const term = query.trim();
+    const eligible = and(
+      eq(schema.clients.isActive, true),
+      or(isNull(schema.clients.cuit), ne(schema.clients.cuit, CONSUMIDOR_FINAL_CUIT)),
+    );
+    const at = schema.accountTransactions;
+
+    if (term.length > 0) {
+      const matched = await db.query.clients.findMany({
+        where: and(
+          eligible,
+          or(
+            ilike(schema.clients.name, `%${term}%`),
+            ilike(schema.clients.businessName, `%${term}%`),
+            ilike(schema.clients.cuit, `%${term}%`),
+          ),
+        ),
+        columns: { id: true, name: true },
+        orderBy: (c, o) => [o.asc(c.name), o.asc(c.id)],
+        limit: 30,
+      });
+      if (matched.length === 0) return [];
+      const ids = matched.map((c) => c.id);
+      const latest = await db
+        .selectDistinctOn([at.clientId], { clientId: at.clientId, balance: at.balance })
+        .from(at)
+        .where(inArray(at.clientId, ids))
+        .orderBy(at.clientId, desc(at.seq));
+      const balances = new Map(latest.map((r) => [r.clientId, round2(Number(r.balance))]));
+      return matched.map((c) => ({ id: c.id, name: c.name, balance: balances.get(c.id) ?? 0 }));
+    }
+
+    const latestBalances = db
+      .selectDistinctOn([at.clientId], { clientId: at.clientId, balance: at.balance })
+      .from(at)
+      .orderBy(at.clientId, desc(at.seq))
+      .as('latest_balances');
+
+    const rows = await db
+      .select({
+        id: schema.clients.id,
+        name: schema.clients.name,
+        balance: latestBalances.balance,
+      })
+      .from(schema.clients)
+      .innerJoin(latestBalances, eq(schema.clients.id, latestBalances.clientId))
+      .where(and(eligible, sql`${latestBalances.balance} > 0`))
+      .orderBy(desc(latestBalances.balance), asc(schema.clients.name), asc(schema.clients.id))
+      .limit(50);
+
+    return rows.map((r) => ({ id: r.id, name: r.name, balance: round2(Number(r.balance)) }));
+  },
+
+  /**
+   * Registra un cobro de deuda en efectivo vinculado a sesión de caja, operador e idempotencia.
+   * Debe correr dentro de una transacción que ya bloqueó la CashSession (orden: CashSession -> Client).
+   */
+  async collectCashDebtTx(
+    tx: Tx,
+    input: {
+      clientId: string;
+      amount: number;
+      sessionId: string;
+      cajaNumber: number;
+      userId: string;
+      clientRequestId: string;
+    },
+  ): Promise<{ balance: number }> {
+    const client = await lockClient(tx, input.clientId);
+    if (!isEligibleDebtClient(client)) {
+      throw new BusinessError(
+        'El cliente no está habilitado para cobros de cuenta corriente.',
+        400,
+        'INVALID_DEBT_CLIENT',
+      );
+    }
+
+    // Re-check bajo lock de cliente: un reintento concurrente que perdió la carrera
+    // devuelve el saldo ya registrado en vez de fallar por sobrepago.
+    const existing = await findByClientRequestId(tx, input.clientRequestId);
+    if (existing) {
+      if (!matchesDebtCollectionReplay(existing, input)) throw DebtIdempotencyConflictError();
+      return { balance: round2(Number(existing.balance)) };
+    }
+
+    const currentBalance = await lastBalance(tx, input.clientId);
+    const check = validateDebtCollectionAmount(input.amount, currentBalance);
+    if (!check.ok) throw new BusinessError(check.message, check.status, check.code);
+
+    const [row] = await tx
+      .insert(schema.accountTransactions)
+      .values({
+        clientId: input.clientId,
+        type: 'PAYMENT',
+        amount: (-check.amountCents / 100).toFixed(2),
+        balance: check.nextBalance.toFixed(2),
+        createdAt: new Date(),
+        description: `Cobro de deuda en efectivo (Caja ${input.cajaNumber})`,
+        cashSessionId: input.sessionId,
+        userId: input.userId,
+        clientRequestId: input.clientRequestId,
+      })
+      .returning();
+
+    return { balance: round2(Number(row.balance)) };
   },
 };

@@ -24,8 +24,18 @@ export type SaleShape = {
 	clientId?: string | null;
 	status?: string | null;
 	owesInvoice: boolean;
-	/** productId is "temp" for free-amount lines, which carry their description. */
-	items: Array<{ productId: string; quantity: number; unitPriceCents: number | null; tempDescription?: string | null }>;
+	/**
+	 * productId is "temp" for free-amount lines, which carry their description, and
+	 * "variable:<sku>" for portions sold by amount. surchargeCents is the cashier's per-unit surcharge.
+	 */
+	items: Array<{
+		productId: string;
+		quantity: number;
+		unitPriceCents: number | null;
+		tempDescription?: string | null;
+		surchargeCents?: number;
+		surchargeReason?: string | null;
+	}>;
 	payments: Array<{ method: string; amountCents: number; surchargeCents: number }>;
 };
 
@@ -36,7 +46,13 @@ export type SaleShape = {
 export function saleSignature(sale: SaleShape): string {
 	const qty = new Map<string, number>();
 	for (const i of sale.items) {
-		const key = JSON.stringify([i.productId, i.unitPriceCents, i.tempDescription ?? null]);
+		const key = JSON.stringify([
+			i.productId,
+			i.unitPriceCents,
+			i.tempDescription ?? null,
+			i.surchargeCents ?? 0,
+			i.surchargeCents ? (i.surchargeReason ?? null) : null,
+		]);
 		qty.set(key, (qty.get(key) ?? 0) + i.quantity);
 	}
 	const items = [...qty].map(([key, quantity]) => `${key}x${quantity}`).sort();

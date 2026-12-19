@@ -39,9 +39,10 @@ function sourceFilters(source: DaySummarySource) {
 				? and(eq(orders.channel, 'DISTRIBUIDORA'), isNotNull(orders.cashSessionId))
 				: // CAJA_N and LOCAL: by session, so an order without a session only ever counts as BO.
 					inArray(orders.cashSessionId, sessionIds);
-	// Withdrawals belong to the source's sessions, whenever those sessions opened.
+	// Withdrawals and cash debt collections belong to the source's sessions, whenever those sessions opened.
 	const movementsWhere = source === 'BO' ? sql`false` : inArray(schema.cashMovements.cashSessionId, sessionIds);
-	return { sessionWhere, salesWhere, movementsWhere };
+	const debtWhere = source === 'BO' ? sql`false` : inArray(schema.accountTransactions.cashSessionId, sessionIds);
+	return { sessionWhere, salesWhere, movementsWhere, debtWhere };
 }
 
 /**
@@ -58,9 +59,9 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 	if (daysBetweenIso(from, to) > MAX_RANGE_DAYS) error(400, `El rango no puede superar ${MAX_RANGE_DAYS} días.`);
 
 	// Cierres: sesiones de esta caja abiertas en el rango.
-	// Retiros: por fecha del movimiento, asi una caja que quedo abierta de un dia
-	// para el otro no manda los retiros del dia siguiente al dia de apertura.
-	const [sales, settings, sessions, movements] = await run(() =>
+	// Retiros y cobros de deuda: por fecha de la operacion, asi una caja que quedo abierta
+	// de un dia para el otro no manda operaciones del dia siguiente al dia de apertura.
+	const [sales, settings, sessions, movements, debtPeriodRows] = await run(() =>
 		Promise.all([
 			posService.findSalesByDay(from, to, filters.salesWhere),
 			settingsService.getSettings().catch(() => null),
@@ -85,31 +86,59 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 				),
 				columns: { type: true, amount: true, description: true, payee: true, createdAt: true },
 			}),
+			db
+				.select({ total: sql<string>`coalesce(sum(-${schema.accountTransactions.amount}), 0)` })
+				.from(schema.accountTransactions)
+				.where(
+					and(
+						eq(schema.accountTransactions.type, 'PAYMENT'),
+						filters.debtWhere,
+						gte(schema.accountTransactions.createdAt, argentineDayRangeUtc(from).from),
+						lt(schema.accountTransactions.createdAt, argentineDayRangeUtc(to).to)
+					)
+				),
 		])
 	);
 
-	// Efectivo cobrado por sesion, mismo filtro que getSessionSummary (lo que vio el cajero al cerrar).
+	// Efectivo de ventas y cobros de deuda por sesion (turno completo, incluso nocturno o sin ventas).
 	const ids = sessions.map((s) => s.id);
-	const cashRows = ids.length
+	const [cashRows, debtRows] = ids.length
 		? await run(() =>
-				db
-					.select({ id: schema.orders.cashSessionId, cash: sql<string>`sum(${schema.payments.amount})` })
-					.from(schema.payments)
-					.innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
-					.where(
-						and(
-							inArray(schema.orders.cashSessionId, ids),
-							ne(schema.orders.status, 'CANCELLED'),
-							eq(schema.payments.method, 'CASH')
+				Promise.all([
+					db
+						.select({ id: schema.orders.cashSessionId, cash: sql<string>`sum(${schema.payments.amount})` })
+						.from(schema.payments)
+						.innerJoin(schema.orders, eq(schema.payments.orderId, schema.orders.id))
+						.where(
+							and(
+								inArray(schema.orders.cashSessionId, ids),
+								ne(schema.orders.status, 'CANCELLED'),
+								eq(schema.payments.method, 'CASH')
+							)
 						)
-					)
-					.groupBy(schema.orders.cashSessionId)
+						.groupBy(schema.orders.cashSessionId),
+					db
+						.select({
+							id: schema.accountTransactions.cashSessionId,
+							debt: sql<string>`coalesce(sum(-${schema.accountTransactions.amount}), 0)`,
+						})
+						.from(schema.accountTransactions)
+						.where(
+							and(
+								inArray(schema.accountTransactions.cashSessionId, ids),
+								eq(schema.accountTransactions.type, 'PAYMENT')
+							)
+						)
+						.groupBy(schema.accountTransactions.cashSessionId),
+				])
 			)
-		: [];
+		: [[], []];
 	const closings = summarizeClosings(
 		sessions,
-		Object.fromEntries(cashRows.map((r) => [r.id, Number(r.cash)]))
+		Object.fromEntries(cashRows.filter((r) => r.id).map((r) => [r.id!, Number(r.cash)])),
+		Object.fromEntries(debtRows.filter((r) => r.id).map((r) => [r.id!, Number(r.debt)]))
 	);
+	const totalDebtCollected = Math.round(Number(debtPeriodRows[0]?.total ?? 0) * 100) / 100;
 
 	// Anulados afuera: el total y el detalle salen de la misma lista.
 	const withdrawals = movements
@@ -135,6 +164,7 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 		label: computedLabel,
 		summary: summarizeDay(sales),
 		byDay: summarizeByDay(sales),
+		totalDebtCollected,
 		withdrawn: Math.round(withdrawn * 100) / 100,
 		withdrawals,
 		closings,

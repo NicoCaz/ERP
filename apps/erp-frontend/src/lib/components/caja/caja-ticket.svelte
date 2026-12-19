@@ -9,12 +9,15 @@
 		label: string;
 		doc: {
 			orderNumber: number;
+			client?: { name: string } | null;
 			createdAt: string | Date;
 			total: string | number;
 			items: {
 				id: string;
 				quantity: number;
 				listPrice?: string | number | null;
+				unitSurcharge?: string | number | null;
+				surchargeReason?: string | null;
 				unitPrice: string | number;
 				subtotal: string | number;
 				description?: string | null;
@@ -53,10 +56,16 @@
 			<tbody>
 				{#each doc.items as item (item.id)}
 					<tr class="border-b border-dotted align-top">
-						<td class="py-1 pr-2 break-words">{item.description || item.product?.name}</td>
+						<td class="py-1 pr-2 break-words">
+							{item.description || item.product?.name}
+							{#if Number(item.unitSurcharge) > 0}
+								<span class="block text-[10px]">Incluye +{formatMoney(item.unitSurcharge)}/u</span>
+								{#if item.surchargeReason}<span class="block text-[10px] text-gray-500 print:hidden">{item.surchargeReason}</span>{/if}
+							{/if}
+						</td>
 						<td class="py-1 px-1 text-center whitespace-nowrap">{item.quantity}</td>
 						<td class="py-1 pl-1 pr-2 text-right whitespace-nowrap">
-							{#if item.listPrice && Number(item.listPrice) - Number(item.unitPrice) > 0.01}
+							{#if item.listPrice && (Number(item.unitSurcharge) > 0 || Number(item.listPrice) > Number(item.unitPrice))}
 								<span class="block text-[10px] text-gray-500 line-through print:text-black">{formatMoney(item.listPrice)}</span>
 								<span class="block font-semibold">{formatMoney(item.unitPrice)}</span>
 							{:else}
@@ -74,13 +83,20 @@
 			<span>TOTAL</span><span class="whitespace-nowrap">{formatMoney(doc.total)}</span>
 		</div>
 		{#each doc.payments as pay (pay.id)}
-			<div class="flex justify-between gap-2 text-xs text-gray-600 mt-1">
-				<span
-					>{PAYMENT_LABELS[pay.method] ?? pay.method}{Number(pay.surcharge) > 0
-						? ` (+recargo ${formatMoney(pay.surcharge)})`
-						: ''}</span
-				><span class="whitespace-nowrap">{formatMoney(pay.amount)}</span>
-			</div>
+			{#if pay.method === 'ACCOUNT'}
+				<div class="mt-1 flex justify-between gap-2 text-xs font-bold text-amber-800 print:text-black">
+					<span>Pendiente en cuenta{doc.client?.name ? ` · ${doc.client.name}` : ''}</span>
+					<span class="whitespace-nowrap">{formatMoney(pay.amount)}</span>
+				</div>
+			{:else}
+				<div class="flex justify-between gap-2 text-xs text-gray-600 mt-1">
+					<span>
+						{PAYMENT_LABELS[pay.method] ?? pay.method}
+						{#if Number(pay.surcharge) > 0}(+recargo {formatMoney(pay.surcharge)}){/if}
+					</span>
+					<span class="whitespace-nowrap">{formatMoney(pay.amount)}</span>
+				</div>
+			{/if}
 		{/each}
 	</div>
 	{@render children?.()}
