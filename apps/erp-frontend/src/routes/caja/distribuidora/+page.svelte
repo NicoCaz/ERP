@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ConfirmDialog from '$lib/components/confirm-dialog.svelte';
+	import { isBarcodeQuery } from '$lib/barcode-query';
+	import { docNumber } from '$lib/day-report';
 	import { requestKeyFor, type RequestKey } from '$lib/checkout-guards';
 	import type { PageData } from './$types';
 	import {
@@ -106,15 +109,36 @@
 	}
 
 	// --- Productos / carrito ---
-	const cart = new Cart<B2BProduct, CartItem>(salesService.searchB2BProducts);
+	let searchInput = $state<HTMLInputElement>();
+	let barcodeError = $state(false);
+	let enterPending = false;
+	let confirmClear = $state(false);
+	let cashReceived = $state('');
+	const cart = new Cart<B2BProduct, CartItem>(salesService.searchB2BProducts, (results, query) => {
+		if (isBarcodeQuery(query) && !results.length) {
+			barcodeError = true;
+			searchInput?.select();
+		} else if (results.length && (enterPending || (isBarcodeQuery(query) && results.length === 1))) {
+			addToCart(results[0], query);
+		}
+		enterPending = false;
+	});
 
-	function addToCart(product: B2BProduct) {
+	let prevCanFocus = false;
+	$effect(() => {
+		const canFocus = Boolean(session && !showPayModal && !showCloseModal && !showMovementModal
+			&& !confirmClear && !showTicket && !activeMovementVoucher);
+		if (canFocus && !prevCanFocus) searchInput?.focus();
+		prevCanFocus = canFocus;
+	});
+
+	function addToCart(product: B2BProduct, query?: string) {
 		if (product.price === null) return;
 		const listPrice = Number(product.price);
 		cart.add(product, {
 			product, quantity: 1, unitPrice: listPrice, listPrice,
 			wholesale: product.wholesalePrice !== null
-		});
+		}, query);
 	}
 
 	function toggleLineTier(item: CartItem) {
@@ -132,6 +156,7 @@
 	}
 
 	function clearAll() {
+		confirmClear = false;
 		cart.clear();
 		saleKey = null;
 		selectedClient = null;
@@ -156,12 +181,23 @@
 		if (!selectedClient || cart.items.length === 0) return;
 		saleError = '';
 		payMethod = 'CASH';
+		cashReceived = '';
 		emitInvoice = false;
 		showPayModal = true;
 	}
 
+	const totalCents = $derived(Math.round(cart.total * 100));
+	const tenderCents = $derived(cashReceived === '' ? totalCents : Math.round(Number(cashReceived.replace(',', '.')) * 100));
+	const cashError = $derived.by(() => {
+		if (payMethod !== 'CASH' || cashReceived === '') return '';
+		if (!/^\d+(?:[.,]\d{1,2})?$/.test(cashReceived) || !Number.isSafeInteger(tenderCents)) {
+			return 'Ingresá un monto válido.';
+		}
+		return tenderCents < totalCents ? 'El efectivo recibido es menor al total.' : '';
+	});
+
 	async function confirmSale() {
-		if (isSaving || !selectedClient || cart.items.length === 0) return;
+		if (isSaving || cashError || !selectedClient || cart.items.length === 0) return;
 		isSaving = true;
 		saleError = '';
 
@@ -206,7 +242,12 @@
 	}
 </script>
 
-<svelte:window onbeforeunload={(e) => { if (cart.items.length > 0) e.preventDefault(); }} />
+<svelte:window onkeydown={(e) => {
+	if (showTicket && e.key.toLowerCase() === 'p') {
+		e.preventDefault();
+		window.print();
+	}
+}} onbeforeunload={(e) => { if (cart.items.length > 0) e.preventDefault(); }} />
 
 {#if data.sessionError}
 	<div role="status" class="pointer-events-none fixed top-12 left-1/2 z-50 -translate-x-1/2 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 shadow-sm print:hidden">{data.sessionError}</div>
@@ -238,7 +279,21 @@
 					Nuevo Pedido
 				</button>
 			</div>
-			<CajaTicket settings={data.settings} label="Pedido" doc={lastOrder} />
+			<CajaTicket settings={data.settings} label="Pedido" doc={lastOrder}>
+				{#if lastOrder.invoice?.status === 'ISSUED'}
+					<div class="mt-4 border-t border-dashed pt-2 text-center text-[10px] text-gray-500">
+						<p class="font-bold text-gray-700">Factura C {docNumber(lastOrder.invoice)}</p>
+						<p>CAE {lastOrder.invoice.cae}</p>
+						{#if lastOrder.invoice.isMock}
+							<p class="mt-1 font-bold text-amber-600">COMPROBANTE SIMULADO — SIN VALIDEZ FISCAL</p>
+						{/if}
+					</div>
+				{:else if lastOrder.invoice}
+					<p class="mt-4 text-center text-[10px] font-bold text-red-600">
+						Comprobante pendiente — no se pudo emitir
+					</p>
+				{/if}
+			</CajaTicket>
 			<div class="sticky bottom-2 z-10 mt-4 flex gap-2 print:hidden bg-gray-100/95 backdrop-blur p-1 rounded-lg">
 				<button
 					onclick={() => window.print()}
@@ -311,13 +366,27 @@
 					<input
 						type="text"
 						placeholder="Buscar producto por nombre, SKU o código..."
-						bind:value={cart.query}
-						oninput={() => cart.debounceSearch()}
+						bind:this={searchInput}
+						value={cart.query}
+						oninput={(e) => {
+							cart.query = e.currentTarget.value;
+							cart.results = [];
+							barcodeError = enterPending = false;
+							cart.debounceSearch(isBarcodeQuery(cart.query.trim()) ? 50 : 200);
+						}}
+						onkeydown={(e) => {
+							if (e.key !== 'Enter' || !cart.query.trim()) return;
+							e.preventDefault();
+							if (cart.results.length) addToCart(cart.results[0]);
+							else enterPending = true;
+						}}
 						class="w-full rounded-lg border bg-gray-50 py-2.5 px-3 text-sm focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-200 focus:outline-none"
 					/>
 				</div>
 				<div class="flex-1 overflow-y-auto p-3">
-					{#if cart.isSearching}
+					{#if barcodeError}
+						<p role="alert" class="text-sm text-red-600">Código no encontrado</p>
+					{:else if cart.isSearching}
 						<p class="mt-8 text-center text-sm text-gray-400">Buscando...</p>
 					{:else if cart.results.length > 0}
 						<div class="space-y-1">
@@ -361,7 +430,7 @@
 			<div class="flex items-center justify-between border-b px-4 py-3">
 				<h3 class="text-sm font-bold text-gray-900">Pedido</h3>
 				{#if cart.items.length > 0}
-					<button onclick={clearAll} class="text-xs text-red-500 hover:text-red-700">Limpiar</button>
+					<button onclick={() => cart.items.length > 1 ? confirmClear = true : clearAll()} class="text-xs text-red-500 hover:text-red-700">Limpiar</button>
 				{/if}
 			</div>
 
@@ -452,42 +521,61 @@
 		</div>
 	</div>
 
+	<ConfirmDialog open={confirmClear} title="¿Limpiar pedido?"
+		description="Se quitarán todos los productos y el cliente." confirmLabel="Limpiar"
+		onconfirm={clearAll} oncancel={() => confirmClear = false} />
+
 	<Dialog.Root bind:open={showPayModal}>
 		<Dialog.Content class="block p-6 sm:max-w-md">
 			<Dialog.Title class="mb-4 text-lg font-bold">Confirmar Pedido</Dialog.Title>
-			<div class="mb-4 rounded-lg bg-gray-900 px-4 py-3 text-center">
-				<p class="text-xs text-gray-400">Total</p>
-				<p class="text-3xl font-black text-white tabular-nums">{formatMoney(cart.total)}</p>
-			</div>
-			<label for="pay-method" class="mb-1 block text-xs font-medium text-gray-500">Método de pago</label>
-			<select id="pay-method" bind:value={payMethod} class="mb-4 w-full rounded-lg border px-3 py-2.5 text-sm focus:border-amber-500 focus:outline-none">
-				{#each PAY_METHODS as method (method)}
-					<option value={method}>{PAYMENT_LABELS[method]}</option>
-				{/each}
-			</select>
+			<form onsubmit={(e) => { e.preventDefault(); confirmSale(); }}>
+				<div class="mb-4 rounded-lg bg-gray-900 px-4 py-3 text-center">
+					<p class="text-xs text-gray-400">Total</p>
+					<p class="text-3xl font-black text-white tabular-nums">{formatMoney(cart.total)}</p>
+				</div>
+				<label for="pay-method" class="mb-1 block text-xs font-medium text-gray-500">Método de pago</label>
+				<select id="pay-method" bind:value={payMethod} class="mb-4 w-full rounded-lg border px-3 py-2.5 text-sm focus:border-amber-500 focus:outline-none">
+					{#each PAY_METHODS as method (method)}
+						<option value={method}>{PAYMENT_LABELS[method]}</option>
+					{/each}
+				</select>
 
-			{#if invoice === 'optional'}
-				<label class="flex cursor-pointer items-center gap-2 rounded-lg border p-3 hover:bg-gray-50">
-					<input type="checkbox" bind:checked={emitInvoice} class="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500" />
-					<span class="text-sm text-gray-700">Emitir Factura C</span>
-				</label>
-			{:else}
-				<p class="rounded-lg border p-3 text-sm text-gray-600">
-					{invoice === 'always' ? 'Tarjeta y QR se facturan siempre (Factura C).' : 'Transferencia y cuenta corriente no se facturan.'}
-				</p>
-			{/if}
+				{#if payMethod === 'CASH'}
+					<label for="cash" class="text-sm">Paga con</label>
+					<div class="flex gap-2">
+						<input id="cash" type="text" inputmode="decimal" aria-invalid={!!cashError} placeholder="Exacto" bind:value={cashReceived} class="w-full rounded border p-2 tabular-nums" />
+						<button type="button" onclick={() => cashReceived = String(totalCents / 100)}>Exacto</button>
+					</div>
+					{#if cashError}
+						<p role="alert" class="mb-4 text-sm text-red-600">{cashError}</p>
+					{:else}
+						<p class="mb-4 tabular-nums">Vuelto {formatMoney((tenderCents - totalCents) / 100)}</p>
+					{/if}
+				{/if}
 
-			{#if saleError}
-				<div class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{saleError}</div>
-			{/if}
+				{#if invoice === 'optional'}
+					<label class="flex cursor-pointer items-center gap-2 rounded-lg border p-3 hover:bg-gray-50">
+						<input type="checkbox" bind:checked={emitInvoice} class="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500" />
+						<span class="text-sm text-gray-700">Emitir Factura C</span>
+					</label>
+				{:else}
+					<p class="rounded-lg border p-3 text-sm text-gray-600">
+						{invoice === 'always' ? 'Tarjeta y QR se facturan siempre (Factura C).' : 'Transferencia y cuenta corriente no se facturan.'}
+					</p>
+				{/if}
 
-			<button
-				onclick={confirmSale}
-				disabled={isSaving}
-				class="mt-4 w-full rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-40"
-			>
-				{isSaving ? 'Registrando...' : 'Confirmar'}
-			</button>
+				{#if saleError}
+					<div class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{saleError}</div>
+				{/if}
+
+				<button
+					type="submit"
+					disabled={isSaving || !!cashError}
+					class="mt-4 w-full rounded-lg bg-green-600 py-3.5 text-base font-bold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-40"
+				>
+					{isSaving ? 'Registrando...' : 'Confirmar'}
+				</button>
+			</form>
 		</Dialog.Content>
 	</Dialog.Root>
 {/if}

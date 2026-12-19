@@ -1,3 +1,4 @@
+import type { SaleResponseDocument } from './pos.service';
 import { cajaApi } from './api';
 
 export interface B2BProduct {
@@ -42,6 +43,7 @@ export interface OrderResponsePayment {
 }
 
 export interface OrderResponse {
+	invoice?: SaleResponseDocument;
 	id: string;
 	orderNumber: number;
 	total: string | number;

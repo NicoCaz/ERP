@@ -37,6 +37,7 @@
 
 	let messages = $state<Msg[]>([]);
 	let input = $state('');
+	let currentAbort: AbortController | undefined;
 	let loading = $state(false);
 	let waiting = $state(false);
 	let error = $state<string | null>(null);
@@ -74,6 +75,7 @@
 	});
 
 	onDestroy(() => {
+		currentAbort?.abort();
 		assistant.cancelListening();
 	});
 
@@ -128,11 +130,33 @@
 		}
 	});
 
+	function chatBody(history: Msg[]) {
+		const payload = history.flatMap((message) => {
+			if (message.role === 'tool' || !message.content?.trim()) return [];
+			const { role, content } = message;
+			return [{ role, content: role === 'assistant' ? content.slice(0, 4000) : content }];
+		}).slice(-30);
+
+		const encoder = new TextEncoder();
+		let body = JSON.stringify({ messages: payload });
+		while (encoder.encode(body).length > 65536) {
+			if (payload.length <= 1) throw new Error('El mensaje es demasiado largo.');
+			payload.shift();
+			body = JSON.stringify({ messages: payload });
+		}
+		return body;
+	}
+
 	async function send(overrideText?: string): Promise<string> {
 		const text = (overrideText !== undefined ? overrideText : input).trim();
 		if (!text || loading) return '';
 
 		error = null;
+		const draft = overrideText ?? input;
+		const previous = messages;
+		const controller = new AbortController();
+		currentAbort = controller;
+		let receivedText = false;
 		input = '';
 
 		const newHistory: Msg[] = [...messages, { role: 'user', content: text }];
@@ -148,8 +172,9 @@
 		try {
 			const res = await fetch('/api/chat', {
 				method: 'POST',
+				signal: controller.signal,
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ messages: newHistory })
+				body: chatBody(newHistory)
 			});
 
 			if (!res.ok || !res.body) {
@@ -175,6 +200,7 @@
 
 					if (event.type === 'delta') {
 						currentAssistantText += event.text;
+						if (event.text) receivedText = true;
 						const assistantMsg: Msg = { role: 'assistant', content: currentAssistantText };
 						workingHistory = assistantOpen
 							? [...workingHistory.slice(0, -1), assistantMsg]
@@ -210,18 +236,21 @@
 						];
 						messages = workingHistory;
 					} else if (event.type === 'done') {
-						loading = false;
-						waiting = false;
+						return currentAssistantText;
 					} else if (event.type === 'error') {
-						error = event.error;
-						loading = false;
-						waiting = false;
+						throw new Error(event.error);
 					}
 				}
 			}
+			if (!receivedText) throw new Error('La respuesta se interrumpió.');
 		} catch (err: any) {
-			error = err?.message || 'No se pudo conectar con el servidor de IA.';
+			if (!receivedText) {
+				messages = previous;
+				if (!input) input = draft;
+			}
+			if (!controller.signal.aborted) error = err?.message || 'No se pudo conectar con el servidor de IA.';
 		} finally {
+			currentAbort = undefined;
 			loading = false;
 			waiting = false;
 		}
@@ -262,6 +291,7 @@
 			<button
 				type="button"
 				onclick={() => (assistant.isMuted = !assistant.isMuted)}
+				aria-label={assistant.isMuted ? 'Activar voz' : 'Silenciar voz'}
 				title={assistant.isMuted ? 'Activar voz del asistente' : 'Silenciar voz del asistente'}
 				class="flex size-8 items-center justify-center rounded-lg text-xs transition-colors cursor-pointer {assistant.isMuted ? 'text-muted-foreground hover:bg-muted' : 'text-primary bg-primary/10'}"
 			>
@@ -275,6 +305,7 @@
 			{#if messages.length > 0}
 				<button
 					type="button"
+					aria-label="Reiniciar conversación"
 					onclick={resetChat}
 					disabled={loading}
 					class="flex items-center gap-1 rounded-lg border border-border/70 px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-50 cursor-pointer"
@@ -290,6 +321,8 @@
 	<!-- Contenedor principal de mensajes -->
 	<div
 		bind:this={scrollContainer}
+		role="log"
+		aria-live="polite"
 		class="flex-1 min-h-0 space-y-3 sm:space-y-4 overflow-y-auto p-3 sm:p-5"
 	>
 		{#if messages.length === 0}
@@ -494,6 +527,7 @@
 						}
 					}}
 					disabled={loading && assistant.status === 'idle'}
+					aria-label={assistant.status === 'idle' ? 'Hablar por micrófono' : assistant.status === 'speaking' ? 'Cortar voz' : 'Enviar o cancelar escucha'}
 					title={assistant.status === 'idle'
 						? 'Hablar por micrófono (1 clic)'
 						: assistant.status === 'speaking'
@@ -511,10 +545,17 @@
 				</button>
 			{/if}
 
+			{#if loading}
+				<button type="button" aria-label="Detener" onclick={() => currentAbort?.abort()}
+					class="flex items-center gap-1 rounded-lg border px-2 py-1 text-sm">
+					<SquareIcon class="size-3" /> Detener
+				</button>
+			{/if}
 			<button
 				type="submit"
 				disabled={loading || !input.trim()}
 				class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+				aria-label="Enviar mensaje"
 				title="Enviar mensaje"
 			>
 				{#if loading}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from '$app/forms';
 	import { Button } from "$lib/components/ui/button/index.js";
 	import * as Card from "$lib/components/ui/card/index.js";
@@ -10,6 +11,19 @@
 	let { class: className, form, ...restProps }: HTMLAttributes<HTMLDivElement> & { form?: any } = $props();
 
 	const id = $props.id();
+
+	let submitting = $state(false);
+	const submit: SubmitFunction = ({ cancel }) => {
+		if (submitting) return cancel();
+		submitting = true;
+		return async ({ update }) => {
+			try {
+				await update();
+			} finally {
+				submitting = false;
+			}
+		};
+	};
 </script>
 
 <div class={cn("flex flex-col gap-6", className)} {...restProps}>
@@ -19,7 +33,7 @@
 			<Card.Description>Ingresá con tus credenciales</Card.Description>
 		</Card.Header>
 		<Card.Content>
-			<form method="POST" use:enhance class="flex w-full flex-col gap-5">
+			<form method="POST" use:enhance={submit} class="flex w-full flex-col gap-5">
 				{#if form?.error}
 					<div class="p-3 text-sm text-red-800 rounded-lg bg-red-50" role="alert">
 						{form.error}
@@ -43,7 +57,7 @@
 					<Input id="password-{id}" name="password" type="password" required />
 				</div>
 
-				<Button type="submit" class="w-full">Ingresar</Button>
+				<Button type="submit" disabled={submitting} class="w-full">Ingresar</Button>
 			</form>
 		</Card.Content>
 	</Card.Root>

@@ -141,11 +141,11 @@
 			<form
 				method="POST"
 				action="?/facturar"
-				use:enhance={() => {
+				use:enhance={({ cancel }) => {
+					if (facturando) return cancel();
 					facturando = true;
 					return async ({ update }) => {
-						await update();
-						facturando = false;
+						try { await update(); } finally { facturando = false; }
 					};
 				}}
 			>

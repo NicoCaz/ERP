@@ -1,4 +1,9 @@
 <script lang="ts">
+	import type { SubmitFunction } from '@sveltejs/kit';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { enhance } from '$app/forms';
+	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { Button } from "$lib/components/ui/button/index.js";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
@@ -15,11 +20,30 @@
 	// El paginado de hojas de ruta es server-side.
 	let { data, form } = $props();
 
-	let activeTab = $state<'routes' | 'drivers'>('routes');
+	const activeTab = $derived(page.url.searchParams.get('tab') === 'drivers' ? 'drivers' : 'routes');
 	let showCreateRoute = $state(false);
 	let showCreateDriver = $state(false);
 
-	const today = new Date().toISOString().split('T')[0];
+	function selectTab(tab: 'routes' | 'drivers') {
+		const url = new URL(page.url);
+		url.searchParams.set('tab', tab);
+		goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+	}
+
+	const today = todayInArgentina();
+
+	let submitting = $state(false);
+	const submit: SubmitFunction = ({ cancel }) => {
+		if (submitting) return cancel();
+		submitting = true;
+		return async ({ update }) => {
+			try {
+				await update();
+			} finally {
+				submitting = false;
+			}
+		};
+	};
 </script>
 
 <PageHeader title="Logística y Despacho" description="Gestioná las hojas de ruta y el personal de reparto.">
@@ -46,14 +70,14 @@
 <div class="flex space-x-2 border-b mb-6">
 	<button
 		class="px-4 py-2 font-semibold text-sm border-b-2 transition-colors {activeTab === 'routes' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}"
-		onclick={() => { activeTab = 'routes'; showCreateRoute = false; }}
+		onclick={() => { selectTab('routes'); showCreateRoute = false; }}
 	>
 		<TruckIcon class="inline-block mr-1 h-4 w-4" />
 		Hojas de Ruta
 	</button>
 	<button
 		class="px-4 py-2 font-semibold text-sm border-b-2 transition-colors {activeTab === 'drivers' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}"
-		onclick={() => { activeTab = 'drivers'; showCreateDriver = false; }}
+		onclick={() => { selectTab('drivers'); showCreateDriver = false; }}
 	>
 		<UserIcon class="inline-block mr-1 h-4 w-4" />
 		Repartidores
@@ -64,7 +88,7 @@
 	{#if showCreateRoute}
 		<div class="border rounded-lg p-6 bg-card mb-6 max-w-2xl">
 			<h3 class="text-lg font-bold mb-4">Nueva Hoja de Ruta</h3>
-			<form method="POST" action="?/createRoute" class="space-y-4">
+			<form method="POST" use:enhance={submit} action="?/createRoute" class="space-y-4">
 				<div class="grid grid-cols-2 gap-4">
 					<div class="space-y-1">
 						<label for="routeDate" class="text-sm font-medium">Fecha de Reparto</label>
@@ -127,7 +151,7 @@
 				</div>
 
 				<div class="flex space-x-2 pt-2">
-					<Button type="submit">Guardar Hoja de Ruta</Button>
+					<Button type="submit" disabled={submitting}>Guardar Hoja de Ruta</Button>
 					<Button variant="outline" type="button" onclick={() => showCreateRoute = false}>Cancelar</Button>
 				</div>
 			</form>
@@ -182,7 +206,7 @@
 	{#if showCreateDriver}
 		<div class="border rounded-lg p-6 bg-card mb-6 max-w-md">
 			<h3 class="text-lg font-bold mb-4">Nuevo Repartidor</h3>
-			<form method="POST" action="?/createDriver" class="space-y-4">
+			<form method="POST" use:enhance={submit} action="?/createDriver" class="space-y-4">
 				<div class="space-y-1">
 					<label for="driverName" class="text-sm font-medium">Nombre Completo</label>
 					<Input type="text" id="driverName" name="name" placeholder="Ej: Juan Pérez" required />
@@ -192,7 +216,7 @@
 					<Input type="text" id="driverPhone" name="phone" placeholder="Ej: 1122334455" />
 				</div>
 				<div class="flex space-x-2 pt-2">
-					<Button type="submit">Guardar Chofer</Button>
+					<Button type="submit" disabled={submitting}>Guardar Chofer</Button>
 					<Button variant="outline" type="button" onclick={() => showCreateDriver = false}>Cancelar</Button>
 				</div>
 			</form>
@@ -218,10 +242,10 @@
 							<ActiveBadge active={driver.isActive} />
 						</Table.Cell>
 						<Table.Cell class="text-right">
-							<form method="POST" action="?/updateDriverStatus" class="inline">
+							<form method="POST" use:enhance={submit} action="?/updateDriverStatus" class="inline">
 								<input type="hidden" name="id" value={driver.id} />
 								<input type="hidden" name="isActive" value={!driver.isActive} />
-								<Button type="submit" variant="ghost" size="sm">
+								<Button type="submit" disabled={submitting} variant="ghost" size="sm">
 									{driver.isActive ? 'Desactivar' : 'Activar'}
 								</Button>
 							</form>
