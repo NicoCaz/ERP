@@ -213,7 +213,11 @@ export const posService = {
         const listPrice = useWholesale && wholesalePrice > 0 ? wholesalePrice : localPrice;
         if (!product || !(listPrice > 0)) throw PriceNotFoundError(resolvedProductId);
         if (item.unitPrice !== undefined && item.unitPrice !== listPrice) {
-          throw new BusinessError('El precio del producto no coincide con la lista seleccionada.', 400, 'INVALID_UNIT_PRICE');
+          throw new BusinessError(
+            `El precio de "${product.name}" cambió en el catálogo. Actualizá el carrito antes de cobrar.`,
+            400,
+            'INVALID_UNIT_PRICE',
+          );
         }
 
         const unitCost = await inventoryService.getAvgCost(tx, resolvedProductId);

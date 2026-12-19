@@ -2,6 +2,10 @@ import { and, desc as descOrder, eq, ilike, inArray, or } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
 import { ledgerService, ClientNotFoundError } from './ledger';
+import { hasExactCents, isUuid } from '$lib/checkout-guards';
+
+/** Largest amount numeric(12, 2) holds. */
+const MAX_PAYMENT = 9_999_999_999.99;
 
 export const DuplicateCuitError = () =>
   new BusinessError('Ya existe un cliente registrado con ese CUIT', 409, 'DUPLICATE_CUIT');
@@ -54,6 +58,7 @@ export const clientService = {
   },
 
   async findById(id: string) {
+    if (!isUuid(id)) throw ClientNotFoundError();
     const client = await db.query.clients.findFirst({ where: eq(schema.clients.id, id) });
     if (!client) throw ClientNotFoundError();
     const balance = await ledgerService.getBalance(id);
@@ -117,6 +122,10 @@ export const clientService = {
   },
 
   async registerPayment(id: string, amount: number, description?: string) {
+    if (!isUuid(id)) throw ClientNotFoundError();
+    if (!(Number.isFinite(amount) && amount > 0 && amount <= MAX_PAYMENT && hasExactCents(amount))) {
+      throw new BusinessError('El importe debe ser mayor a 0, con hasta 2 decimales.', 400, 'INVALID_AMOUNT');
+    }
     return db.transaction((tx) => ledgerService.payment(tx, id, amount, description));
   },
 };

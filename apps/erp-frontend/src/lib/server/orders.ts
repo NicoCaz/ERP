@@ -139,7 +139,11 @@ export function assertSameSale(existing: SaleShape, expected: SaleShape): void {
 const findOrderByRequestId = (clientRequestId: string) =>
   db.query.orders.findFirst({
     where: eq(schema.orders.clientRequestId, clientRequestId),
-    with: { items: { with: { product: true } }, payments: true, invoices: { columns: { status: true } } },
+    with: {
+      items: { with: { product: true } },
+      payments: true,
+      invoices: { orderBy: (i, { desc }) => desc(i.createdAt) },
+    },
   });
 
 export const QuoteNotFoundError = () =>
@@ -188,9 +192,12 @@ export const orderService = {
           surchargeCents: 0,
         })),
       });
-      if (existing.status !== 'CANCELLED' && existing.invoices.some((i) => i.status === 'PENDING')) await arcaService.ensureFacturaC(existing.id);
-      const { invoices: _invoices, ...order } = existing;
-      return order;
+      // Same shape as posService.replaySale: the register shows the real invoice, not a guess.
+      const { invoices, ...order } = existing;
+      const invoice = existing.status !== 'CANCELLED' && invoices.some((i) => i.status === 'PENDING')
+        ? await arcaService.ensureFacturaC(existing.id)
+        : (invoices.find((i) => i.status === 'ISSUED') ?? invoices[0]);
+      return { ...order, ...(invoice ? { invoice } : {}) };
     };
     // Replay before touching the quote: the first attempt already deleted it.
     if (input.clientRequestId) {
@@ -365,9 +372,9 @@ export const orderService = {
     if (replayed) return order;
 
     // Outside the transaction on purpose: the order survives an ARCA failure (ERROR invoice).
-    if (order && emitsInvoice) await arcaService.ensureFacturaC(order.id);
+    const invoice = order && emitsInvoice ? await arcaService.ensureFacturaC(order.id) : undefined;
 
-    return order;
+    return order && { ...order, ...(invoice ? { invoice } : {}) };
   },
 
   async deleteQuote(id: string) {

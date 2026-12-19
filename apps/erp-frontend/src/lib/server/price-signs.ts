@@ -1,19 +1,17 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { db, schema } from './db';
 import { priceChanged } from './price-changed';
 
 export { priceChanged };
 
 export async function listPriceSigns() {
-	const rows = await db
-		.select()
-		.from(schema.priceSignAlerts)
-		.orderBy(desc(schema.priceSignAlerts.createdAt))
-		.limit(80);
-	return {
-		pending: rows.filter((r) => !r.acknowledgedAt),
-		history: rows.filter((r) => r.acknowledgedAt)
-	};
+	// Separate queries: a shared limit let recent acknowledged signs push old pending ones out.
+	const { priceSignAlerts: t } = schema;
+	const [pending, history] = await Promise.all([
+		db.select().from(t).where(isNull(t.acknowledgedAt)).orderBy(desc(t.createdAt)).limit(200),
+		db.select().from(t).where(isNotNull(t.acknowledgedAt)).orderBy(desc(t.createdAt)).limit(50)
+	]);
+	return { pending, history };
 }
 
 export async function countPendingPriceSigns() {
