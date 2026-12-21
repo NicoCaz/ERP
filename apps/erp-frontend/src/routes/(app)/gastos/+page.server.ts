@@ -23,8 +23,15 @@ const expenseSchema = z.object({
 });
 
 export const load: PageServerLoad = async ({ url }) => {
-	const { page, limit } = listParams(url);
-	const { data: expenses, total, activeTotal } = await expenseService.findAll({ page, limit });
+	const { q, page, limit, order, desc } = listParams(url);
+	// Default column (date) is newest first unless `?sort=asc`.
+	const { data: expenses, total, activeTotal } = await expenseService.findAll({
+		page,
+		limit,
+		search: q || undefined,
+		order,
+		desc: url.searchParams.has('sort') ? desc : !order
+	});
 	return { expenses, total, activeTotal, limit };
 };
 

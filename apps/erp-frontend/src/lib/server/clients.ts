@@ -1,4 +1,4 @@
-import { and, desc as descOrder, eq, ilike, inArray, or } from 'drizzle-orm';
+import { and, desc as descOrder, eq, ilike, inArray, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { db, schema } from './db';
 import { BusinessError } from './catalog';
 import { ledgerService, ClientNotFoundError } from './ledger';
@@ -10,12 +10,20 @@ export const DuplicateCuitError = () =>
 
 type NewClient = Partial<typeof schema.clients.$inferInsert> & { name: string };
 
+// `?order=` whitelist; anything else sorts by name. Literal identifiers in the balance subquery:
+// a single-table select renders `${column}` unqualified, which would bind to AccountTransaction.
+const CLIENT_ORDER: Record<string, AnyColumn | SQL> = {
+  cuit: schema.clients.cuit,
+  balance: sql`coalesce((select t."balance" from "AccountTransaction" t where t."clientId" = "Client"."id" order by t."seq" desc limit 1), 0)`,
+  active: schema.clients.isActive,
+};
+
 export const clientService = {
   /** `withBalance: false` skips the ledger lookup for pickers that never show it (balance is then 0). */
   async findAll(
-    filters: { search?: string; active?: boolean; page?: number; limit?: number; desc?: boolean; withBalance?: boolean } = {},
+    filters: { search?: string; active?: boolean; page?: number; limit?: number; order?: string; desc?: boolean; withBalance?: boolean } = {},
   ) {
-    const { search, active, page = 1, limit = 50, desc = false, withBalance = true } = filters;
+    const { search, active, page = 1, limit = 50, order = '', desc = false, withBalance = true } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
@@ -31,12 +39,14 @@ export const clientService = {
     }
     const where = conditions.length ? and(...conditions) : undefined;
 
-    const clients = await db.query.clients.findMany({
-      where,
-      orderBy: (c, o) => [desc ? o.desc(c.name) : o.asc(c.name), o.asc(c.id)],
-      limit,
-      offset,
-    });
+    const by = Object.hasOwn(CLIENT_ORDER, order) ? CLIENT_ORDER[order] : schema.clients.name;
+    const clients = await db
+      .select()
+      .from(schema.clients)
+      .where(where)
+      .orderBy(sql`${by} ${sql.raw(desc ? 'desc' : 'asc')} nulls last`, schema.clients.id)
+      .limit(limit)
+      .offset(offset);
     const total = await db.$count(schema.clients, where);
 
     // One query for the page: the latest ledger row per client holds its running balance.
