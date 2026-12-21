@@ -27,6 +27,7 @@
 	import MoneyInput from '$lib/components/caja/money-input.svelte';
 	import QtyStepper from '$lib/components/caja/qty-stepper.svelte';
 	import { Cart } from '$lib/caja-cart.svelte';
+	import { onMount } from 'svelte';
 	import { isBarcodeQuery } from '$lib/barcode-query';
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { docNumber } from '$lib/day-report';
@@ -138,6 +139,11 @@
 		else if (pending && query === cart.query.trim()) addEnterTarget();
 	});
 	let searchInputEl = $state<HTMLInputElement | null>(null);
+	onMount(() => {
+		const stop = cart.persist('erp:caja-local-cart', (p, line) => linePrice(p, !!line.wholesale));
+		wholesale = cart.items.some((i) => i.wholesale);
+		return stop;
+	});
 
 	function normalizeText(text: string): string {
 		return text

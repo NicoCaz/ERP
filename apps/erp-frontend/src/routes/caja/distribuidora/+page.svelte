@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ConfirmDialog from '$lib/components/confirm-dialog.svelte';
+	import { onMount } from 'svelte';
 	import { isBarcodeQuery } from '$lib/barcode-query';
 	import { docNumber } from '$lib/day-report';
 	import { requestKeyFor, type RequestKey } from '$lib/checkout-guards';
@@ -123,6 +124,9 @@
 		}
 		enterPending = false;
 	});
+
+	// ponytail: lines keep their saved price (no re-pricing here); the client is picked again.
+	onMount(() => cart.persist('erp:caja-distribuidora-cart'));
 
 	let prevCanFocus = false;
 	$effect(() => {
