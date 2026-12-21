@@ -106,19 +106,19 @@
 	</div>
 </PageHeader>
 
-<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" preserveParams={["sort"]} />
+<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>SKU</Table.Head>
+				<Table.Head><SortHeader label="SKU" column="sku" /></Table.Head>
 				<Table.Head><SortHeader label="Nombre" /></Table.Head>
-				<Table.Head>Categoría</Table.Head>
-				<Table.Head class="text-right">Precio Minorista</Table.Head>
-				<Table.Head class="text-right">Precio Mayorista</Table.Head>
-				<Table.Head class="text-right">Stock Actual</Table.Head>
-				<Table.Head>Estado</Table.Head>
+				<Table.Head><SortHeader label="Categoría" column="category" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Precio Minorista" column="retail" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Precio Mayorista" column="wholesale" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Stock Actual" column="stock" /></Table.Head>
+				<Table.Head><SortHeader label="Estado" column="active" /></Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
 		</Table.Header>

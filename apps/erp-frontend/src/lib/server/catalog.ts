@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { env } from "./env";
-import { and, asc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, ne, or, sql, type Column, type SQL } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import { db, schema } from './db';
 import { barcodeQueryVariants } from '$lib/barcode-query';
@@ -126,8 +126,8 @@ export const catalogService = {
       .where(eq(schema.categories.id, id));
   },
 
-  async getProducts(filters: { search?: string; page?: number; limit?: number; desc?: boolean } = {}) {
-    const { search, page = 1, limit = 50, desc = false } = filters;
+  async getProducts(filters: { search?: string; page?: number; limit?: number; order?: string; desc?: boolean } = {}) {
+    const { search, page = 1, limit = 50, order = '', desc = false } = filters;
     const offset = (page - 1) * limit;
 
     const searchCondition = search ? productSearchWhere(search) : undefined;
@@ -142,7 +142,22 @@ export const catalogService = {
         prices: { with: { priceTier: true } },
         inventory: true,
       },
-      orderBy: (p, o) => (desc ? o.desc(p.name) : o.asc(p.name)),
+      orderBy: (p, o) => {
+        // Relational orderBy re-aliases every Column to the root table, so the correlated
+        // subqueries name their inner tables with raw SQL and only reference the outer `p.id`.
+        const price = (isDefault: boolean) =>
+          sql`(select min(pp."price") from "ProductPrice" pp join "PriceTier" t on t."id" = pp."priceTierId" where pp."productId" = ${p.id} and t."isDefault" = ${isDefault})`;
+        const sorts: Record<string, SQL | Column> = {
+          sku: p.sku,
+          category: sql`(select c."name" from "Category" c where c."id" = ${p.categoryId})`,
+          retail: price(true),
+          wholesale: price(false),
+          stock: sql`coalesce((select i."quantity" from "Inventory" i where i."productId" = ${p.id}), 0)`,
+          active: p.isActive,
+        };
+        const key = Object.hasOwn(sorts, order) ? sorts[order] : p.name;
+        return [sql`${key} ${sql.raw(desc ? 'desc' : 'asc')} nulls last`, o.asc(p.id)];
+      },
       limit,
       offset,
     });

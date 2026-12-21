@@ -8,10 +8,22 @@
 	import PageHeader from "$lib/components/page-header.svelte";
 	import ActiveBadge from "$lib/components/active-badge.svelte";
 	import FieldError, { invalid } from "$lib/components/field-error.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
+	import SortHeader from "$lib/components/sort-header.svelte";
+	import { listParams } from "$lib/list-params";
+	import { matchesQuery, sortRows } from "$lib/table-sort";
+	import { page } from "$app/state";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import Trash2Icon from "@lucide/svelte/icons/trash-2";
 
 	let { data, form } = $props();
+
+	type Category = (typeof data.categories)[number];
+	const SORTS: Record<string, (c: Category) => unknown> = { name: (c) => c.name, active: (c) => c.isActive };
+	const lp = $derived(listParams(page.url));
+	const categories = $derived(
+		sortRows(data.categories.filter((c) => matchesQuery(lp.q, c.name)), Object.hasOwn(SORTS, lp.order) ? SORTS[lp.order] : undefined, lp.sort)
+	);
 
 	const confirmation = new FormConfirmation();
 </script>
@@ -19,17 +31,19 @@
 <PageHeader title="Categorías" description="Administrá las agrupaciones de tus productos." />
 
 <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-	<div class="md:col-span-2 rounded-md border bg-card">
+	<div class="md:col-span-2">
+	<SearchForm placeholder="Buscar categoría..." total={categories.length} noun="categoría" />
+	<div class="rounded-md border bg-card">
 		<Table.Root class="tabular-nums">
 			<Table.Header>
 				<Table.Row>
-					<Table.Head>Nombre</Table.Head>
-					<Table.Head class="text-center">Estado</Table.Head>
+					<Table.Head><SortHeader label="Nombre" column="name" /></Table.Head>
+					<Table.Head class="text-center"><SortHeader label="Estado" column="active" /></Table.Head>
 					<Table.Head class="text-right">Acciones</Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each data.categories as category (category.id)}
+				{#each categories as category (category.id)}
 					<Table.Row>
 						<Table.Cell class="font-medium">{category.name}</Table.Cell>
 						<Table.Cell class="text-center"><ActiveBadge active={category.isActive} /></Table.Cell>
@@ -47,12 +61,13 @@
 				{:else}
 					<Table.Row>
 						<Table.Cell colspan={3} class="h-24 text-center">
-							No hay categorías creadas.
+							{lp.q ? "No se encontraron categorías." : "No hay categorías creadas."}
 						</Table.Cell>
 					</Table.Row>
 				{/each}
 			</Table.Body>
 		</Table.Root>
+	</div>
 	</div>
 
 	<div class="rounded-md border p-4 bg-card h-fit">
