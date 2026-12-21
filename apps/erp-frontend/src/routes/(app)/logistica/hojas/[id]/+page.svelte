@@ -1,6 +1,11 @@
 <script lang="ts">
 	import ConfirmDialog, { FormConfirmation } from "$lib/components/confirm-dialog.svelte";
 	import { enhance } from "$app/forms";
+	import { page } from "$app/state";
+	import SearchForm from "$lib/components/search-form.svelte";
+	import SortHeader from "$lib/components/sort-header.svelte";
+	import { listParams } from "$lib/list-params";
+	import { matchesQuery, sortRows } from "$lib/table-sort";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
@@ -12,6 +17,13 @@
 	let { data, form } = $props();
 	const route = $derived(data.route);
 	const status = $derived(ROUTE_STATUS[route.status] ?? ROUTE_STATUS.CANCELLED);
+
+	type RouteOrder = (typeof data.route.orders)[number];
+	const clientName = (o: RouteOrder) => o.client?.businessName || o.client?.name;
+	const shortId = (o: RouteOrder) => o.id.split('-')[0].toUpperCase();
+	const lp = $derived(listParams(page.url));
+	const SORTS: Record<string, (o: RouteOrder) => unknown> = { client: clientName, number: shortId, total: (o) => o.total };
+	const orders = $derived(sortRows((route.orders ?? []).filter((o) => matchesQuery(lp.q, clientName(o), shortId(o))), SORTS[lp.order], lp.sort));
 
 	// Solo para el contador del botón: el form postea los checkbox `orderIds` nativos.
 	let selectedOrderIds = $state<string[]>([]);
@@ -94,18 +106,21 @@
 			{#if !route.orders || route.orders.length === 0}
 				<p class="text-sm text-muted-foreground italic py-4 text-center">No hay pedidos asignados a esta hoja de ruta.</p>
 			{:else}
+				<div class="print:hidden">
+					<SearchForm placeholder="Buscar por cliente o Nro..." total={orders.length} noun="pedido" />
+				</div>
 				<div class="border rounded-md overflow-hidden">
 					<Table.Root class="tabular-nums">
 						<Table.Header>
 							<Table.Row class="bg-muted/50">
-								<Table.Head>Cliente</Table.Head>
-								<Table.Head>Nro Orden</Table.Head>
-								<Table.Head class="text-right">Total ($)</Table.Head>
+								<Table.Head><SortHeader label="Cliente" column="client" /></Table.Head>
+								<Table.Head><SortHeader label="Nro Orden" column="number" /></Table.Head>
+								<Table.Head class="text-right"><SortHeader label="Total ($)" column="total" /></Table.Head>
 								<Table.Head class="text-right print:hidden">Acciones</Table.Head>
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
-							{#each route.orders as order (order.id)}
+							{#each orders as order (order.id)}
 								<Table.Row>
 									<Table.Cell class="font-bold">
 										{order.client?.businessName || order.client?.name || 'Cliente'}

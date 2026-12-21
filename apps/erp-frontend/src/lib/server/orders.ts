@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type Column, type SQL } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
@@ -495,9 +495,12 @@ export const orderService = {
       to?: string;
       /** Only orders not yet assigned to a delivery route (logistics pickers). */
       unassignedOnly?: boolean;
+      /** Column key (`?order=`); unknown/empty = date. Default direction: newest first. */
+      order?: string;
+      desc?: boolean;
     } = {},
   ) {
-    const { page = 1, limit = 50, search, status, source, tier, from, to, unassignedOnly } = filters;
+    const { page = 1, limit = 50, search, status, source, tier, from, to, unassignedOnly, order = '', desc: sortDesc = true } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
@@ -573,7 +576,22 @@ export const orderService = {
 
     const data = await db.query.orders.findMany({
       where,
-      orderBy: [desc(schema.orders.createdAt), desc(schema.orders.id)],
+      orderBy: (o) => {
+        // Relational orderBy re-aliases every Column to the root table: inner tables use raw SQL.
+        // `source` / `tier` mirror the labels the list shows (getOrderSource / getOrderTier).
+        const sorts: Record<string, SQL | Column> = {
+          number: o.orderNumber,
+          source: sql`case when ${o.channel} = 'LOCAL' then 'Caja ' || coalesce((select s."cajaNumber" from "CashSession" s where s."id" = ${o.cashSessionId}), 1)
+            when ${o.channel} = 'DISTRIBUIDORA' and ${o.cashSessionId} is not null then 'Caja Distribuidora' else 'Backoffice' end`,
+          tier: sql`(select case when t."name" = 'Mayorista' or not t."isDefault" then 'Mayorista' else 'Minorista' end from "PriceTier" t where t."id" = ${o.priceTierId})`,
+          client: sql`(select coalesce(nullif(c."businessName", ''), c."name") from "Client" c where c."id" = ${o.clientId})`,
+          total: o.total,
+          status: o.status,
+        };
+        const dir = sql.raw(sortDesc ? 'desc' : 'asc');
+        const key = Object.hasOwn(sorts, order) ? sorts[order] : o.createdAt;
+        return [sql`${key} ${dir} nulls last`, sql`${o.id} ${dir}`];
+      },
       limit,
       offset,
       with: { client: true, payments: true, priceTier: true, cashSession: { columns: { cajaNumber: true, channel: true } } },

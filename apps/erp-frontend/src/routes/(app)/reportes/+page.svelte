@@ -11,7 +11,12 @@
 	import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
 	import CircleCheckBigIcon from "@lucide/svelte/icons/circle-check-big";
 	import CalendarIcon from "@lucide/svelte/icons/calendar";
+	import { page } from "$app/state";
 	import PageHeader from "$lib/components/page-header.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
+	import SortHeader from "$lib/components/sort-header.svelte";
+	import { listParams } from "$lib/list-params";
+	import { matchesQuery, sortRows } from "$lib/table-sort";
 	import { formatMoney } from "$lib/format-price";
 	import { PAYMENT_LABELS } from "$lib/labels";
 
@@ -24,6 +29,38 @@
 	function toggleProducts(cajaKey: string) {
 		expandedProducts[cajaKey] = !expandedProducts[cajaKey];
 	}
+
+	// One search filters every table; sort keys are prefixed per table so only one sorts at a time.
+	type CajaProduct = (typeof data.dailyBreakdown.cajas)[number]['products'][number];
+	type PaymentRow = (typeof data.report.byPaymentMethod)[number];
+	type TopProduct = (typeof data.report.topProducts)[number];
+	const CAJA_SORTS: Record<string, (p: CajaProduct) => unknown> = {
+		caja_name: (p) => p.name,
+		caja_units: (p) => p.unitsSold,
+		caja_revenue: (p) => p.revenue,
+		caja_cost: (p) => p.cost,
+		caja_margin: (p) => p.marginPercent
+	};
+	const PM_SORTS: Record<string, (pm: PaymentRow) => unknown> = {
+		pm_method: (pm) => translateMethod(pm.method),
+		pm_total: (pm) => pm.total,
+		pm_count: (pm) => pm.count
+	};
+	const TOP_SORTS: Record<string, (p: TopProduct) => unknown> = {
+		top_name: (p) => p.name,
+		top_units: (p) => p.units,
+		top_revenue: (p) => p.revenue,
+		top_margin: (p) => p.margin
+	};
+	const lp = $derived(listParams(page.url));
+	const cajaProducts = $derived(
+		Object.fromEntries<CajaProduct[]>(
+			data.dailyBreakdown.cajas.map((c) => [c.key, sortRows(c.products.filter((p: CajaProduct) => matchesQuery(lp.q, p.name, p.sku)), CAJA_SORTS[lp.order], lp.sort)])
+		)
+	);
+	const paymentMethods = $derived(sortRows(data.report.byPaymentMethod.filter((pm) => matchesQuery(lp.q, translateMethod(pm.method))), PM_SORTS[lp.order], lp.sort));
+	const topProducts = $derived(sortRows(data.report.topProducts.filter((p) => matchesQuery(lp.q, p.name)), TOP_SORTS[lp.order], lp.sort));
+	const resultCount = $derived(Object.values(cajaProducts).reduce((n, ps) => n + ps.length, 0) + paymentMethods.length + topProducts.length);
 
 	const dayKpis = $derived([
 		{ label: 'Facturación del Día', value: formatMoney(data.dailyBreakdown.totalRevenue), sub: `${data.dailyBreakdown.salesCount} operaciones` },
@@ -162,11 +199,14 @@
 		{/each}
 	</div>
 
+	<SearchForm placeholder="Buscar producto o medio de pago..." total={resultCount} noun="resultado" preserveParams={["day", "from", "to"]} />
+
 	<!-- Desglose por Caja -->
 	<div class="space-y-6">
 		{#each data.dailyBreakdown.cajas as caja (caja.key)}
 			{@const isExpanded = expandedProducts[caja.key] ?? false}
-			{@const displayedProducts = isExpanded ? caja.products : caja.products.slice(0, 5)}
+			{@const products = cajaProducts[caja.key] ?? []}
+			{@const displayedProducts = isExpanded ? products : products.slice(0, 5)}
 			<div class="rounded-xl border bg-card text-card-foreground shadow-xs overflow-hidden">
 				<!-- Header de la caja -->
 				<div class="border-b bg-muted/30 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -306,14 +346,14 @@
 					<div>
 						<div class="flex items-center justify-between mb-2">
 							<h4 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-								Productos Facturados en esta Caja ({caja.products.length})
+								Productos Facturados en esta Caja ({products.length})
 							</h4>
-							{#if caja.products.length > 5}
+							{#if products.length > 5}
 								<Button variant="ghost" size="sm" class="h-7 text-xs font-medium cursor-pointer" onclick={() => toggleProducts(caja.key)}>
 									{#if isExpanded}
 										<ChevronUpIcon class="mr-1 size-3.5" /> Ver menos (Top 5)
 									{:else}
-										<ChevronDownIcon class="mr-1 size-3.5" /> Ver todos ({caja.products.length})
+										<ChevronDownIcon class="mr-1 size-3.5" /> Ver todos ({products.length})
 									{/if}
 								</Button>
 							{/if}
@@ -323,11 +363,11 @@
 							<Table.Root>
 								<Table.Header>
 									<Table.Row class="text-xs bg-muted/40">
-										<Table.Head>Producto</Table.Head>
-										<Table.Head class="text-right">Unidades</Table.Head>
-										<Table.Head class="text-right">Total Facturado</Table.Head>
-										<Table.Head class="text-right">Costo Est.</Table.Head>
-										<Table.Head class="text-right">Margen</Table.Head>
+										<Table.Head><SortHeader label="Producto" column="caja_name" /></Table.Head>
+										<Table.Head class="text-right"><SortHeader label="Unidades" column="caja_units" /></Table.Head>
+										<Table.Head class="text-right"><SortHeader label="Total Facturado" column="caja_revenue" /></Table.Head>
+										<Table.Head class="text-right"><SortHeader label="Costo Est." column="caja_cost" /></Table.Head>
+										<Table.Head class="text-right"><SortHeader label="Margen" column="caja_margin" /></Table.Head>
 									</Table.Row>
 								</Table.Header>
 								<Table.Body>
@@ -405,13 +445,13 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row class="text-xs bg-muted/30">
-							<Table.Head>Método</Table.Head>
-							<Table.Head class="text-right">Total</Table.Head>
-							<Table.Head class="text-right">Operaciones</Table.Head>
+							<Table.Head><SortHeader label="Método" column="pm_method" /></Table.Head>
+							<Table.Head class="text-right"><SortHeader label="Total" column="pm_total" /></Table.Head>
+							<Table.Head class="text-right"><SortHeader label="Operaciones" column="pm_count" /></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each data.report.byPaymentMethod as pm}
+						{#each paymentMethods as pm}
 							<Table.Row class="text-xs">
 								<Table.Cell class="font-medium">{translateMethod(pm.method)}</Table.Cell>
 								<Table.Cell class="text-right font-bold">{formatMoney(pm.total)}</Table.Cell>
@@ -433,14 +473,14 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row class="text-xs bg-muted/30">
-							<Table.Head>Producto</Table.Head>
-							<Table.Head class="text-right">Unidades</Table.Head>
-							<Table.Head class="text-right">Ingresos</Table.Head>
-							<Table.Head class="text-right">Margen</Table.Head>
+							<Table.Head><SortHeader label="Producto" column="top_name" /></Table.Head>
+							<Table.Head class="text-right"><SortHeader label="Unidades" column="top_units" /></Table.Head>
+							<Table.Head class="text-right"><SortHeader label="Ingresos" column="top_revenue" /></Table.Head>
+							<Table.Head class="text-right"><SortHeader label="Margen" column="top_margin" /></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each data.report.topProducts as product}
+						{#each topProducts as product}
 							<Table.Row class="text-xs">
 								<Table.Cell class="font-medium">{product.name}</Table.Cell>
 								<Table.Cell class="text-right">{product.units}</Table.Cell>

@@ -3,7 +3,25 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import * as Table from '$lib/components/ui/table/index.js';
+	import { page } from '$app/state';
+	import SearchForm from '$lib/components/search-form.svelte';
+	import SortHeader from '$lib/components/sort-header.svelte';
+	import { listParams } from '$lib/list-params';
+	import { matchesQuery, sortRows } from '$lib/table-sort';
 	let { data } = $props();
+	type PendingOrder = (typeof data.pendingOrders)[number];
+	const statusLabel = (o: PendingOrder) => (o.status === 'CONFIRMED' ? 'Confirmado' : 'Borrador');
+	const SORTS: Record<string, (o: PendingOrder) => unknown> = {
+		number: (o) => o.orderNumber,
+		status: statusLabel,
+		date: (o) => o.createdAt,
+		total: (o) => o.total
+	};
+	const lp = $derived(listParams(page.url));
+	const pendingOrders = $derived(sortRows(
+		data.pendingOrders.filter((o) => matchesQuery(lp.q, o.orderNumber, o.client.businessName, o.client.name, statusLabel(o))),
+		SORTS[lp.order], lp.sort
+	));
 	const cards = $derived([
 		{ label: 'Ventas de hoy', value: formatMoney(data.todaySalesTotal), detail: 'Sin pedidos cancelados' },
 		{ label: 'Cobrado real', value: formatMoney(data.todayPaymentsTotal), detail: 'Pagos de ventas de hoy, sin fiado' },
@@ -42,15 +60,16 @@
 				<div><h2 class="font-semibold">Pedidos por resolver</h2><p class="text-xs text-muted-foreground">Pendientes más antiguos primero · {data.activeOrdersCount} activos</p></div>
 				<Button variant="ghost" size="sm" href="/ventas/pedidos">Ver pedidos</Button>
 			</div>
+			<div class="px-4"><SearchForm placeholder="Buscar por cliente o Nro..." total={pendingOrders.length} noun="pedido" /></div>
 			<Table.Root>
 				<Table.Header><Table.Row>
-					<Table.Head>Pedido / Cliente</Table.Head><Table.Head>Estado</Table.Head><Table.Head>Fecha</Table.Head><Table.Head class="text-right">Total</Table.Head>
+					<Table.Head><SortHeader label="Pedido / Cliente" column="number" /></Table.Head><Table.Head><SortHeader label="Estado" column="status" /></Table.Head><Table.Head><SortHeader label="Fecha" column="date" /></Table.Head><Table.Head class="text-right"><SortHeader label="Total" column="total" /></Table.Head>
 				</Table.Row></Table.Header>
 				<Table.Body>
-					{#each data.pendingOrders as order (order.id)}
+					{#each pendingOrders as order (order.id)}
 						<Table.Row>
 							<Table.Cell><a href="/ventas/pedidos/{order.id}" class="font-medium underline-offset-4 hover:underline">#{order.orderNumber} · {order.client.businessName || order.client.name}</a></Table.Cell>
-							<Table.Cell><Badge variant={order.status === 'CONFIRMED' ? 'default' : 'secondary'}>{order.status === 'CONFIRMED' ? 'Confirmado' : 'Borrador'}</Badge></Table.Cell>
+							<Table.Cell><Badge variant={order.status === 'CONFIRMED' ? 'default' : 'secondary'}>{statusLabel(order)}</Badge></Table.Cell>
 							<Table.Cell class="whitespace-nowrap text-muted-foreground">{dateTime(order.createdAt)}</Table.Cell>
 							<Table.Cell class="text-right tabular-nums">{formatMoney(order.total)}</Table.Cell>
 						</Table.Row>

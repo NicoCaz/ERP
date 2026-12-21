@@ -8,6 +8,7 @@
 	import Pagination from "$lib/components/pagination.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import SearchForm from "$lib/components/search-form.svelte";
+	import SortHeader from "$lib/components/sort-header.svelte";
 	import { formatDateTime, formatMoney } from "$lib/format-price";
 
 	// La busqueda y el paginado son server-side: la lista entera no entra en una pagina.
@@ -145,7 +146,7 @@
 	</div>
 
 	<form method="GET" class="flex flex-wrap items-center gap-1.5 text-xs">
-		{#each ['q', 'source', 'tier', 'status', 'limit'] as key}
+		{#each ['q', 'source', 'tier', 'status', 'limit', 'order', 'sort'] as key}
 			{#if page.url.searchParams.get(key)}
 				<input type="hidden" name={key} value={page.url.searchParams.get(key)} />
 			{/if}
@@ -165,13 +166,13 @@
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Nro</Table.Head>
-				<Table.Head>Caja / Origen</Table.Head>
-				<Table.Head>Lista</Table.Head>
-				<Table.Head>Cliente</Table.Head>
-				<Table.Head>Fecha</Table.Head>
-				<Table.Head class="text-right">Total ($)</Table.Head>
-				<Table.Head class="text-right">Estado</Table.Head>
+				<Table.Head><SortHeader label="Nro" column="number" /></Table.Head>
+				<Table.Head><SortHeader label="Caja / Origen" column="source" /></Table.Head>
+				<Table.Head><SortHeader label="Lista" column="tier" /></Table.Head>
+				<Table.Head><SortHeader label="Cliente" column="client" /></Table.Head>
+				<Table.Head><SortHeader label="Fecha" defaultDesc /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Total ($)" column="total" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Estado" column="status" /></Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
 		</Table.Header>

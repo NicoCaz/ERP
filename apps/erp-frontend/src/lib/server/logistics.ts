@@ -1,4 +1,4 @@
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, eq, ilike, inArray, ne, or, sql, type Column, type SQL } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { parseLocalDate } from './date';
@@ -91,17 +91,41 @@ export const deliveryRouteService = {
     });
   },
 
-  async findAll(filters: { page?: number; limit?: number } = {}) {
-    const { page = 1, limit = 50 } = filters;
+  /** `order` = column key (unknown/empty = date); `desc` defaults to newest first. */
+  async findAll(filters: { page?: number; limit?: number; search?: string; order?: string; desc?: boolean } = {}) {
+    const { page = 1, limit = 50, search, order = '', desc = true } = filters;
     const offset = (page - 1) * limit;
 
+    // Driver name or plate.
+    const where = search
+      ? or(
+          ilike(schema.deliveryRoutes.vehiclePlate, `%${search}%`),
+          inArray(
+            schema.deliveryRoutes.driverId,
+            db.select({ id: schema.drivers.id }).from(schema.drivers).where(ilike(schema.drivers.name, `%${search}%`)),
+          ),
+        )
+      : undefined;
+
     const data = await db.query.deliveryRoutes.findMany({
-      orderBy: desc(schema.deliveryRoutes.date),
+      where,
+      orderBy: (r) => {
+        // Relational orderBy re-aliases every Column to the root table: inner tables use raw SQL.
+        const sorts: Record<string, SQL | Column> = {
+          driver: sql`(select d."name" from "Driver" d where d."id" = ${r.driverId})`,
+          plate: r.vehiclePlate,
+          orders: sql`(select count(*) from "Order" o where o."deliveryRouteId" = ${r.id})`,
+          status: r.status,
+        };
+        const dir = sql.raw(desc ? 'desc' : 'asc');
+        const key = Object.hasOwn(sorts, order) ? sorts[order] : r.date;
+        return [sql`${key} ${dir} nulls last`, sql`${r.id} ${dir}`];
+      },
       limit,
       offset,
       with: { driver: true, orders: { columns: { id: true } } },
     });
-    const total = await db.$count(schema.deliveryRoutes);
+    const total = await db.$count(schema.deliveryRoutes, where);
 
     return { data, total, page, limit };
   },

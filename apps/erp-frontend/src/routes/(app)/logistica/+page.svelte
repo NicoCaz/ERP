@@ -14,18 +14,32 @@
 	import Pagination from "$lib/components/pagination.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import ActiveBadge from "$lib/components/active-badge.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
+	import SortHeader from "$lib/components/sort-header.svelte";
+	import { listParams } from "$lib/list-params";
+	import { matchesQuery, sortRows } from "$lib/table-sort";
 	import { formatDate, formatMoney } from "$lib/format-price";
 	import { ROUTE_STATUS } from "./route-status";
 
-	// El paginado de hojas de ruta es server-side.
+	// Hojas de ruta: busqueda, orden y paginado server-side. Repartidores: lista entera, client-side.
 	let { data, form } = $props();
 
 	const activeTab = $derived(page.url.searchParams.get('tab') === 'drivers' ? 'drivers' : 'routes');
+
+	const lp = $derived(listParams(page.url));
+	const DRIVER_SORTS: Record<string, (d: (typeof data.drivers)[number]) => unknown> = {
+		driver_name: (d) => d.name,
+		driver_phone: (d) => d.phone,
+		driver_active: (d) => d.isActive
+	};
+	const drivers = $derived(sortRows(data.drivers.filter((d) => matchesQuery(lp.q, d.name, d.phone)), DRIVER_SORTS[lp.order], lp.sort));
 	let showCreateRoute = $state(false);
 	let showCreateDriver = $state(false);
 
 	function selectTab(tab: 'routes' | 'drivers') {
 		const url = new URL(page.url);
+		// Search and sort belong to the tab's table.
+		for (const key of ['q', 'order', 'sort', 'page']) url.searchParams.delete(key);
 		url.searchParams.set('tab', tab);
 		goto(url, { replaceState: true, keepFocus: true, noScroll: true });
 	}
@@ -89,6 +103,8 @@
 </div>
 
 {#if activeTab === 'routes'}
+	<SearchForm placeholder="Buscar por repartidor o patente..." total={data.total} noun="hoja" preserveParams={["tab", "limit"]} />
+
 	{#if showCreateRoute}
 		<div class="border rounded-lg p-6 bg-card mb-6 max-w-2xl">
 			<h3 class="text-lg font-bold mb-4">Nueva Hoja de Ruta</h3>
@@ -166,11 +182,11 @@
 		<Table.Root>
 			<Table.Header>
 				<Table.Row>
-					<Table.Head>Fecha</Table.Head>
-					<Table.Head>Repartidor</Table.Head>
-					<Table.Head>Patente</Table.Head>
-					<Table.Head>Pedidos</Table.Head>
-					<Table.Head class="text-right">Estado</Table.Head>
+					<Table.Head><SortHeader label="Fecha" defaultDesc /></Table.Head>
+					<Table.Head><SortHeader label="Repartidor" column="driver" /></Table.Head>
+					<Table.Head><SortHeader label="Patente" column="plate" /></Table.Head>
+					<Table.Head><SortHeader label="Pedidos" column="orders" /></Table.Head>
+					<Table.Head class="text-right"><SortHeader label="Estado" column="status" /></Table.Head>
 					<Table.Head class="text-right">Acciones</Table.Head>
 				</Table.Row>
 			</Table.Header>
@@ -207,6 +223,8 @@
 		<Pagination total={data.total} limit={data.limit} class="border-t p-3 mt-0" />
 	</div>
 {:else}
+	<SearchForm placeholder="Buscar por nombre o contacto..." total={drivers.length} noun="repartidor" preserveParams={["tab"]} />
+
 	{#if showCreateDriver}
 		<div class="border rounded-lg p-6 bg-card mb-6 max-w-md">
 			<h3 class="text-lg font-bold mb-4">Nuevo Repartidor</h3>
@@ -231,14 +249,14 @@
 		<Table.Root>
 			<Table.Header>
 				<Table.Row>
-					<Table.Head>Nombre</Table.Head>
-					<Table.Head>Contacto</Table.Head>
-					<Table.Head class="text-right">Estado</Table.Head>
+					<Table.Head><SortHeader label="Nombre" column="driver_name" /></Table.Head>
+					<Table.Head><SortHeader label="Contacto" column="driver_phone" /></Table.Head>
+					<Table.Head class="text-right"><SortHeader label="Estado" column="driver_active" /></Table.Head>
 					<Table.Head class="text-right">Acciones</Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each data.drivers as driver}
+				{#each drivers as driver}
 					<Table.Row>
 						<Table.Cell class="font-bold">{driver.name}</Table.Cell>
 						<Table.Cell class="text-muted-foreground">{driver.phone || 'N/A'}</Table.Cell>

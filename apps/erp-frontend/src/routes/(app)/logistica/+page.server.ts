@@ -6,10 +6,11 @@ import { isIsoDate } from '$lib/pos-invoicing';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
-	const { page, limit } = listParams(url);
+	const { q, page, limit, order, desc } = listParams(url);
 
 	const [{ data: routes, total }, drivers, { data: orders }] = await Promise.all([
-		deliveryRouteService.findAll({ page, limit }),
+		// The default column (date) is newest-first unless `?sort=asc`.
+		deliveryRouteService.findAll({ page, limit, search: q || undefined, order, desc: order ? desc : url.searchParams.get('sort') !== 'asc' }),
 		driverService.findAll(),
 		// Unassigned orders are filtered in SQL and not cut by page: with the default limit an
 		// old confirmed order disappeared from this list and could never be assigned.
