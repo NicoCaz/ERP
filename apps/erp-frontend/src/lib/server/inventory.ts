@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, lt, lte, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { db, schema, type DB, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { round2 } from '$lib/utils';
@@ -153,31 +153,6 @@ export const inventoryService = {
     return db.transaction((tx) => applyAvgCost(tx, productId, data, userId));
   },
 
-  async findPurchases(filters: { page?: number; limit?: number; from?: string; to?: string } = {}) {
-    const { page = 1, limit = 50, from, to } = filters;
-    const offset = (page - 1) * limit;
-
-    const conditions = [eq(schema.stockMovements.type, 'PURCHASE')];
-    if (from) conditions.push(gte(schema.stockMovements.createdAt, argentineDayRangeUtc(from).from));
-    if (to) conditions.push(lt(schema.stockMovements.createdAt, argentineDayRangeUtc(to).to));
-    const where = and(...conditions);
-
-    const data = await db.query.stockMovements.findMany({
-      where,
-      orderBy: desc(schema.stockMovements.createdAt),
-      limit,
-      offset,
-      with: {
-        product: { columns: { name: true, sku: true, barcode: true } },
-        user: { columns: { username: true } },
-        receipt: { columns: { id: true } },
-      },
-    });
-    const total = await db.$count(schema.stockMovements, where);
-
-    return { data, total, page, limit };
-  },
-
   /** Receipt photo for the on-demand viewer; undefined for an unknown or malformed id. */
   async getReceipt(id: string) {
     if (!isUuid(id)) return undefined;
@@ -240,31 +215,45 @@ export const inventoryService = {
       .sort((a, b) => b.suggested - a.suggested);
   },
 
-  async findAll(filters: { search?: string; page?: number; limit?: number; desc?: boolean } = {}) {
-    const { search, page = 1, limit = 50, desc: descending = false } = filters;
+  async findAll(filters: { search?: string; page?: number; limit?: number; order?: string; desc?: boolean } = {}) {
+    const { search, page = 1, limit = 50, order = '', desc: descending = false } = filters;
     const offset = (page - 1) * limit;
+    const { products, inventory } = schema;
 
     // Se lista desde Product, no desde Inventory: la fila de inventario recien nace cuando
     // entra stock, asi que un catalogo sin movimientos no mostraria ni un producto. Los que
     // todavia no tienen movimientos aparecen en cero, que es su stock real.
-    const conditions = [eq(schema.products.isActive, true)];
+    const conditions = [eq(products.isActive, true)];
     if (search) {
       conditions.push(
-        or(ilike(schema.products.name, `%${search}%`), ilike(schema.products.sku, `%${search}%`))!,
+        or(ilike(products.name, `%${search}%`), ilike(products.sku, `%${search}%`))!,
       );
     }
     const where = and(...conditions);
 
-    const rows = await db.query.products.findMany({
-      where,
-      with: { inventory: true },
-      orderBy: (p, o) => (descending ? o.desc(p.name) : o.asc(p.name)),
-      limit,
-      offset,
-    });
-    const total = await db.$count(schema.products, where);
+    const qty = sql`coalesce(${inventory.quantity}, 0)`;
+    const cost = sql`coalesce(${inventory.avgCost}, 0)`;
+    // `?order=` whitelist; anything else sorts by name. `status` mirrors the page's stock badges.
+    const sorts: Record<string, AnyColumn | SQL> = {
+      sku: products.sku,
+      quantity: qty,
+      avgCost: cost,
+      value: sql`${qty} * ${cost}`,
+      status: sql`case when ${qty} <= 0 then 0 when ${products.minStock} > 0 and ${qty} < ${products.minStock} then 1 when ${qty} < 10 then 2 else 3 end`,
+    };
+    const by = Object.hasOwn(sorts, order) ? sorts[order] : products.name;
 
-    const data = rows.map(({ inventory: inv, ...product }) => ({
+    const rows = await db
+      .select({ product: products, inventory })
+      .from(products)
+      .leftJoin(inventory, eq(inventory.productId, products.id))
+      .where(where)
+      .orderBy(sql`${by} ${sql.raw(descending ? 'desc' : 'asc')} nulls last`, products.id)
+      .limit(limit)
+      .offset(offset);
+    const total = await db.$count(products, where);
+
+    const data = rows.map(({ inventory: inv, product }) => ({
       id: inv?.id ?? product.id,
       productId: product.id,
       quantity: inv?.quantity ?? 0,
@@ -275,78 +264,128 @@ export const inventoryService = {
     return { data, total, page, limit };
   },
 
-  async findMovements(filters: { from?: string; to?: string; page?: number; limit?: number } = {}) {
-    const { from, to, page = 1, limit = 50 } = filters;
+  /**
+   * Movement history, newest first by default (`type: 'PURCHASE'` = the purchases list).
+   * `search` matches the product (name / SKU / barcode) or the reference.
+   */
+  async findMovements(
+    filters: { type?: MovementType; from?: string; to?: string; search?: string; order?: string; desc?: boolean; page?: number; limit?: number } = {},
+  ) {
+    const { type, from, to, search = '', order = '', desc: descending = true, page = 1, limit = 50 } = filters;
     const offset = (page - 1) * limit;
+    const { stockMovements: m, products, users } = schema;
 
     const conditions = [];
-    if (from) conditions.push(gte(schema.stockMovements.createdAt, argentineDayRangeUtc(from).from));
-    if (to) conditions.push(lt(schema.stockMovements.createdAt, argentineDayRangeUtc(to).to));
+    if (type) conditions.push(eq(m.type, type));
+    if (from) conditions.push(gte(m.createdAt, argentineDayRangeUtc(from).from));
+    if (to) conditions.push(lt(m.createdAt, argentineDayRangeUtc(to).to));
+    const match = productSearchWhere(search);
+    if (match) {
+      conditions.push(
+        or(inArray(m.productId, db.select({ id: products.id }).from(products).where(match)), ilike(m.reference, `%${search.trim()}%`))!,
+      );
+    }
     const where = conditions.length ? and(...conditions) : undefined;
 
-    const data = await db.query.stockMovements.findMany({
-      where,
-      orderBy: desc(schema.stockMovements.createdAt),
-      limit,
-      offset,
-      with: {
-        product: { columns: { name: true, sku: true } },
-        user: { columns: { id: true, username: true } },
-      },
-    });
-    const total = await db.$count(schema.stockMovements, where);
+    // `?order=` whitelist; anything else sorts by date.
+    const sorts: Record<string, AnyColumn | SQL> = {
+      name: products.name,
+      type: m.type,
+      quantity: m.quantity,
+      unitCost: m.unitCost,
+      subtotal: sql`${m.quantity} * coalesce(${m.unitCost}, 0)`,
+      username: users.username,
+      reference: m.reference,
+    };
+    const by = Object.hasOwn(sorts, order) ? sorts[order] : m.createdAt;
+
+    const data = await db
+      .select({
+        id: m.id,
+        createdAt: m.createdAt,
+        type: m.type,
+        quantity: m.quantity,
+        unitCost: m.unitCost,
+        reference: m.reference,
+        receiptId: m.receiptId,
+        productName: products.name,
+        productSku: products.sku,
+        productBarcode: products.barcode,
+        username: users.username,
+      })
+      .from(m)
+      .leftJoin(products, eq(products.id, m.productId))
+      .leftJoin(users, eq(users.id, m.userId))
+      .where(where)
+      .orderBy(sql`${by} ${sql.raw(descending ? 'desc' : 'asc')} nulls last`, desc(m.id))
+      .limit(limit)
+      .offset(offset);
+    const total = await db.$count(m, where);
 
     return { data, total, page, limit };
   },
 
-  async getValuedInventory(filters: { page?: number; limit?: number; search?: string } = {}) {
-    const { page = 1, limit = 50, search = '' } = filters;
+  async getValuedInventory(filters: { page?: number; limit?: number; search?: string; order?: string; desc?: boolean } = {}) {
+    const { page = 1, limit = 50, search = '', order = '', desc: descending = true } = filters;
     const offset = (page - 1) * limit;
+    const { inventory, products } = schema;
     const match = productSearchWhere(search);
     // Rows, count and totals all follow the search, so the totals describe what is listed.
     const where = match
-      ? inArray(schema.inventory.productId, db.select({ id: schema.products.id }).from(schema.products).where(match))
+      ? inArray(inventory.productId, db.select({ id: products.id }).from(products).where(match))
       : undefined;
 
     const defaultTier = await db.query.priceTiers.findFirst({
       where: eq(schema.priceTiers.isDefault, true),
     });
 
-    const items = await db.query.inventory.findMany({
-      where,
-      // Deterministic pages: highest stock value first, productId breaks ties.
-      orderBy: (inv, o) => [o.desc(sql`${inv.quantity} * ${inv.avgCost}`), o.asc(inv.productId)],
-      limit,
-      offset,
-      with: {
-        product: {
-          columns: { name: true, sku: true },
-          with: {
-            prices: defaultTier
-              ? { where: eq(schema.productPrices.priceTierId, defaultTier.id), orderBy: asc(schema.productPrices.id), limit: 1 }
-              : { orderBy: asc(schema.productPrices.id), limit: 1 },
-          },
-        },
-      },
-    });
-    // Same price rule as each row: the default tier price (or the first price when there is
-    // no default tier), ordered by id so both pick the same row; 0 when missing.
+    // Sale price: the default tier price (or the first price when there is no default tier),
+    // ordered by id; 0 when missing. Literal identifiers: the totals query is single-table.
     const tierFilter = defaultTier ? sql`and "ProductPrice"."priceTierId" = ${defaultTier.id}` : sql``;
+    const salePrice = sql`coalesce((select "ProductPrice"."price" from ${schema.productPrices} where "ProductPrice"."productId" = "Inventory"."productId" ${tierFilter} order by "ProductPrice"."id" limit 1), 0)`;
+    const stockValue = sql`${inventory.quantity} * ${inventory.avgCost}`;
+
+    // `?order=` whitelist; anything else sorts by stock value (highest first by default).
+    const sorts: Record<string, AnyColumn | SQL> = {
+      name: products.name,
+      stock: inventory.quantity,
+      avgCost: inventory.avgCost,
+      salePrice,
+      saleValue: sql`${inventory.quantity} * ${salePrice}`,
+    };
+    const by = Object.hasOwn(sorts, order) ? sorts[order] : stockValue;
+
+    const items = await db
+      .select({
+        productId: inventory.productId,
+        productName: products.name,
+        productSku: products.sku,
+        quantity: inventory.quantity,
+        avgCost: inventory.avgCost,
+        salePrice: sql<string>`${salePrice}`,
+      })
+      .from(inventory)
+      .innerJoin(products, eq(products.id, inventory.productId))
+      .where(where)
+      // productId breaks ties so pages are deterministic.
+      .orderBy(sql`${by} ${sql.raw(descending ? 'desc' : 'asc')} nulls last`, inventory.productId)
+      .limit(limit)
+      .offset(offset);
     const [{ total, totalCostValue, totalSaleValue }] = await db
       .select({
         total: count(),
-        totalCostValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * ${schema.inventory.avgCost}), 0)`,
-        totalSaleValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * coalesce((select "ProductPrice"."price" from ${schema.productPrices} where "ProductPrice"."productId" = "Inventory"."productId" ${tierFilter} order by "ProductPrice"."id" limit 1), 0)), 0)`,
+        totalCostValue: sql<string>`coalesce(sum(${stockValue}), 0)`,
+        totalSaleValue: sql<string>`coalesce(sum(${inventory.quantity} * ${salePrice}), 0)`,
       })
-      .from(schema.inventory)
+      .from(inventory)
       .where(where);
 
     const data = items.map((inv) => {
-      const sellPrice = inv.product.prices[0]?.price ? Number(inv.product.prices[0].price) : 0;
+      const sellPrice = Number(inv.salePrice);
       return {
         productId: inv.productId,
-        productName: inv.product.name,
-        productSku: inv.product.sku ?? '',
+        productName: inv.productName,
+        productSku: inv.productSku ?? '',
         stock: inv.quantity,
         avgCost: Number(inv.avgCost).toFixed(2),
         stockValue: (Number(inv.avgCost) * inv.quantity).toFixed(2),

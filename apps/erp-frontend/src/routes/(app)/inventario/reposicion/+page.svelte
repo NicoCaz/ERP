@@ -2,11 +2,26 @@
 	import { Button } from '$lib/components/ui/button';
 	import * as Table from '$lib/components/ui/table';
 	import PageHeader from '$lib/components/page-header.svelte';
+	import SearchForm from '$lib/components/search-form.svelte';
+	import SortHeader from '$lib/components/sort-header.svelte';
+	import { page } from '$app/state';
+	import { listParams } from '$lib/list-params';
+	import { matchesQuery, sortRows } from '$lib/table-sort';
 	import { RESTOCK_WINDOW_DAYS } from '$lib/restock.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let suggestions = $derived(data.items.filter((item) => item.suggested > 0));
+	type Item = (typeof data.items)[number];
+	const SORTS: Record<string, (r: Item) => unknown> = {
+		name: (r) => r.name,
+		stock: (r) => r.stock,
+		sold: (r) => r.sold,
+		coverageDays: (r) => r.coverageDays,
+		suggested: (r) => r.suggested
+	};
+	const lp = $derived(listParams(page.url));
+	const rows = $derived(sortRows(data.items.filter((r) => matchesQuery(lp.q, r.name, r.sku)), SORTS[lp.order], lp.sort));
 	const formatNumber = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
 
 	function exportSuggestions() {
@@ -36,19 +51,21 @@
 	La estimación usa el stock registrado. Confirmá las existencias antes de hacer el pedido.
 </p>
 
+<SearchForm placeholder="Buscar producto o SKU..." total={rows.length} noun="producto" />
+
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Producto</Table.Head>
-				<Table.Head class="text-right">Stock registrado</Table.Head>
-				<Table.Head class="text-right">Vendido en {RESTOCK_WINDOW_DAYS} días</Table.Head>
-				<Table.Head class="text-right">Días de cobertura</Table.Head>
-				<Table.Head class="text-right">Cantidad sugerida</Table.Head>
+				<Table.Head><SortHeader label="Producto" column="name" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Stock registrado" column="stock" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label={`Vendido en ${RESTOCK_WINDOW_DAYS} días`} column="sold" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Días de cobertura" column="coverageDays" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Cantidad sugerida" column="suggested" /></Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each data.items as item (item.id)}
+			{#each rows as item (item.id)}
 				<Table.Row>
 					<Table.Cell>
 						<div class="font-medium">{item.name}</div>

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import * as Table from "$lib/components/ui/table/index.js";
+	import SortHeader from "$lib/components/sort-header.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
 	import { Badge, type BadgeVariant } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
@@ -33,17 +35,19 @@
 	<Button type="submit">Aplicar</Button>
 </form>
 
+<SearchForm placeholder="Buscar producto, SKU o referencia..." total={data.total} noun="movimiento" preserveParams={["from", "to", "limit"]} />
+
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Fecha</Table.Head>
-				<Table.Head>Producto</Table.Head>
-				<Table.Head>Tipo</Table.Head>
-				<Table.Head class="text-right">Cantidad</Table.Head>
-				<Table.Head class="text-right">Costo Unitario</Table.Head>
-				<Table.Head>Usuario</Table.Head>
-				<Table.Head>Referencia</Table.Head>
+				<Table.Head><SortHeader label="Fecha" defaultDesc /></Table.Head>
+				<Table.Head><SortHeader label="Producto" column="name" /></Table.Head>
+				<Table.Head><SortHeader label="Tipo" column="type" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Cantidad" column="quantity" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Costo Unitario" column="unitCost" /></Table.Head>
+				<Table.Head><SortHeader label="Usuario" column="username" /></Table.Head>
+				<Table.Head><SortHeader label="Referencia" column="reference" /></Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>

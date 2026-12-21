@@ -40,19 +40,19 @@
 	</div>
 </PageHeader>
 
-<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" preserveParams={["sort"]} />
+<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" />
 
 <div class="rounded-md border bg-card">
 	<Table.Root class="tabular-nums">
 		<Table.Header>
 			<Table.Row>
 				<Table.Head class="w-12"></Table.Head>
-				<Table.Head>SKU</Table.Head>
+				<Table.Head><SortHeader label="SKU" column="sku" /></Table.Head>
 				<Table.Head><SortHeader label="Producto" /></Table.Head>
-				<Table.Head class="text-right">Stock Actual</Table.Head>
-				<Table.Head class="text-right">Costo Promedio (WAC)</Table.Head>
-				<Table.Head class="text-right">Valorizado</Table.Head>
-				<Table.Head class="text-right">Estado</Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Stock Actual" column="quantity" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Costo Promedio (WAC)" column="avgCost" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Valorizado" column="value" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Estado" column="status" /></Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>

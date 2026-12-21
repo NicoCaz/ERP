@@ -3,8 +3,10 @@ import { listParams } from '$lib/list-params';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
-	const { page, limit, q } = listParams(url);
-	const res = await inventoryService.getValuedInventory({ page, limit, search: q });
+	const { page, limit, q, order } = listParams(url);
+	// Default column (stock value) is highest first: a missing `?sort=` means desc.
+	const desc = order ? url.searchParams.get('sort') === 'desc' : url.searchParams.get('sort') !== 'asc';
+	const res = await inventoryService.getValuedInventory({ page, limit, search: q, order, desc });
 	const items = res.data.map((row) => ({
 		productName: row.productName,
 		productSku: row.productSku,

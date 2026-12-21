@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as Table from "$lib/components/ui/table/index.js";
+	import SortHeader from "$lib/components/sort-header.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import Pagination from "$lib/components/pagination.svelte";
 	import SearchForm from "$lib/components/search-form.svelte";
@@ -20,12 +21,12 @@
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Producto</Table.Head>
-				<Table.Head class="text-right">Stock</Table.Head>
-				<Table.Head class="text-right">Costo Promedio</Table.Head>
-				<Table.Head class="text-right">Valor en Stock</Table.Head>
-				<Table.Head class="text-right">Precio Venta</Table.Head>
-				<Table.Head class="text-right">Valor Venta</Table.Head>
+				<Table.Head><SortHeader label="Producto" column="name" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Stock" column="stock" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Costo Promedio" column="avgCost" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Valor en Stock" defaultDesc /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Precio Venta" column="salePrice" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Valor Venta" column="saleValue" /></Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
