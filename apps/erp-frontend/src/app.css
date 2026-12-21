@@ -101,4 +101,25 @@
     color: #000 !important;
     border-color: #000 !important;
   }
+
+  /* Thermal printers render small, light text almost unreadable: bump size and weight. */
+  #ticket-print * {
+    font-weight: 600;
+  }
+  #ticket-print .font-bold {
+    font-weight: 800;
+  }
+  #ticket-print .text-xs,
+  #ticket-print .text-\[11px\],
+  #ticket-print .text-\[10px\],
+  #ticket-print .text-sm {
+    font-size: 15px;
+    line-height: 1.35;
+  }
+  #ticket-print .text-base {
+    font-size: 19px;
+  }
+  #ticket-print .text-lg {
+    font-size: 21px;
+  }
 }
