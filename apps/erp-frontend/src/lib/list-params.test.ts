@@ -7,7 +7,7 @@ const parse = (qs: string) => listParams(new URL(`http://x/?${qs}`));
 
 describe('listParams', () => {
 	it('defaults to page 1, limit 50, ascending', () => {
-		assert.deepEqual(parse(''), { q: '', desc: false, sort: 'asc', page: 1, limit: 50 });
+		assert.deepEqual(parse(''), { q: '', order: '', desc: false, sort: 'asc', page: 1, limit: 50 });
 	});
 
 	it('clamps page to >= 1 and truncates decimals', () => {
@@ -37,5 +37,10 @@ describe('listParams', () => {
 
 	it('trims the search query', () => {
 		assert.equal(parse('q=%20coca%20').q, 'coca');
+	});
+
+	it('reads the sort column from ?order=', () => {
+		assert.equal(parse('order=total&sort=desc').order, 'total');
+		assert.equal(parse('order=%20').order, '');
 	});
 });

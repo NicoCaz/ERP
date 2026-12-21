@@ -3,13 +3,16 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 
-	// Búsqueda server-side por `?q=`: el loader lee el mismo parámetro con listParams().
+	// Búsqueda por `?q=`: el loader (o la página, con matchesQuery) lee el mismo parámetro con listParams().
+	// The column sort (`order`/`sort`) always survives a search.
 	let {
 		placeholder,
 		total,
 		noun,
-		preserveParams = []
+		preserveParams: extraParams = []
 	}: { placeholder: string; total: number; noun: string; preserveParams?: string[] } = $props();
+
+	const preserveParams = $derived(["order", "sort", ...extraParams]);
 
 	const q = $derived(page.url.searchParams.get("q")?.trim() ?? "");
 
