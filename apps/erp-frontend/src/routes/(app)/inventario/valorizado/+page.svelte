@@ -2,6 +2,7 @@
 	import * as Table from "$lib/components/ui/table/index.js";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import Pagination from "$lib/components/pagination.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
 	import { formatMoney } from "$lib/format-price";
 
 	let { data } = $props();
@@ -12,6 +13,8 @@
 	description="Valor total del inventario a costo y a precio de venta."
 	back="/inventario"
 />
+
+<SearchForm placeholder="Buscar producto, SKU o código..." total={data.total} noun="producto" preserveParams={["limit"]} />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
@@ -58,7 +61,7 @@
 		</Table.Body>
 	</Table.Root>
 	{#if data.total > data.items.length}
-		<p class="p-3 text-xs text-muted-foreground">Los totales incluyen todos los productos, no solo esta página.</p>
+		<p class="p-3 text-xs text-muted-foreground">Los totales incluyen todos los productos{data.q ? " encontrados" : ""}, no solo esta página.</p>
 	{/if}
 </div>
 

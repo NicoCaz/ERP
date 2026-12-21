@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { db, schema, type DB, type Tx } from './db';
-import { BusinessError } from './catalog';
+import { BusinessError, productSearchWhere } from './catalog';
 import { round2 } from '$lib/utils';
 import { RESTOCK_WINDOW_DAYS, restockEstimate } from '$lib/restock.js';
 import { aggregateStockItems, computeAvailableDeduction } from '$lib/stock-deduction';
@@ -299,15 +299,21 @@ export const inventoryService = {
     return { data, total, page, limit };
   },
 
-  async getValuedInventory(filters: { page?: number; limit?: number } = {}) {
-    const { page = 1, limit = 50 } = filters;
+  async getValuedInventory(filters: { page?: number; limit?: number; search?: string } = {}) {
+    const { page = 1, limit = 50, search = '' } = filters;
     const offset = (page - 1) * limit;
+    const match = productSearchWhere(search);
+    // Rows, count and totals all follow the search, so the totals describe what is listed.
+    const where = match
+      ? inArray(schema.inventory.productId, db.select({ id: schema.products.id }).from(schema.products).where(match))
+      : undefined;
 
     const defaultTier = await db.query.priceTiers.findFirst({
       where: eq(schema.priceTiers.isDefault, true),
     });
 
     const items = await db.query.inventory.findMany({
+      where,
       // Deterministic pages: highest stock value first, productId breaks ties.
       orderBy: (inv, o) => [o.desc(sql`${inv.quantity} * ${inv.avgCost}`), o.asc(inv.productId)],
       limit,
@@ -332,7 +338,8 @@ export const inventoryService = {
         totalCostValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * ${schema.inventory.avgCost}), 0)`,
         totalSaleValue: sql<string>`coalesce(sum(${schema.inventory.quantity} * coalesce((select "ProductPrice"."price" from ${schema.productPrices} where "ProductPrice"."productId" = "Inventory"."productId" ${tierFilter} order by "ProductPrice"."id" limit 1), 0)), 0)`,
       })
-      .from(schema.inventory);
+      .from(schema.inventory)
+      .where(where);
 
     const data = items.map((inv) => {
       const sellPrice = inv.product.prices[0]?.price ? Number(inv.product.prices[0].price) : 0;

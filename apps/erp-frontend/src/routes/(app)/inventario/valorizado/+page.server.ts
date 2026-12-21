@@ -3,8 +3,8 @@ import { listParams } from '$lib/list-params';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
-	const { page, limit } = listParams(url);
-	const res = await inventoryService.getValuedInventory({ page, limit });
+	const { page, limit, q } = listParams(url);
+	const res = await inventoryService.getValuedInventory({ page, limit, search: q });
 	const items = res.data.map((row) => ({
 		productName: row.productName,
 		productSku: row.productSku,
@@ -19,6 +19,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		items,
 		total: res.total,
 		limit,
+		q,
 		totalCostValue: Number(res.totalCostValue),
 		totalSaleValue: Number(res.totalSaleValue)
 	};
