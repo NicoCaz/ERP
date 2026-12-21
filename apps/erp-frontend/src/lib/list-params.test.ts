@@ -42,5 +42,7 @@ describe('listParams', () => {
 	it('reads the sort column from ?order=', () => {
 		assert.equal(parse('order=total&sort=desc').order, 'total');
 		assert.equal(parse('order=%20').order, '');
+		assert.equal(parse('order=__proto__').order, '');
+		assert.equal(parse('order=constructor').order, '');
 	});
 });

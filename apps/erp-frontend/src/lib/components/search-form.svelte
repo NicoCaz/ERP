@@ -39,6 +39,6 @@
 		<Button variant="ghost" href={clearHref}>Limpiar</Button>
 	{/if}
 	<span class="ml-auto text-sm text-muted-foreground">
-		{total} {noun}{total === 1 ? "" : "s"}
+		{total} {noun}{total === 1 ? "" : /[aeiou]$/i.test(noun) ? "s" : "es"}
 	</span>
 </form>
