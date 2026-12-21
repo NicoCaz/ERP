@@ -14,6 +14,12 @@ const twoCrates = {
 };
 
 describe('priceOrderCart', () => {
+	it('submits lines in the order they were loaded, offers included', () => {
+		const pepsi = { productId: 'pepsi', name: 'PEPSI 1.5L', unitPrice: 2778.9, quantity: 6 };
+		const r = priceOrderCart([{ ...brahma, quantity: 24 }, pepsi], [twoCrates], 'CASH');
+		assert.deepEqual(r.lines.map((l) => l.productId), ['brahma-1l', 'pepsi']);
+	});
+
 	it('applies a quantity offer once the threshold is reached', () => {
 		const r = priceOrderCart([{ ...brahma, quantity: 24 }], [twoCrates], 'CASH');
 		assert.deepEqual(r.lines, [{ productId: 'brahma-1l', quantity: 24, unitPrice: 3165 }]);

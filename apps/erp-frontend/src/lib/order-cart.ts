@@ -24,8 +24,11 @@ export function priceOrderCart(
 		...offerLines,
 		...cart.filter((i) => i.noPromo).map((i) => ({ productId: i.productId, quantity: i.quantity, unitPrice: i.unitPrice, offerName: undefined }))
 	];
+	// The offer engine emits offer lines last; keep the order the operator loaded them in.
+	const position = new Map(cart.map((i, idx) => [i.productId, idx]));
 	const submit = lines
 		.filter((l) => l.productId && l.quantity > 0)
+		.sort((a, b) => (position.get(a.productId as string) ?? 0) - (position.get(b.productId as string) ?? 0))
 		.map((l) => ({ productId: l.productId as string, quantity: l.quantity, unitPrice: charged(l.unitPrice) }));
 	const byProduct = new Map<string, { subtotal: number; offers: string[] }>();
 	for (const l of submit) {

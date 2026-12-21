@@ -194,7 +194,7 @@
 								<span class="absolute left-2 flex size-4 items-center justify-center">
 									<CheckIcon class={cn("size-4", !selected && "text-transparent")} />
 								</span>
-								<span class="truncate" title={item.label}>{item.label}</span>
+								<span class="break-words" title={item.label}>{item.label}</span>
 							{/snippet}
 						</Combobox.Item>
 					{:else}
