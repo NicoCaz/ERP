@@ -1,116 +1,124 @@
 <script lang="ts">
-	import { goto } from "$app/navigation";
-	import { enhance } from "$app/forms";
 	import { onMount } from "svelte";
+	import { enhance } from "$app/forms";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
-	import * as Table from "$lib/components/ui/table/index.js";
 	import * as Dialog from "$lib/components/ui/dialog/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import TrashIcon from "@lucide/svelte/icons/trash";
-	import CameraIcon from "@lucide/svelte/icons/camera";
 	import Loader2Icon from "@lucide/svelte/icons/loader-2";
 	import CheckCircle2Icon from "@lucide/svelte/icons/check-circle-2";
 	import PackagePlusIcon from "@lucide/svelte/icons/package-plus";
 	import EntityCombobox, { toProductItems } from "$lib/components/entity-combobox.svelte";
-	import ReceiptScanModal from "$lib/components/inventory/receipt-scan-modal.svelte";
+	import ReceiptScanButton, { type ScannedReceipt } from "$lib/components/inventory/receipt-scan-button.svelte";
+	import ConfirmDialog from "$lib/components/confirm-dialog.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
-	import { formatMoney } from "$lib/format-price";
-	import ItemListTools from "$lib/components/item-list-tools.svelte";
-	import { viewItems, type ItemSort } from "$lib/table-sort";
+	import { formatDate, formatDateTime, formatMoney } from "$lib/format-price";
+	import { WHOLESALE_MARKUP } from "$lib/estimated-cost";
+	import { emptyLine, lineTotal, PURCHASE_DRAFT_KEY, purchaseAlert, spreadTotal, toUnits, type PurchaseLine } from "$lib/purchase";
 
 	let { data, form } = $props();
 
-	// Catálogo local reactivo con Svelte 5 (combina data.products y creados al vuelo)
-	let customProducts = $state<any[]>([]);
+	// Products created from this page are added to the loaded catalogue.
+	let customProducts = $state<typeof data.products>([]);
 	const productsList = $derived([...data.products, ...customProducts]);
 	const productItems = $derived(toProductItems(productsList));
+	const productById = $derived(new Map(productsList.map((p) => [p.id, p])));
 
-	// Estado de la compra manual
-	let items = $state<Array<{
-		productId: string;
-		quantity: number | string;
-		unitCost: number | string;
-	}>>([
-		{ productId: '', quantity: '', unitCost: '' }
-	]);
+	let items = $state<PurchaseLine[]>([emptyLine()]);
+	let reference = $state("");
+	let receiptImage = $state("");
+	let receiptTotal = $state<number | null>(null);
+	let scanError = $state("");
+	let draftReady = $state(false);
+	// The combobox reads its label only on mount: bump this when rows are filled by code.
+	let epoch = $state(0);
 
 	// Draft survives leaving the page (e.g. to check a price) until the purchase is saved.
-	const DRAFT_KEY = "erp:purchase-draft";
-	let reference = $state("");
-	let draftReady = $state(false);
-
 	onMount(() => {
 		try {
-			const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
-			if (d && !form && d.items?.length) {
+			const d = JSON.parse(localStorage.getItem(PURCHASE_DRAFT_KEY) ?? "null");
+			if (d?.items?.length) {
 				reference = d.reference ?? "";
-				items = d.items;
+				// Older drafts kept the unit cost instead of a pack price.
+				items = d.items.map((i: PurchaseLine & { unitCost?: string }) => ({ ...emptyLine(), ...i, price: i.price ?? i.unitCost ?? "" }));
+				receiptTotal = d.receiptTotal ?? null;
 			}
 		} catch {
-			localStorage.removeItem(DRAFT_KEY);
+			localStorage.removeItem(PURCHASE_DRAFT_KEY);
 		}
 		draftReady = true;
 	});
 
 	$effect(() => {
-		const draft = JSON.stringify({ reference, items });
+		const draft = JSON.stringify({ reference, items, receiptTotal });
 		if (!draftReady) return;
-		const filled = reference || items.some((i) => i.productId || i.quantity || i.unitCost);
-		if (filled) localStorage.setItem(DRAFT_KEY, draft);
-		else localStorage.removeItem(DRAFT_KEY);
+		const filled = reference || items.some((i) => i.productId || i.quantity || i.price);
+		if (filled) localStorage.setItem(PURCHASE_DRAFT_KEY, draft);
+		else localStorage.removeItem(PURCHASE_DRAFT_KEY);
 	});
 
-	// Modal de escaneo inteligente
-	let scanModalOpen = $state(false);
-
-	// Total estimado de la compra
-	const totalEstimado = $derived(
-		items.reduce((acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitCost) || 0), 0)
+	const rows = $derived(
+		items.map((item) => {
+			const product = productById.get(item.productId);
+			const units = toUnits(item);
+			return {
+				product,
+				units,
+				alert: product && units ? purchaseAlert(units.unitCost, product.last?.cost ?? null, [product.retail, product.wholesale]) : null
+			};
+		})
 	);
+	const total = $derived(items.reduce((sum, item) => sum + lineTotal(item), 0));
+	const losses = $derived(rows.filter((r) => r.alert?.kind === "loss").map((r) => r.product!.name.trim()));
 
-	// Seguimiento de producto previo por renglón para auto-completar costo de compra
-	// Sin $state: el effect lo lee y lo escribe, reactivo = loop infinito.
-	let lastProductIds: string[] = [];
-	$effect(() => {
-		items.forEach((item, index) => {
-			const prev = lastProductIds[index];
-			if (item.productId && item.productId !== prev) {
-				const prod = productsList.find((p) => p.id === item.productId);
-				const currentAvgCost = Number(prod?.inventory?.avgCost ?? 0);
-				if ((item.unitCost === '' || item.unitCost === 0 || item.unitCost === '0') && currentAvgCost > 0) {
-					item.unitCost = currentAvgCost;
-				}
-			}
-		});
-		lastProductIds = items.map((i) => i.productId);
-	});
-
-	let submitting = $state(false);
-
-	let itemQuery = $state("");
-	let itemSort = $state<ItemSort>("added");
-	let itemDir = $state<"asc" | "desc">("asc");
-	const productName = (item: { productId: string }) => productsList.find((p) => p.id === item.productId)?.name ?? "";
+	function onScan(receipt: ScannedReceipt) {
+		const typed = items.filter((i) => i.productId || i.quantity || i.price);
+		items = [
+			...typed,
+			...receipt.items.map((i) => ({
+				...emptyLine(),
+				rawName: i.rawName,
+				productId: i.productId ?? "",
+				// What was not read stays empty to be completed, never 1 or $0.
+				quantity: i.quantity || "",
+				price: i.unitCost || ""
+			}))
+		];
+		reference ||= receipt.reference;
+		receiptImage = receipt.image;
+		receiptTotal = typed.length ? null : receipt.receiptTotal;
+		epoch += 1;
+	}
 
 	// Enter inside a row input must not submit the whole purchase: move to the next field instead.
 	function nextFieldOnEnter(e: KeyboardEvent) {
-		if (e.key !== 'Enter') return;
+		if (e.key !== "Enter") return;
 		e.preventDefault();
 		const input = e.currentTarget as HTMLInputElement;
-		const fields = [...(input.form?.querySelectorAll<HTMLElement>('input:not([type=hidden])') ?? [])];
+		const fields = [...(input.form?.querySelectorAll<HTMLElement>("input:not([type=hidden])") ?? [])];
 		fields[fields.indexOf(input) + 1]?.focus();
-	}
-
-	function addItem() {
-		items = [...items, { productId: '', quantity: '', unitCost: '' }];
 	}
 
 	function removeItem(index: number) {
 		items = items.filter((_, i) => i !== index);
-		if (items.length === 0) {
-			items = [{ productId: '', quantity: '', unitCost: '' }];
-		}
+		if (items.length === 0) items = [emptyLine()];
+	}
+
+	// Saving: one question at a time (cost over the sale price, purchase loaded twice).
+	let formEl = $state<HTMLFormElement | null>(null);
+	let submitting = $state(false);
+	let question = $state<"" | "loss" | "repeated">("");
+	let lossAccepted = false;
+	let repeatAccepted = $state(false);
+
+	async function accept() {
+		if (question === "loss") lossAccepted = true;
+		else repeatAccepted = true;
+		question = "";
+		// The hidden `repeat` field must be in the DOM before submitting.
+		await Promise.resolve();
+		formEl?.requestSubmit();
 	}
 
 	// --- Modal de creación rápida de producto manual ---
@@ -124,7 +132,7 @@
 
 	function openQuickCreate(index: number) {
 		quickCreateRowIndex = index;
-		quickCreateName = '';
+		quickCreateName = items[index].rawName ?? '';
 		quickCreateCategoryId = data.categories[0]?.id || '';
 		quickCreateSku = '';
 		quickCreateError = '';
@@ -157,10 +165,11 @@
 			}
 
 			const created = json.product;
-			customProducts = [...customProducts, created];
+			customProducts = [...customProducts, { ...created, barcode: null, retail: 0, wholesale: 0, last: null }];
 
 			if (quickCreateRowIndex !== null && items[quickCreateRowIndex]) {
 				items[quickCreateRowIndex].productId = created.id;
+				epoch += 1;
 			}
 
 			quickCreateOpen = false;
@@ -173,197 +182,186 @@
 </script>
 
 <PageHeader
-	title="Ingreso de Compra"
-	description="Registrá la mercadería para incrementar stock y actualizar el costo promedio ponderado."
+	title="Cargar compra"
+	description="Anotá la mercadería que entró. El stock y los costos se actualizan solos al guardar."
 	back="/inventario/compras"
 >
-	<!-- Botón de Escaneo con Foto y WAC -->
-	<Button
-		type="button"
-		variant="default"
-		class="bg-blue-600 hover:bg-blue-700 text-white gap-2 shadow-sm font-semibold"
-		onclick={() => (scanModalOpen = true)}
-	>
-		<CameraIcon class="h-4 w-4" />
-		<span>Escanear Recibo / Foto</span>
-	</Button>
+	<ReceiptScanButton onscan={onScan} onerror={(message) => (scanError = message)} />
 </PageHeader>
 
-<div class="max-w-5xl space-y-6">
-	<form
-		method="POST"
-		class="space-y-6"
-		use:enhance={() => {
-			submitting = true;
-			return async ({ result, update }) => {
-				if (result.type === "redirect") localStorage.removeItem(DRAFT_KEY);
-				// Keep the loaded rows and reference when the server rejects the purchase.
-				await update({ reset: false });
-				submitting = false;
-			};
-		}}
-	>
-		{#if form?.error}
-			<div class="p-4 rounded-md bg-destructive/10 text-destructive border border-destructive/20 font-medium">
-				{form.error}
-			</div>
-		{/if}
-
-		<!-- Serializado oculto de items para la acción POST del servidor -->
-		<input type="hidden" name="items" value={JSON.stringify(items)} />
-
-		<div class="border rounded-md p-6 space-y-4 bg-card">
-			<div class="space-y-2 max-w-lg">
-				<label for="reference" class="text-sm font-medium leading-none">
-					Referencia / Proveedor / Nro. Remito
-				</label>
-				<Input 
-					id="reference" 
-					name="reference"
-					bind:value={reference} 
-					placeholder="Ej. Factura A 0001-4929 - Cervecería Quilmes" 
-				/>
-				<p class="text-xs text-muted-foreground">
-					Comprobante o remito de origen.
-				</p>
-			</div>
-
-			<div class="space-y-4 pt-4">
-				<div class="flex items-center justify-between">
-					<div>
-						<h3 class="text-lg font-semibold">Detalle de Compra</h3>
-						<p class="text-xs text-muted-foreground">Podés modificar cualquier producto, cantidad o costo antes de guardar.</p>
-					</div>
-					<Button type="button" variant="outline" size="sm" onclick={addItem}>
-						<PlusIcon class="mr-2 h-4 w-4" />
-						Agregar Fila
-					</Button>
-				</div>
-
-				{#if items.length > 1}
-					<ItemListTools bind:query={itemQuery} bind:sort={itemSort} bind:dir={itemDir} placeholder="Buscar en la compra..." />
-				{/if}
-				<div class="rounded-md border bg-background overflow-x-auto">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head class="w-[50%]">Producto en Catálogo *</Table.Head>
-								<Table.Head class="w-[15%] text-right">Cantidad *</Table.Head>
-								<Table.Head class="w-[20%] text-right">Costo Unitario ($) *</Table.Head>
-								<Table.Head class="w-[15%] text-right">Subtotal ($)</Table.Head>
-								<Table.Head class="w-[50px] text-center"></Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							<!-- Remount once after the draft restores: the combobox reads its label only on mount. -->
-							{#key draftReady}
-							<!-- Keyed by row object: the combobox keeps its label when the view reorders. -->
-							{#each viewItems(items, productName, itemQuery, itemSort, itemDir) as { item, index } (item)}
-								<Table.Row>
-									<Table.Cell>
-										<div class="flex items-center gap-2">
-											<div class="flex-1">
-												<EntityCombobox
-													bind:value={item.productId}
-													items={productItems}
-													placeholder="Escribí SKU o nombre..."
-													emptyText="No se encontró el producto."
-													required
-												/>
-											</div>
-											{#if !item.productId}
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													class="text-xs h-8 shrink-0 gap-1 text-primary hover:text-primary"
-													onclick={() => openQuickCreate(index)}
-												>
-													<PackagePlusIcon class="h-3.5 w-3.5" />
-													<span>Crear</span>
-												</Button>
-											{/if}
-										</div>
-									</Table.Cell>
-
-									<Table.Cell class="text-right align-top pt-2.5">
-										<Input 
-											type="number" 
-											min="1" 
-											step="1"
-											placeholder="Cant."
-											class="text-right h-8"
-											bind:value={item.quantity}
-											onkeydown={nextFieldOnEnter}
-											required
-										/>
-									</Table.Cell>
-
-									<Table.Cell class="text-right align-top pt-2.5">
-										<Input 
-											type="number" 
-											min="0" 
-											step="0.01" 
-											placeholder="Costo"
-											class="text-right h-8 font-mono"
-											bind:value={item.unitCost}
-											onkeydown={nextFieldOnEnter}
-											required
-										/>
-									</Table.Cell>
-
-									<Table.Cell class="text-right font-medium text-sm align-top pt-3 font-mono">
-										{formatMoney((Number(item.quantity) || 0) * (Number(item.unitCost) || 0))}
-									</Table.Cell>
-
-									<Table.Cell class="text-center align-top pt-2">
-										<Button 
-											type="button" 
-											variant="ghost" 
-											size="icon" 
-											class="text-destructive hover:bg-destructive/10 h-8 w-8"
-											onclick={() => removeItem(index)}
-										>
-											<TrashIcon class="h-4 w-4" />
-										</Button>
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-							{/key}
-						</Table.Body>
-					</Table.Root>
-				</div>
-
-				<!-- Barra de resumen de totales -->
-				<div class="flex items-center justify-between p-4 bg-muted/40 rounded-lg border">
-					<div class="text-sm text-muted-foreground">
-						Total de ítems: <strong class="text-foreground">{items.length}</strong>
-					</div>
-					<div class="text-base font-semibold">
-						Total estimado de compra: 
-						<span class="text-xl font-bold text-primary ml-1 font-mono">
-							{formatMoney(totalEstimado)}
-						</span>
-					</div>
-				</div>
-			</div>
+<form
+	method="POST"
+	enctype="multipart/form-data"
+	class="max-w-3xl space-y-4"
+	bind:this={formEl}
+	use:enhance={({ cancel, formData }) => {
+		if (submitting) return cancel();
+		if (losses.length && !lossAccepted) {
+			question = "loss";
+			return cancel();
+		}
+		if (repeatAccepted) formData.set("repeat", "yes");
+		submitting = true;
+		return async ({ result, update }) => {
+			if (result.type === "redirect") localStorage.removeItem(PURCHASE_DRAFT_KEY);
+			// Keep the loaded rows and supplier when the server rejects the purchase.
+			await update({ reset: false });
+			submitting = false;
+			lossAccepted = false;
+			repeatAccepted = false;
+			if (result.type === "failure" && result.data?.repeated) question = "repeated";
+		};
+	}}
+>
+	{#if form?.error || scanError}
+		<div class="rounded-md border border-destructive/20 bg-destructive/10 p-4 font-medium text-destructive" role="alert">
+			{scanError || form?.error}
 		</div>
+	{/if}
 
-		<div class="flex justify-end gap-4">
-			<Button variant="outline" href="/inventario/compras" onclick={() => localStorage.removeItem(DRAFT_KEY)}>Cancelar</Button>
-			<Button type="submit" size="lg" class="font-semibold" disabled={submitting}>
-				{submitting ? "Guardando..." : "Guardar Compra"}
-			</Button>
+	<input
+		type="hidden"
+		name="items"
+		value={JSON.stringify(items.map((item, i) => ({ productId: item.productId, quantity: rows[i].units?.units ?? 0, unitCost: rows[i].units?.unitCost ?? 0 })))}
+	/>
+	<input type="hidden" name="receiptImage" value={receiptImage} />
+
+	<div class="space-y-1.5 rounded-lg border bg-card p-4">
+		<label for="reference" class="text-sm font-medium">Proveedor</label>
+		<Input id="reference" name="reference" class="h-11" list="suppliers" autocomplete="off" bind:value={reference} onkeydown={nextFieldOnEnter} placeholder="Ej: Quilmes" />
+		<datalist id="suppliers">
+			{#each data.suppliers as supplier (supplier)}<option value={supplier}></option>{/each}
+		</datalist>
+		{#if receiptImage}<p class="text-xs text-muted-foreground">La foto de la factura se guarda con la compra.</p>{/if}
+	</div>
+
+	<p class="text-sm text-muted-foreground">
+		Si compraste por pack o caja, poné cuántos packs, cuántas unidades trae cada uno y el precio del pack. El sistema hace la cuenta.
+	</p>
+
+	{#if receiptTotal && Math.abs(total - receiptTotal) > 5}
+		<div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+			<p class="min-w-0 flex-1 basis-60">
+				Los productos suman <strong>{formatMoney(total)}</strong> y la factura dice <strong>{formatMoney(receiptTotal)}</strong>.
+				Revisá que no falte ninguno. Si están todos, la diferencia suele ser el IVA o un descuento.
+			</p>
+			<Button type="button" variant="outline" onclick={() => (items = spreadTotal(items, receiptTotal!))} disabled={!total}>Repartir la diferencia</Button>
 		</div>
-	</form>
-</div>
+	{/if}
 
-<!-- Modal de Escaneo con IA & WAC -->
-<ReceiptScanModal
-	bind:open={scanModalOpen}
-	products={data.products}
-	categories={data.categories}
-	onSuccess={() => goto('/inventario/compras')}
+	<!-- Remount when rows are filled by code (draft, photo): the combobox reads its label only on mount. -->
+	{#key `${draftReady}-${epoch}`}
+		<ol class="space-y-3">
+			<!-- Keyed by row object, so removing one never mixes the others. -->
+			{#each items as item, index (item)}
+				{@const { product, units, alert } = rows[index]}
+				<li class="space-y-3 rounded-lg border bg-card p-4">
+					<div class="flex items-start gap-2">
+						<div class="min-w-0 flex-1 space-y-1">
+							<EntityCombobox bind:value={item.productId} items={productItems} placeholder="¿Qué producto entró?" emptyText="No está. Tocá Crear." aria-label="Producto {index + 1}" class="h-11" required />
+							{#if item.rawName}<p class="text-xs text-muted-foreground">En la factura dice: “{item.rawName}”</p>{/if}
+						</div>
+						{#if !item.productId}
+							<Button type="button" variant="outline" class="h-11" onclick={() => openQuickCreate(index)}>
+								<PackagePlusIcon class="mr-1 size-4" /> Crear
+							</Button>
+						{/if}
+						<Button type="button" variant="ghost" size="icon" class="size-11 text-destructive" aria-label="Quitar producto {index + 1}" onclick={() => removeItem(index)}>
+							<TrashIcon class="size-4" />
+						</Button>
+					</div>
+
+					<div class="grid grid-cols-3 gap-2">
+						<label class="flex flex-col justify-between gap-1 text-xs font-medium">
+							¿Cuántos?
+							<Input class="h-11 text-base" type="number" inputmode="numeric" min="1" step="1" placeholder="10" bind:value={item.quantity} onkeydown={nextFieldOnEnter} required />
+						</label>
+						<label class="flex flex-col justify-between gap-1 text-xs font-medium">
+							Unidades por pack
+							<Input class="h-11 text-base" type="number" inputmode="numeric" min="1" step="1" placeholder="1" bind:value={item.pack} onkeydown={nextFieldOnEnter} />
+						</label>
+						<label class="flex flex-col justify-between gap-1 text-xs font-medium">
+							Precio de cada {Number(item.pack) > 1 ? "pack" : "uno"}
+							<Input class="h-11 text-base" type="number" inputmode="decimal" min="0" step="0.01" placeholder="$" bind:value={item.price} onkeydown={nextFieldOnEnter} required />
+						</label>
+					</div>
+
+					{#if units}
+						<p class="text-sm">
+							Entran <strong>{units.units}</strong> {units.units === 1 ? "unidad" : "unidades"} a <strong>{formatMoney(units.unitCost)}</strong> cada una ·
+							<strong>{formatMoney(lineTotal(item))}</strong>
+						</p>
+					{/if}
+
+					{#if product}
+						<div class="space-y-1 text-xs text-muted-foreground">
+							{#if product.last}
+								<p>
+									Última compra: {formatMoney(product.last.cost)} cada una{product.last.supplier ? `, ${product.last.supplier}` : ""}, {formatDate(product.last.date)}
+									{#if item.price === "" || item.price == null}
+										<button type="button" class="ml-1 font-medium text-foreground underline underline-offset-4" onclick={() => (item.price = Math.round(product.last!.cost * (Number(item.pack) || 1) * 100) / 100)}>Usar ese precio</button>
+									{/if}
+								</p>
+							{/if}
+							{#if product.retail || product.wholesale}
+								<p>
+									Lo vendés a {[product.retail && `${formatMoney(product.retail)} en el local`, product.wholesale && `${formatMoney(product.wholesale)} por mayor`].filter(Boolean).join(" y ")}
+								</p>
+							{/if}
+						</div>
+					{/if}
+
+					{#if alert && units && product}
+						<div class="rounded-md p-3 text-sm {alert.kind === 'loss' ? 'bg-destructive/10 text-destructive' : 'bg-amber-50 text-amber-900'}" role="status">
+							{#if alert.kind === "loss"}
+								<strong>Cada unidad te cuesta lo mismo o más de lo que la vendés</strong> ({formatMoney(alert.salePrice)}). Si pusiste el precio del pack, completá “Unidades por pack”.
+							{:else if alert.kind === "low"}
+								El costo quedó muy bajo. Revisá la cantidad y el precio.
+							{:else}
+								Subió {alert.percent}% desde la última compra.
+								{#if product.wholesale && product.wholesale < units.unitCost * WHOLESALE_MARKUP}
+									Para ganar lo de siempre, por mayor debería estar a {formatMoney(Math.ceil(units.unitCost * WHOLESALE_MARKUP))}.
+								{/if}
+							{/if}
+							{#if alert.kind !== "low"}
+								<a href="/catalogo/productos/{product.id}" target="_blank" class="font-medium underline underline-offset-4">Cambiar precio de venta</a>
+							{/if}
+						</div>
+					{/if}
+				</li>
+			{/each}
+		</ol>
+	{/key}
+
+	<Button type="button" variant="outline" class="h-12 w-full" onclick={() => (items = [...items, emptyLine()])}>
+		<PlusIcon class="mr-2 size-4" /> Agregar otro producto
+	</Button>
+
+	<div class="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t bg-background py-3">
+		<p class="text-sm">
+			Total de la compra
+			<span class="block text-xl font-bold tabular-nums">{formatMoney(total)}</span>
+		</p>
+		<div class="flex gap-2">
+			<Button variant="ghost" class="h-12" href="/inventario/compras" onclick={() => localStorage.removeItem(PURCHASE_DRAFT_KEY)}>Descartar</Button>
+			<Button type="submit" class="h-12 px-6" disabled={submitting}>{submitting ? "Guardando..." : "Guardar compra"}</Button>
+		</div>
+	</div>
+</form>
+
+<ConfirmDialog
+	open={question !== ""}
+	title={question === "loss" ? "Hay un costo más alto que el precio de venta" : "Esta compra ya parece cargada"}
+	description={question === "loss"
+		? `Revisá: ${losses.join(", ")}. ¿Guardar igual?`
+		: form?.repeated
+			? `El ${formatDateTime(form.repeated.at)}${form.repeated.reference ? ` (${form.repeated.reference})` : ""} se cargó una con los mismos productos y cantidades. Si la cargás otra vez, el stock se suma dos veces.`
+			: ""}
+	confirmLabel={question === "loss" ? "Guardar igual" : "Es otra compra, guardar"}
+	cancelLabel="Volver"
+	variant="default"
+	onconfirm={accept}
+	oncancel={() => (question = "")}
 />
 
 <!-- Modal de creación rápida de producto manual -->

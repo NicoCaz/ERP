@@ -180,15 +180,6 @@ export const catalogService = {
     return { data, total, page, limit };
   },
 
-  /** Light list for product pickers: no relations, no count. */
-  async getProductOptions(): Promise<{ id: string; name: string; sku: string | null; barcode: string | null }[]> {
-    return db
-      .select({ id: schema.products.id, name: schema.products.name, sku: schema.products.sku, barcode: schema.products.barcode })
-      .from(schema.products)
-      .where(eq(schema.products.isActive, true))
-      .orderBy(asc(schema.products.name), asc(schema.products.id));
-  },
-
   async lookupBySku(sku: string, excludeId?: string) {
     const normalized = normalizeSku(sku);
     if (!normalized) return null;

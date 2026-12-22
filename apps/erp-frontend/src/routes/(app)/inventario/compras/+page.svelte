@@ -1,22 +1,19 @@
 <script lang="ts">
-	import { invalidateAll } from "$app/navigation";
-	import * as Table from "$lib/components/ui/table/index.js";
-	import SortHeader from "$lib/components/sort-header.svelte";
+	import { goto } from "$app/navigation";
 	import SearchForm from "$lib/components/search-form.svelte";
 	import * as Dialog from "$lib/components/ui/dialog/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
-	import CameraIcon from "@lucide/svelte/icons/camera";
+	import CheckIcon from "@lucide/svelte/icons/check";
 	import FileImageIcon from "@lucide/svelte/icons/file-image";
 	import Pagination from "$lib/components/pagination.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
-	import ReceiptScanModal from "$lib/components/inventory/receipt-scan-modal.svelte";
 	import { formatDateTime, formatMoney } from "$lib/format-price";
+	import { emptyLine, startPurchase } from "$lib/purchase";
 
 	let { data } = $props();
 
-	let scanModalOpen = $state(false);
 	// The list only carries receiptId; the photo is fetched when the viewer opens.
 	let viewingReceipt = $state<{ id: string; image?: string; reference?: string; error?: string } | null>(null);
 	async function openReceipt(id: string, reference: string) {
@@ -32,31 +29,27 @@
 		// Ignore a late answer for a receipt the user already closed or replaced.
 		if (viewingReceipt?.id === id) viewingReceipt = { id, reference, ...next };
 	}
+
+	function repeat(purchase: (typeof data.purchases)[number]) {
+		const items = purchase.items.map((i) => ({ ...emptyLine(), productId: i.productId, quantity: i.quantity, price: i.unitCost }));
+		if (startPurchase(items, purchase.reference ?? "")) goto("/inventario/compras/nuevo");
+	}
 </script>
 
-<PageHeader
-	title="Compras"
-	description="Historial de ingresos de mercadería y recálculo de costo promedio (WAC)."
-	back="/inventario"
->
-	<div class="flex items-center gap-2">
-		<Button
-			variant="default"
-			class="bg-blue-600 hover:bg-blue-700 text-white gap-2 shadow-sm font-semibold"
-			onclick={() => (scanModalOpen = true)}
-		>
-			<CameraIcon class="h-4 w-4" />
-			Escanear Factura / Recibo
-		</Button>
-
-		<Button variant="outline" href="/inventario/compras/nuevo">
-			<PlusIcon class="mr-2 h-4 w-4" />
-			Carga Manual
-		</Button>
-	</div>
+<PageHeader title="Compras" description="La mercadería que entró. Tocá una compra para ver el detalle." back="/inventario">
+	<Button class="h-11" href="/inventario/compras/nuevo">
+		<PlusIcon class="mr-2 size-4" />
+		Cargar compra
+	</Button>
 </PageHeader>
 
-<form method="GET" class="flex items-end gap-4 mb-4">
+{#if data.saved}
+	<p class="mb-4 flex items-center gap-2 rounded-md bg-green-50 p-3 text-sm font-medium text-green-800" role="status">
+		<CheckIcon class="size-4" /> Compra guardada. El stock y los costos ya están actualizados.
+	</p>
+{/if}
+
+<form method="GET" class="flex flex-wrap items-end gap-4 mb-4">
 	<div class="space-y-1">
 		<label for="from-date" class="text-sm font-medium">Desde</label>
 		<Input id="from-date" name="from" type="date" value={data.from} />
@@ -69,73 +62,52 @@
 	<Button type="submit">Aplicar</Button>
 </form>
 
-<SearchForm placeholder="Buscar producto, SKU o referencia..." total={data.total} noun="compra" preserveParams={["from", "to", "limit"]} />
+<SearchForm placeholder="Buscar proveedor o producto..." total={data.total} noun="compra" preserveParams={["from", "to", "limit"]} />
 
-<div class="rounded-md border bg-card">
-	<Table.Root>
-		<Table.Header>
-			<Table.Row>
-				<Table.Head><SortHeader label="Fecha/Hora" defaultDesc /></Table.Head>
-				<Table.Head><SortHeader label="Producto" column="name" /></Table.Head>
-				<Table.Head class="text-right"><SortHeader label="Cantidad" column="quantity" /></Table.Head>
-				<Table.Head class="text-right"><SortHeader label="Costo Unitario" column="unitCost" /></Table.Head>
-				<Table.Head class="text-right"><SortHeader label="Subtotal" column="subtotal" /></Table.Head>
-				<Table.Head><SortHeader label="Usuario" column="username" /></Table.Head>
-				<Table.Head><SortHeader label="Referencia" column="reference" /></Table.Head>
-				<Table.Head class="text-center w-[80px]">Comprobante</Table.Head>
-			</Table.Row>
-		</Table.Header>
-		<Table.Body>
-			{#each data.purchases as purchase}
-				<Table.Row>
-					<Table.Cell class="text-sm">{formatDateTime(purchase.createdAt)}</Table.Cell>
-					<Table.Cell>
-						<div class="font-medium">{purchase.productName}</div>
-						<div class="text-xs text-muted-foreground font-mono">
-							{purchase.productSku}{purchase.barcode ? ` / ${purchase.barcode}` : ''}
-						</div>
-					</Table.Cell>
-					<Table.Cell class="text-right font-bold">{purchase.quantity}</Table.Cell>
-					<Table.Cell class="text-right">{formatMoney(purchase.unitCost)}</Table.Cell>
-					<Table.Cell class="text-right font-medium">{formatMoney(purchase.subtotal)}</Table.Cell>
-					<Table.Cell class="text-sm">{purchase.username}</Table.Cell>
-					<Table.Cell class="text-sm text-muted-foreground">{purchase.reference || '-'}</Table.Cell>
-					<Table.Cell class="text-center">
+<p class="mb-3 text-sm">Total comprado: <strong class="tabular-nums">{formatMoney(data.amount)}</strong></p>
+
+<ul class="divide-y rounded-lg border bg-card">
+	{#each data.purchases as purchase, i (purchase.id)}
+		<li>
+			<details open={data.saved && i === 0}>
+				<summary class="flex cursor-pointer flex-wrap items-center justify-between gap-x-4 gap-y-1 p-4 hover:bg-muted/40">
+					<span class="min-w-0">
+						<span class="block font-medium">{purchase.reference || "Sin proveedor"}</span>
+						<span class="block text-xs text-muted-foreground">
+							{formatDateTime(purchase.createdAt)} · {purchase.items.length} {purchase.items.length === 1 ? "producto" : "productos"}{purchase.username ? ` · ${purchase.username}` : ""}
+						</span>
+					</span>
+					<strong class="tabular-nums">{formatMoney(purchase.total)}</strong>
+				</summary>
+				<div class="space-y-3 border-t bg-muted/20 p-4">
+					<ul class="space-y-2 text-sm">
+						{#each purchase.items as item}
+							<li class="flex items-baseline justify-between gap-3">
+								<span class="min-w-0">
+									{item.name}
+									<span class="block text-xs text-muted-foreground">{item.quantity} × {formatMoney(item.unitCost)}</span>
+								</span>
+								<span class="tabular-nums">{formatMoney(item.quantity * item.unitCost)}</span>
+							</li>
+						{/each}
+					</ul>
+					<div class="flex flex-wrap gap-2">
+						<Button variant="outline" size="sm" onclick={() => repeat(purchase)}>Repetir compra</Button>
 						{#if purchase.receiptId}
-							<Button
-								variant="ghost"
-								size="sm"
-								class="h-8 px-2 text-xs gap-1 text-primary hover:text-primary"
-								onclick={() => openReceipt(purchase.receiptId!, purchase.reference)}
-							>
-								<FileImageIcon class="h-3.5 w-3.5" />
-								<span>Foto</span>
+							<Button variant="outline" size="sm" onclick={() => openReceipt(purchase.receiptId!, purchase.reference ?? "")}>
+								<FileImageIcon class="mr-1 size-4" /> Ver factura
 							</Button>
-						{:else}
-							<span class="text-muted-foreground text-xs">-</span>
 						{/if}
-					</Table.Cell>
-				</Table.Row>
-			{:else}
-				<Table.Row>
-					<Table.Cell colspan={8} class="h-24 text-center">
-						No se encontraron compras en el período seleccionado.
-					</Table.Cell>
-				</Table.Row>
-			{/each}
-		</Table.Body>
-	</Table.Root>
-</div>
+					</div>
+				</div>
+			</details>
+		</li>
+	{:else}
+		<li class="p-8 text-center text-muted-foreground">No hay compras en estas fechas.</li>
+	{/each}
+</ul>
 
 <Pagination total={data.total} limit={data.limit} />
-
-<!-- Modal de Escaneo con IA & WAC -->
-<ReceiptScanModal
-	bind:open={scanModalOpen}
-	products={data.products}
-	categories={data.categories}
-	onSuccess={() => invalidateAll()}
-/>
 
 <!-- Modal para ver comprobante guardado -->
 <Dialog.Root open={viewingReceipt !== null} onOpenChange={(o) => { if (!o) viewingReceipt = null; }}>

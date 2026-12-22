@@ -1,66 +1,81 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { catalogService } from '$lib/server/catalog';
+import { z } from 'zod';
+import { BusinessError, catalogService } from '$lib/server/catalog';
 import { inventoryService } from '$lib/server/inventory';
+import { hasExactCents } from '$lib/checkout-guards';
+import { validateReceiptImage } from '$lib/ai-guards';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async () => {
 	// Selector de producto: necesita el catalogo completo, no la primera pagina.
-	const [{ data: products }, categories] = await Promise.all([
+	const [{ data }, categories, lastPurchases, suppliers] = await Promise.all([
 		catalogService.getProducts({ limit: 10_000 }),
-		catalogService.getCategories()
+		catalogService.getCategories(),
+		inventoryService.getLastPurchases(),
+		inventoryService.getSuppliers()
 	]);
-	return { products, categories };
+	const last = new Map(lastPurchases.map((p) => [p.productId, p]));
+	const products = data.map((p) => {
+		const price = (find: (t: { name: string; isDefault: boolean }) => boolean) =>
+			Number(p.prices.find((x) => find(x.priceTier))?.price ?? 0);
+		const purchase = last.get(p.id);
+		return {
+			id: p.id,
+			name: p.name,
+			sku: p.sku,
+			barcode: p.barcode,
+			retail: price((t) => t.isDefault),
+			wholesale: price((t) => t.name === 'Mayorista'),
+			last: purchase
+				? { cost: Number(purchase.unitCost ?? 0), supplier: purchase.supplier, date: purchase.createdAt }
+				: null
+		};
+	});
+	return { products, categories: categories.map(({ id, name }) => ({ id, name })), suppliers };
 };
+
+const itemsSchema = z
+	.array(
+		z.object({
+			productId: z.string().uuid('Elegí el producto en todas las filas.'),
+			quantity: z.number().int().positive('La cantidad debe ser un número entero mayor a cero.').max(1_000_000, 'Revisá las cantidades: hay una demasiado grande.'),
+			unitCost: z.number().min(0, 'El precio no puede ser negativo.').refine(hasExactCents, 'El costo admite hasta 2 decimales.')
+		})
+	)
+	.min(1, 'Agregá al menos un producto.');
 
 export const actions: Actions = {
 	default: async ({ request, locals }) => {
 		const data = await request.formData();
-		const reference = data.get('reference')?.toString();
-		const itemsJson = data.get('items')?.toString() || '[]';
+		const reference = data.get('reference')?.toString().trim() || undefined;
+		const image = data.get('receiptImage')?.toString();
 
-		let items: any[] = [];
+		let raw: unknown;
 		try {
-			items = JSON.parse(itemsJson);
-		} catch (e) {
-			return fail(400, { error: 'Formato de productos inválido.' });
+			raw = JSON.parse(String(data.get('items') ?? ''));
+		} catch {
+			return fail(400, { error: 'No se pudieron leer los productos. Probá de nuevo.' });
 		}
+		const items = itemsSchema.safeParse(raw);
+		if (!items.success) return fail(400, { error: items.error.issues[0].message });
+		if (image && !validateReceiptImage(image, 'image/jpeg').ok) return fail(400, { error: 'La foto no es válida. Sacala de nuevo.' });
 
-		if (!Array.isArray(items) || items.length === 0) {
-			return fail(400, { error: 'Debe ingresar al menos un producto a la compra.' });
-		}
-
-		for (const item of items) {
-			if (!item.productId) {
-				return fail(400, { error: 'Debe seleccionar un producto en todas las filas.' });
-			}
-			const qty = Number(item.quantity);
-			if (isNaN(qty) || qty <= 0 || !Number.isInteger(qty)) {
-				return fail(400, { error: 'La cantidad debe ser un número entero mayor a cero.' });
-			}
-			const cost = Number(item.unitCost);
-			if (isNaN(cost) || cost < 0) {
-				return fail(400, { error: 'El costo unitario no puede ser menor a cero.' });
-			}
+		if (data.get('repeat') !== 'yes') {
+			const same = await inventoryService.findRepeatedPurchase(items.data);
+			if (same)
+				return fail(409, {
+					repeated: { at: same.createdAt, reference: same.reference ?? '' }
+				});
 		}
 
 		try {
-			const purchaseData = {
-				reference: reference || undefined,
-				items: items.map((item) => ({
-					productId: item.productId,
-					quantity: Number(item.quantity),
-					unitCost: Number(item.unitCost)
-				}))
-			};
-
-			await inventoryService.purchaseStock(purchaseData, locals.user?.id);
-		} catch (err: any) {
+			await inventoryService.purchaseStock({ reference, items: items.data, receiptImageBase64: image || undefined }, locals.user?.id);
+		} catch (err) {
+			if (err instanceof BusinessError) return fail(err.status, { error: err.message });
 			console.error('Error recording purchase:', err);
-			return fail(400, {
-				error: err.message || 'Ocurrió un error al registrar la compra de mercadería.'
-			});
+			return fail(500, { error: 'No se pudo guardar la compra. No se cargó nada: probá de nuevo.' });
 		}
 
-		redirect(303, '/inventario');
+		redirect(303, '/inventario/compras?guardada=1');
 	}
 };

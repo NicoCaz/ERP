@@ -76,7 +76,6 @@ export const ALLOWED_ROUTE_PATTERNS: ReadonlySet<string> = new Set([
 	'/api/chat',
 	'/api/client-errors',
 	'/api/deudores',
-	'/api/inventory/purchases',
 	'/api/inventory/receipts/[id]',
 	'/api/inventory/scan-receipt',
 	'/api/public/catalogo',

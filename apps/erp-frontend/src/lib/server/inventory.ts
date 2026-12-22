@@ -6,7 +6,14 @@ import { round2 } from '$lib/utils';
 import { RESTOCK_WINDOW_DAYS, restockEstimate } from '$lib/restock.js';
 import { aggregateStockItems, computeAvailableDeduction } from '$lib/stock-deduction';
 import { isUuid } from '$lib/checkout-guards';
+import { isSamePurchase } from '$lib/purchase';
 import { argentineDayRangeUtc } from '$lib/pos-invoicing';
+
+/** Supplier typed in a purchase. The invoice reader once saved its own example text: not a supplier. */
+const supplierName = (reference: string | null) => {
+  const name = reference?.trim() ?? '';
+  return name === 'N° Factura - Proveedor' ? '' : name;
+};
 
 type MovementType = (typeof schema.movementTypeEnum.enumValues)[number];
 
@@ -176,13 +183,6 @@ export const inventoryService = {
     });
   },
 
-  /** Stock and cost (estimated when unknown) per product, for pickers that project WAC without loading the catalog. */
-  async getStockLevels() {
-    return db
-      .select({ productId: schema.inventory.productId, quantity: schema.inventory.quantity, avgCost: sql<string>`coalesce(nullif("Inventory"."avgCost", 0), ${estimatedCostSql(sql`"Inventory"."productId"`)}, 0)` })
-      .from(schema.inventory);
-  },
-
   async getStock(productId: string): Promise<number> {
     return (await get(db, productId))?.quantity ?? 0;
   },
@@ -211,7 +211,7 @@ export const inventoryService = {
       .groupBy(orderItems.productId)
       .as('recentSales');
 
-    const rows = await db
+    const [last, rows] = await Promise.all([inventoryService.getLastPurchases(), db
       .select({
         id: products.id,
         name: products.name,
@@ -229,10 +229,16 @@ export const inventoryService = {
       .leftJoin(inventory, eq(inventory.productId, products.id))
       .leftJoin(recentSales, eq(recentSales.productId, products.id))
       .where(and(eq(products.isActive, true), eq(products.isStockManaged, true)))
-      .orderBy(asc(products.name), asc(products.id));
+      .orderBy(asc(products.name), asc(products.id))]);
+    const lastByProduct = new Map(last.map((p) => [p.productId, p]));
 
     return rows
-      .map((row) => ({ ...row, ...restockEstimate(row.sold, row.stock) }))
+      .map((row) => ({
+        ...row,
+        ...restockEstimate(row.sold, row.stock),
+        lastSupplier: lastByProduct.get(row.id)?.supplier || null,
+        lastCost: Number(lastByProduct.get(row.id)?.unitCost ?? 0) || null,
+      }))
       .sort((a, b) => b.suggested - a.suggested);
   },
 
@@ -491,6 +497,84 @@ export const inventoryService = {
 
       return movement;
     });
+  },
+
+  /** What each product cost the last time it was bought, and from whom. */
+  async getLastPurchases() {
+    const { stockMovements: m } = schema;
+    const rows = await db
+      .selectDistinctOn([m.productId], { productId: m.productId, unitCost: m.unitCost, reference: m.reference, createdAt: m.createdAt })
+      .from(m)
+      .where(eq(m.type, 'PURCHASE'))
+      .orderBy(m.productId, desc(m.createdAt));
+    return rows.map(({ reference, ...row }) => ({ ...row, supplier: supplierName(reference) }));
+  },
+
+  /** Suppliers typed before, most used first. */
+  async getSuppliers(): Promise<string[]> {
+    const { stockMovements: m } = schema;
+    const rows = await db
+      .select({ name: sql<string>`trim(${m.reference})` })
+      .from(m)
+      .where(and(eq(m.type, 'PURCHASE'), sql`trim(${m.reference}) <> ''`))
+      .groupBy(sql`trim(${m.reference})`)
+      .orderBy(desc(count()))
+      .limit(100);
+    return rows.map((r) => supplierName(r.name)).filter(Boolean);
+  },
+
+  /**
+   * Purchases with their rows, newest first. The rows of one purchase share the transaction
+   * timestamp. `search` matches any product (name / SKU / barcode) or the reference.
+   */
+  async findPurchases(filters: { from: string; to: string; search?: string; page?: number; limit?: number }) {
+    const { from, to, search = '', page = 1, limit = 50 } = filters;
+    const { stockMovements: m, products, users } = schema;
+    const match = productSearchWhere(search);
+    const found = match
+      ? sql`bool_or(${or(inArray(m.productId, db.select({ id: products.id }).from(products).where(match)), ilike(m.reference, `%${search.trim()}%`))})`
+      : undefined;
+    const purchases = db
+      .select({
+        id: sql<string>`min(${m.id}::text)`.as('id'),
+        createdAt: m.createdAt,
+        reference: m.reference,
+        receiptId: m.receiptId,
+        username: sql<string | null>`min(${users.username})`.as('username'),
+        total: sql<string>`sum(${m.quantity} * coalesce(${m.unitCost}, 0))`.as('total'),
+        items: sql<{ productId: string; name: string; quantity: number; unitCost: number }[]>`json_agg(json_build_object(
+          'productId', ${m.productId}, 'name', ${products.name}, 'quantity', ${m.quantity}, 'unitCost', coalesce(${m.unitCost}, 0)
+        ) order by ${products.name})`.as('items'),
+      })
+      .from(m)
+      .innerJoin(products, eq(products.id, m.productId))
+      .leftJoin(users, eq(users.id, m.userId))
+      .where(and(eq(m.type, 'PURCHASE'), gte(m.createdAt, argentineDayRangeUtc(from).from), lt(m.createdAt, argentineDayRangeUtc(to).to)))
+      .groupBy(m.createdAt, m.userId, m.reference, m.receiptId)
+      .having(found)
+      .as('purchases');
+
+    const [data, [totals]] = await Promise.all([
+      db.select().from(purchases).orderBy(desc(purchases.createdAt), purchases.id).limit(limit).offset((page - 1) * limit),
+      db.select({ total: count(), amount: sql`coalesce(sum(${purchases.total}), 0)`.mapWith(Number) }).from(purchases),
+    ]);
+    return { data: data.map((p) => ({ ...p, total: Number(p.total) })), ...totals };
+  },
+
+  /** A purchase of the last days with exactly the same products and units, if any. */
+  async findRepeatedPurchase(items: Array<{ productId: string; quantity: number }>, now = new Date()) {
+    const { stockMovements: m } = schema;
+    const rows = await db
+      .select({ productId: m.productId, quantity: m.quantity, createdAt: m.createdAt, reference: m.reference })
+      .from(m)
+      .where(and(eq(m.type, 'PURCHASE'), gte(m.createdAt, new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000))))
+      .orderBy(desc(m.createdAt));
+    const byPurchase = new Map<number, typeof rows>();
+    for (const row of rows) {
+      const key = row.createdAt.getTime();
+      byPurchase.set(key, [...(byPurchase.get(key) ?? []), row]);
+    }
+    return [...byPurchase.values()].find((p) => isSamePurchase(p, items))?.[0];
   },
 
   async purchaseStock(

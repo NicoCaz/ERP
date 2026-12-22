@@ -88,9 +88,10 @@
 					<Breadcrumb.List class="text-sm font-medium">
 						{#each breadcrumbs as crumb, i (i)}
 							{#if i > 0}
-								<Breadcrumb.Separator />
+								<Breadcrumb.Separator class="max-sm:hidden" />
 							{/if}
-							<Breadcrumb.Item>
+							<!-- Phones only fit the current page; the back button covers the rest. -->
+							<Breadcrumb.Item class={i < breadcrumbs.length - 1 ? "max-sm:hidden" : ""}>
 								{#if crumb.isCurrent}
 									<Breadcrumb.Page class="font-semibold text-foreground truncate max-w-44 sm:max-w-none">
 										{crumb.label}

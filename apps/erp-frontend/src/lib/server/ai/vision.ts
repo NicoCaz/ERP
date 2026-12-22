@@ -18,6 +18,8 @@ export interface ExtractedReceiptData {
   items: ExtractedReceiptItem[];
 }
 
+const EXAMPLE_REFERENCE = 'QUILMES - Factura A 0001-00004929';
+
 const VISION_SYSTEM_PROMPT = `Sos un auditor contable experto en digitalización de comprobantes comerciales (facturas A/B/C, remitos, tickets) para una distribuidora de bebidas y alimentos.
 Tu misión es extraer con exactitud matemática TODOS los productos facturados, sus cantidades en unidades y sus costos unitarios finales.
 
@@ -51,13 +53,16 @@ REGLAS DE ORO OBLIGATORIAS:
      * Ej: Renglón 2: lineTotal = 11032.60, totalUnits = 20 -> unitCost = 551.63.
      * Ej: Renglón 3: lineTotal = 85119.92, totalUnits = 24 -> unitCost = 3546.66.
 
-4. TOTAL GENERAL DEL COMPROBANTE ("receiptTotal"):
+4. PROVEEDOR Y NÚMERO ("reference"):
+   - Nombre del proveedor que EMITE el comprobante, y después el tipo y número. Si no se leen, usá null: nunca copies el ejemplo.
+
+5. TOTAL GENERAL DEL COMPROBANTE ("receiptTotal"):
    - Extraé el importe total final impreso al pie de la factura (campo "Importe Total", "TOTAL", o "TOTAL A PAGAR", ej: 115437.50).
    - Verificación: La suma de los "lineTotal" de todos los ítems debe ser idéntica o aproximar este "receiptTotal".
 
 FORMATO JSON REQUERIDO:
 {
-  "reference": "N° Factura - Proveedor",
+  "reference": "${EXAMPLE_REFERENCE}",
   "receiptTotal": 115437.50,
   "items": [
     {
@@ -139,7 +144,8 @@ export async function extractReceiptData(args: {
     const receiptTotal = Number(parsed.receiptTotal) || Number(parsed.total) || undefined;
 
     return {
-      reference: parsed.reference ? String(parsed.reference).trim() : undefined,
+      // Models sometimes echo the example instead of what the photo says.
+      reference: parsed.reference && parsed.reference !== EXAMPLE_REFERENCE ? String(parsed.reference).trim() : undefined,
       receiptTotal: receiptTotal && receiptTotal > 0 ? receiptTotal : undefined,
       items,
     };

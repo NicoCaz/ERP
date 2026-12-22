@@ -31,8 +31,8 @@ Todo por `load` + form actions del backoffice. **No hay endpoints REST de invent
 | Stock actual | `/inventario` | Producto, stock, WAC, estado, total valorizado |
 | Contar stock | `/inventario/conteo` | Conteo rápido: una cantidad por producto, lo más vendido primero |
 | Ajuste manual | `/inventario/ajuste` | Roturas, vencidos y faltantes, o corregir solo el costo (`setAvgCost`) |
-| Compras | `/inventario/compras` | Historial de ingresos |
-| Nueva compra | `/inventario/compras/nuevo` | Ingreso de mercadería con costo |
+| Compras | `/inventario/compras` | Una fila por compra (proveedor, total, detalle, factura). Repetir compra |
+| Cargar compra | `/inventario/compras/nuevo` | Ingreso de mercadería: a mano, con foto o desde Reposición |
 | Movimientos | `/inventario/movimientos` | Audit trail completo |
 | Valorizado | `/inventario/valorizado` | Stock × costo y stock × precio |
 
@@ -49,6 +49,19 @@ Stock Actual, Reposición y el Dashboard lo muestran como "Sin cargar" y no lo c
 - Guardar fija el stock en lo contado (movimiento `ADJUSTMENT`, referencia "Conteo de stock").
   Contar 0, o lo mismo que decía el sistema, también queda registrado.
 - Un campo vacío nunca se toma como 0.
+
+### Cargar compra
+
+- Se carga como dice la factura: cuántos, unidades por pack y precio de cada pack. `toUnits`
+  (`src/lib/purchase.ts`) lo pasa a unidades y costo unitario, que es lo que se guarda.
+- Avisa por renglón (`purchaseAlert`): costo mayor o igual a un precio de venta (pide confirmar),
+  suba desde la última compra, o costo sospechosamente bajo.
+- Avisa si en los últimos 3 días ya hay una compra con los mismos productos y cantidades.
+- La foto de la factura (`/api/inventory/scan-receipt`) completa este mismo formulario. Un producto
+  solo se vincula si coincide el tamaño (`matchProduct`); si hay duda, lo elige la persona.
+- "Repartir la diferencia" ajusta los precios al total de la factura (IVA, descuentos).
+- Una compra no tiene tabla propia: sus renglones `PURCHASE` comparten `createdAt`.
+- Reposición y "Repetir compra" abren el formulario ya completado, vía el borrador en `localStorage`.
 
 ### Sugerencias de reposición
 
