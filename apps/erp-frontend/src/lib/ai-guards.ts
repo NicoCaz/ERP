@@ -113,10 +113,16 @@ export const TOOL_ARG_SCHEMAS = {
 	get_client_debtors: z.object({ clientName: searchText.optional(), limit: limit.optional() }).strict(),
 	get_recent_orders: z
 		.object({
-			status: z.enum(['PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED']).optional(),
+			status: z.enum(['QUOTE', 'PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED']).optional(),
+			search: searchText.optional(),
 			limit: limit.optional()
 		})
 		.strict(),
+	get_pending_orders: z.object({}).strict(),
+	get_purchases: z
+		.object({ from: isoDate.optional(), to: isoDate.optional(), search: searchText.optional() })
+		.strict(),
+	get_restock_suggestions: z.object({ search: searchText.optional(), limit: limit.optional() }).strict(),
 	get_expenses_summary: z.object({ from: isoDate.optional(), to: isoDate.optional() }).strict(),
 	get_business_overview: z.object({}).strict()
 } as const;

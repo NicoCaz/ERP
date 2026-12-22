@@ -8,7 +8,9 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import WrenchIcon from '@lucide/svelte/icons/wrench';
 	import DollarSignIcon from '@lucide/svelte/icons/dollar-sign';
+	import ShoppingCartIcon from '@lucide/svelte/icons/shopping-cart';
 	import AlertTriangleIcon from '@lucide/svelte/icons/triangle-alert';
+	import TruckIcon from '@lucide/svelte/icons/truck';
 	import UsersIcon from '@lucide/svelte/icons/users';
 	import TrendingUpIcon from '@lucide/svelte/icons/trending-up';
 	import Building2Icon from '@lucide/svelte/icons/building-2';
@@ -84,34 +86,40 @@
 
 	const QUICK_ACTIONS = [
 		{
-			title: 'Ventas y cobranzas de hoy',
-			prompt: '¿Cuáles fueron las ventas, cantidad de pedidos y cobranzas de hoy?',
+			title: 'Cómo viene el día',
+			prompt: '¿Cómo vienen las ventas de hoy y cuánto se cobró?',
 			icon: DollarSignIcon,
 			color: 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20'
 		},
 		{
-			title: 'Alertas de stock crítico',
-			prompt: '¿Qué productos tienen stock crítico o agotado?',
-			icon: AlertTriangleIcon,
+			title: 'Qué me conviene comprar',
+			prompt: '¿Qué productos me conviene comprar y cuántas unidades?',
+			icon: ShoppingCartIcon,
 			color: 'text-amber-500 bg-amber-500/10 border-amber-500/20'
 		},
 		{
-			title: 'Clientes deudores (Cta. Cte.)',
-			prompt: '¿Quiénes son los clientes con mayor deuda acumulada en cuenta corriente?',
+			title: 'Qué falta entregar',
+			prompt: '¿Qué pedidos faltan entregar o confirmar y qué presupuestos quedaron abiertos?',
+			icon: TruckIcon,
+			color: 'text-cyan-500 bg-cyan-500/10 border-cyan-500/20'
+		},
+		{
+			title: 'Quién me debe',
+			prompt: '¿Quiénes son los clientes que más me deben?',
 			icon: UsersIcon,
 			color: 'text-blue-500 bg-blue-500/10 border-blue-500/20'
 		},
 		{
-			title: 'Márgenes y productos top',
-			prompt: '¿Cuáles son los productos más vendidos y el margen promedio este mes?',
+			title: 'Lo más vendido del mes',
+			prompt: '¿Cuáles son los productos más vendidos este mes y qué margen dejan?',
 			icon: TrendingUpIcon,
 			color: 'text-purple-500 bg-purple-500/10 border-purple-500/20'
 		},
 		{
-			title: 'Panorama general de KPIs',
-			prompt: 'Haceme un resumen general de la operación del negocio hoy (clientes, stock, ventas).',
+			title: 'Resumen del negocio',
+			prompt: 'Haceme un resumen de cómo está el negocio hoy.',
 			icon: Building2Icon,
-			color: 'text-primary bg-primary/10 border-primary/20'
+			color: 'text-slate-500 bg-slate-500/10 border-slate-500/20'
 		}
 	];
 
@@ -340,7 +348,7 @@
 					</div>
 					<h3 class="text-base sm:text-lg font-bold text-foreground">¿En qué puedo ayudarte hoy?</h3>
 					<p class="mt-1 text-xs text-muted-foreground sm:text-sm max-w-lg mx-auto">
-						Preguntame sobre ventas, cobranzas, productos con stock bajo, saldo fiado de clientes o márgenes financieros del negocio.
+						Preguntame por ventas, compras, stock, pedidos, presupuestos, deudas o gastos.
 					</p>
 				</div>
 

@@ -1,4 +1,4 @@
-import { and, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type Column, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type Column, type SQL } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
@@ -612,6 +612,23 @@ export const orderService = {
     const total = await db.$count(schema.orders, where);
 
     return { data, total, page, limit };
+  },
+
+  /** Quotes, orders to confirm and orders to deliver, oldest first. A register sale is CONFIRMED but already handed over. */
+  async findWaiting() {
+    const { orders } = schema;
+    return db.query.orders.findMany({
+      where: or(
+        inArray(orders.status, ['QUOTE', 'PENDING']),
+        and(eq(orders.status, 'CONFIRMED'), eq(orders.channel, 'DISTRIBUIDORA'), isNull(orders.cashSessionId)),
+      ),
+      orderBy: [asc(orders.createdAt), asc(orders.id)],
+      columns: {
+        id: true, orderNumber: true, total: true, status: true, createdAt: true,
+        channel: true, cashSessionId: true, deliveryRouteId: true,
+      },
+      with: { client: { columns: { name: true, businessName: true } } },
+    });
   },
 
   async findById(id: string) {

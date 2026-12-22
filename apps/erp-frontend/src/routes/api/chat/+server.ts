@@ -56,7 +56,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
         for (let turn = 0; turn < MAX_TURNS; turn++) {
           let finalAssistantMessage: ChatMessage | null = null;
-          for await (const event of streamLlm({ messages: history, tools: TOOL_DEFINITIONS, signal: request.signal })) {
+          // Last turn without tools: the model has to answer with what it already has.
+          const tools = turn < MAX_TURNS - 1 ? TOOL_DEFINITIONS : [];
+          for await (const event of streamLlm({ messages: history, tools, signal: request.signal })) {
             if (event.type === 'text') {
               sendEvent({ type: 'delta', text: event.text });
             } else if (event.type === 'done') {

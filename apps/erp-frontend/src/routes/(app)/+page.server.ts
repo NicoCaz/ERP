@@ -1,7 +1,8 @@
-import { and, asc, eq, gte, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, notInArray, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
 import { debtorService } from '$lib/server/deudores';
 import { inventoryService } from '$lib/server/inventory';
+import { orderService } from '$lib/server/orders';
 import { argentineDayRangeUtc, todayInArgentina } from '$lib/pos-invoicing';
 import { isLeftOpen, sameTimeLastWeek, stockAlerts } from '$lib/home';
 import { NOT_SOLD_STATUSES } from '$lib/order-status';
@@ -20,12 +21,6 @@ export const load: PageServerLoad = async () => {
 	);
 	const salesTotal = (start: Date, end: Date) =>
 		db.select({ total: sql<string>`coalesce(sum(${orders.total}), 0)` }).from(orders).where(soldBetween(start, end));
-	// A register sale is CONFIRMED but already handed over: only office orders wait for delivery.
-	const waiting = or(
-		inArray(orders.status, ['QUOTE', 'PENDING']),
-		and(eq(orders.status, 'CONFIRMED'), eq(orders.channel, 'DISTRIBUIDORA'), isNull(orders.cashSessionId))
-	);
-
 	const [sales, salesLastWeek, payments, pendingOrders, openSessions, restock, debtors] = await Promise.all([
 		salesTotal(from, to),
 		salesTotal(lastWeek.from, lastWeek.to),
@@ -36,12 +31,7 @@ export const load: PageServerLoad = async () => {
 			.innerJoin(orders, eq(schema.payments.orderId, orders.id))
 			.where(soldBetween(from, to)),
 		// Not cut: the list is short by definition, and the card totals come from it.
-		db.query.orders.findMany({
-			where: waiting,
-			orderBy: [asc(orders.createdAt), asc(orders.id)],
-			columns: { id: true, orderNumber: true, total: true, status: true, createdAt: true },
-			with: { client: { columns: { name: true, businessName: true } } }
-		}),
+		orderService.findWaiting(),
 		db.query.cashSessions.findMany({
 			where: eq(schema.cashSessions.status, 'OPEN'),
 			columns: { id: true, channel: true, cajaNumber: true, openedAt: true },
