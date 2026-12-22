@@ -108,7 +108,7 @@
 		{#if statusOptions.length > 0}
 			<form
 				method="POST"
-				action="?/updateStatus" use:enhance={confirmation.submit((fields) => fields.get('status') === 'CANCELLED' ? '¿Cancelar el pedido? Se devuelve el stock y se anula la deuda en cuenta corriente.' : '')}
+				action="?/updateStatus" use:enhance={confirmation.submit((fields) => fields.get('status') === 'CANCELLED' ? '¿Cancelar el pedido? Se devuelve el stock y se anula la deuda en cuenta corriente.' : fields.get('status') === 'DELIVERED' ? '¿Ya se entregó el pedido? Después no se puede volver atrás.' : '')}
 				class="flex items-center space-x-2"
 			>
 				<select

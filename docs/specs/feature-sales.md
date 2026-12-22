@@ -201,6 +201,11 @@ Sin precio especial por cliente: se descartó.
 10. Un pedido no puede estar en dos hojas → `OrderAlreadyInRouteError`.
 11. Solo se asignan pedidos `CONFIRMED` → `OrderNotConfirmedError`.
 12. Cancelar un pedido lo saca de su hoja (`deliveryRouteId = null`).
+13. Para repartir solo se ofrecen pedidos de oficina (`findAll({ toDeliver: true })`): confirmados, canal
+    `DISTRIBUIDORA`, sin sesión de caja y sin hoja. Un ticket de mostrador ya se entregó.
+14. Completar la hoja marca entregados todos sus pedidos. El que no se entregó se saca antes y vuelve a la lista.
+15. La hoja muestra dirección, teléfono, productos, forma de pago y la carga total del vehículo
+    (`src/lib/delivery.ts`). La dirección y el teléfono que falten se cargan desde ahí al cliente.
 
 ### Gastos
 13. **Se anulan, no se borran:** `status = 'CANCELLED'`.

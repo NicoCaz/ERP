@@ -133,7 +133,13 @@ export const deliveryRouteService = {
   async findById(id: string) {
     const route = await db.query.deliveryRoutes.findFirst({
       where: eq(schema.deliveryRoutes.id, id),
-      with: { driver: true, orders: { with: { client: true } } },
+      with: {
+        driver: true,
+        orders: {
+          orderBy: (o, { asc }) => asc(o.orderNumber),
+          with: { client: true, payments: true, items: { with: { product: { columns: { name: true } } } } },
+        },
+      },
     });
     if (!route) throw RouteNotFoundError();
     return route;

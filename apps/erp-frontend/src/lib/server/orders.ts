@@ -500,20 +500,27 @@ export const orderService = {
       from?: string;
       to?: string;
       /** Only orders not yet assigned to a delivery route (logistics pickers). */
-      unassignedOnly?: boolean;
+      /** Confirmed office orders without a delivery route. A register sale is already handed over. */
+      toDeliver?: boolean;
       /** Column key (`?order=`); unknown/empty = date. Default direction: newest first. */
       order?: string;
       desc?: boolean;
     } = {},
   ) {
-    const { page = 1, limit = 50, search, status, source, tier, from, to, unassignedOnly, order = '', desc: sortDesc = true } = filters;
+    const { page = 1, limit = 50, search, status, source, tier, from, to, toDeliver, order = '', desc: sortDesc = true } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
     if (status) conditions.push(eq(schema.orders.status, status));
     if (from) conditions.push(gte(schema.orders.createdAt, argentineDayRangeUtc(from).from));
     if (to) conditions.push(lt(schema.orders.createdAt, argentineDayRangeUtc(to).to));
-    if (unassignedOnly) conditions.push(isNull(schema.orders.deliveryRouteId));
+    if (toDeliver)
+      conditions.push(
+        eq(schema.orders.status, 'CONFIRMED'),
+        eq(schema.orders.channel, 'DISTRIBUIDORA'),
+        isNull(schema.orders.cashSessionId),
+        isNull(schema.orders.deliveryRouteId),
+      );
 
     // Filtro por Caja / Origen: CAJA_1, CAJA_2, CAJA_3, LOCAL, DISTRIBUIDORA, BO
     if (source === 'CAJA_1' || source === 'CAJA_2' || source === 'CAJA_3') {

@@ -1,13 +1,12 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
+import { clientService } from '$lib/server/clients';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const route = await deliveryRouteService.findById(params.id).catch(() => redirect(303, '/logistica'));
-	// Filtered in SQL and not cut by page: with the default limit an old confirmed order
-	// never showed up as assignable to this route.
-	const { data: eligibleOrders } = await orderService.findAll({ status: 'CONFIRMED', unassignedOnly: true, limit: 10_000 });
+	const { data: eligibleOrders } = await orderService.findAll({ toDeliver: true, desc: false, limit: 10_000 });
 
 	return { route, eligibleOrders };
 };
@@ -46,6 +45,21 @@ export const actions: Actions = {
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al asignar pedidos.' });
 		}
+	},
+
+	saveContact: async ({ params, request }) => {
+		const data = await request.formData();
+		const clientId = data.get('clientId')?.toString();
+		// Blank fields are left as they were.
+		const address = data.get('address')?.toString().trim() || undefined;
+		const phone = data.get('phone')?.toString().trim() || undefined;
+		if (!address && !phone) return fail(400, { error: 'Escribí la dirección o el teléfono.' });
+
+		const route = await deliveryRouteService.findById(params.id).catch(() => redirect(303, '/logistica'));
+		if (!route.orders.some((o) => o.clientId === clientId)) return fail(400, { error: 'El cliente no está en este reparto.' });
+
+		await clientService.update(clientId!, { address, phone });
+		return { success: true };
 	},
 
 	removeOrder: async ({ params, request }) => {

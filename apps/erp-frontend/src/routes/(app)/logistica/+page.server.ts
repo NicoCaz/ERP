@@ -1,4 +1,4 @@
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import { driverService, deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
 import { listParams } from '$lib/list-params';
@@ -12,9 +12,9 @@ export const load: PageServerLoad = async ({ url }) => {
 		// The default column (date) is newest-first unless `?sort=asc`.
 		deliveryRouteService.findAll({ page, limit, search: q || undefined, order, desc: order ? desc : url.searchParams.get('sort') !== 'asc' }),
 		driverService.findAll(),
-		// Unassigned orders are filtered in SQL and not cut by page: with the default limit an
-		// old confirmed order disappeared from this list and could never be assigned.
-		orderService.findAll({ status: 'CONFIRMED', unassignedOnly: true, limit: 10_000 })
+		// Filtered in SQL and not cut by page: with the default limit an old confirmed order
+		// disappeared from this list and could never be assigned. Oldest first.
+		orderService.findAll({ toDeliver: true, desc: false, limit: 10_000 })
 	]);
 
 	return {
@@ -77,11 +77,12 @@ export const actions: Actions = {
 			return fail(400, { error: 'Fecha inválida.' });
 		}
 
+		let route;
 		try {
-			await deliveryRouteService.create({ date, driverId, vehiclePlate, notes }, orderIds);
-			return { success: true };
+			route = await deliveryRouteService.create({ date, driverId, vehiclePlate, notes }, orderIds);
 		} catch (err: any) {
 			return fail(400, { error: err.message || 'Error al crear hoja de ruta.' });
 		}
+		redirect(303, `/logistica/hojas/${route.id}`);
 	}
 };

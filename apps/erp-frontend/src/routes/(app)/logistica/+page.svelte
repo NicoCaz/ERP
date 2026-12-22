@@ -18,8 +18,9 @@
 	import SortHeader from "$lib/components/sort-header.svelte";
 	import { listParams } from "$lib/list-params";
 	import { matchesQuery, sortRows } from "$lib/table-sort";
-	import { formatDate, formatMoney } from "$lib/format-price";
+	import { formatDate } from "$lib/format-price";
 	import { ROUTE_STATUS } from "./route-status";
+	import OrderPicker from "./order-picker.svelte";
 
 	// Hojas de ruta: busqueda, orden y paginado server-side. Repartidores: lista entera, client-side.
 	let { data, form } = $props();
@@ -33,7 +34,8 @@
 		driver_active: (d) => d.isActive
 	};
 	const drivers = $derived(sortRows(data.drivers.filter((d) => matchesQuery(lp.q, d.name, d.phone)), DRIVER_SORTS[lp.order], lp.sort));
-	let showCreateRoute = $state(false);
+	const activeDrivers = $derived(data.drivers.filter((d) => d.isActive));
+	let selectedOrderIds = $state<string[]>([]);
 	let showCreateDriver = $state(false);
 
 	function selectTab(tab: 'routes' | 'drivers') {
@@ -54,7 +56,6 @@
 			try {
 				await update();
 				if (result.type === 'success') {
-					showCreateRoute = false;
 					showCreateDriver = false;
 				}
 			} finally {
@@ -64,14 +65,9 @@
 	};
 </script>
 
-<PageHeader title="Logística y Despacho" description="Gestioná las hojas de ruta y el personal de reparto.">
-	{#if activeTab === 'routes'}
-		<Button onclick={() => { showCreateRoute = !showCreateRoute; showCreateDriver = false; }}>
-			<PlusIcon class="mr-2 h-4 w-4" />
-			Nueva Hoja de Ruta
-		</Button>
-	{:else}
-		<Button onclick={() => { showCreateDriver = !showCreateDriver; showCreateRoute = false; }}>
+<PageHeader title="Repartos" description="Elegí los pedidos, quién los lleva, y seguí cada salida.">
+	{#if activeTab === 'drivers'}
+		<Button onclick={() => (showCreateDriver = !showCreateDriver)}>
 			<PlusIcon class="mr-2 h-4 w-4" />
 			Nuevo Repartidor
 		</Button>
@@ -88,10 +84,10 @@
 <div class="flex space-x-2 border-b mb-6">
 	<button
 		class="px-4 py-2 font-semibold text-sm border-b-2 transition-colors {activeTab === 'routes' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}"
-		onclick={() => { selectTab('routes'); showCreateRoute = false; }}
+		onclick={() => { selectTab('routes'); }}
 	>
 		<TruckIcon class="inline-block mr-1 h-4 w-4" />
-		Hojas de Ruta
+		Repartos
 	</button>
 	<button
 		class="px-4 py-2 font-semibold text-sm border-b-2 transition-colors {activeTab === 'drivers' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}"
@@ -103,80 +99,62 @@
 </div>
 
 {#if activeTab === 'routes'}
-	<SearchForm placeholder="Buscar por repartidor o patente..." total={data.total} noun="hoja" preserveParams={["tab", "limit"]} />
-
-	{#if showCreateRoute}
-		<div class="border rounded-lg p-6 bg-card mb-6 max-w-2xl">
-			<h3 class="text-lg font-bold mb-4">Nueva Hoja de Ruta</h3>
+	<section class="mb-8 max-w-2xl rounded-lg border bg-card p-4 sm:p-6">
+		<h2 class="text-lg font-bold">Pedidos para entregar ({data.unassignedOrders.length})</h2>
+		{#if data.unassignedOrders.length === 0}
+			<p class="mt-1 text-sm text-muted-foreground">No hay pedidos esperando. Aparecen acá cuando confirmás un pedido; las ventas de mostrador no se reparten.</p>
+		{:else}
+			<p class="mb-4 mt-1 text-sm text-muted-foreground">Marcá los que salen juntos. Los más viejos van primero.</p>
 			<form method="POST" use:enhance={submit} action="?/createRoute" class="space-y-4">
-				<div class="grid grid-cols-2 gap-4">
-					<div class="space-y-1">
-						<label for="routeDate" class="text-sm font-medium">Fecha de Reparto</label>
-						<Input type="date" id="routeDate" name="date" value={today} required />
-					</div>
-					<div class="space-y-1">
-						<label for="routeDriver" class="text-sm font-medium">Repartidor / Chofer</label>
-						<select
-							id="routeDriver"
-							name="driverId"
-							class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-							required
-						>
-							<option value="">Seleccione...</option>
-							{#each data.drivers.filter(d => d.isActive) as driver}
-								<option value={driver.id}>{driver.name}</option>
-							{/each}
-						</select>
-					</div>
-				</div>
+				<OrderPicker orders={data.unassignedOrders} bind:selected={selectedOrderIds} />
 
-				<div class="space-y-1">
-					<label for="vehiclePlate" class="text-sm font-medium">Patente del Vehículo</label>
-					<Input type="text" id="vehiclePlate" name="vehiclePlate" placeholder="Ej: AB123CD" />
-				</div>
-
-				<div class="space-y-1">
-					<label for="routeNotes" class="text-sm font-medium">Notas / Instrucciones</label>
-					<textarea
-						id="routeNotes"
-						name="notes"
-						placeholder="Indicaciones adicionales para el reparto..."
-						class="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-					></textarea>
-				</div>
-
-				<!-- Order Assignment Selection -->
-				<div class="space-y-2 pt-2">
-					<span class="text-sm font-semibold text-muted-foreground uppercase tracking-wider block">Asignar Pedidos Confirmados</span>
-					{#if data.unassignedOrders.length === 0}
-						<p class="text-sm text-muted-foreground italic">No hay pedidos confirmados pendientes de entrega.</p>
-					{:else}
-						<div class="border rounded-md max-h-60 overflow-y-auto divide-y">
-							{#each data.unassignedOrders as order}
-								<label class="flex items-center space-x-3 p-3 hover:bg-muted/50 cursor-pointer text-sm">
-									<input
-										type="checkbox"
-										name="orderIds"
-										value={order.id}
-										class="rounded border-gray-300 text-primary focus:ring-primary h-4 w-4"
-									/>
-									<div class="flex-1">
-										<p class="font-bold">{order.client.businessName || order.client.name}</p>
-										<p class="text-xs text-muted-foreground font-mono">Orden: {order.id.split('-')[0].toUpperCase()} — Total: {formatMoney(order.total)}</p>
-									</div>
-								</label>
-							{/each}
+				{#if activeDrivers.length === 0}
+					<p class="text-sm">Para armar el reparto falta <button type="button" class="underline" onclick={() => { selectTab('drivers'); showCreateDriver = true; }}>cargar un repartidor</button>.</p>
+				{:else}
+					<div class="grid grid-cols-2 gap-4">
+						<div class="space-y-1">
+							<label for="routeDriver" class="text-sm font-medium">¿Quién lo lleva?</label>
+							<select
+								id="routeDriver"
+								name="driverId"
+								class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+								required
+							>
+								{#if activeDrivers.length > 1}<option value="">Elegí...</option>{/if}
+								{#each activeDrivers as driver (driver.id)}
+									<option value={driver.id}>{driver.name}</option>
+								{/each}
+							</select>
 						</div>
-					{/if}
-				</div>
+						<div class="space-y-1">
+							<label for="routeDate" class="text-sm font-medium">¿Qué día?</label>
+							<Input type="date" id="routeDate" name="date" value={today} class="h-10" required />
+						</div>
+					</div>
 
-				<div class="flex space-x-2 pt-2">
-					<Button type="submit" disabled={submitting}>Guardar Hoja de Ruta</Button>
-					<Button variant="outline" type="button" onclick={() => showCreateRoute = false}>Cancelar</Button>
-				</div>
+					<details class="text-sm">
+						<summary class="cursor-pointer text-muted-foreground">Patente e indicaciones (opcional)</summary>
+						<div class="mt-3 space-y-3">
+							<Input type="text" name="vehiclePlate" placeholder="Patente, ej: AB123CD" aria-label="Patente del vehículo" />
+							<textarea
+								name="notes"
+								placeholder="Indicaciones para el repartidor..."
+								aria-label="Indicaciones para el repartidor"
+								class="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+							></textarea>
+						</div>
+					</details>
+
+					<Button type="submit" class="h-11 w-full sm:w-auto" disabled={submitting || selectedOrderIds.length === 0}>
+						{selectedOrderIds.length === 0 ? 'Marcá al menos un pedido' : `Armar reparto (${selectedOrderIds.length})`}
+					</Button>
+				{/if}
 			</form>
-		</div>
-	{/if}
+		{/if}
+	</section>
+
+	<h2 class="text-lg font-bold">Repartos armados</h2>
+	<SearchForm placeholder="Buscar por repartidor o patente..." total={data.total} noun="reparto" preserveParams={["tab", "limit"]} />
 
 	<div class="rounded-md border bg-card">
 		<Table.Root>
@@ -193,7 +171,8 @@
 			<Table.Body>
 				{#each data.routes as route}
 					<Table.Row>
-						<Table.Cell class="font-bold">{formatDate(route.date, 'UTC')}</Table.Cell>
+						<!-- On a phone the button at the end of the row is off screen. -->
+						<Table.Cell class="font-bold"><a href="/logistica/hojas/{route.id}" class="underline">{formatDate(route.date, 'UTC')}</a></Table.Cell>
 						<Table.Cell>{route.driver.name}</Table.Cell>
 						<Table.Cell class="font-mono text-muted-foreground">{route.vehiclePlate || 'N/A'}</Table.Cell>
 						<Table.Cell>
@@ -207,14 +186,14 @@
 						</Table.Cell>
 						<Table.Cell class="text-right">
 							<Button variant="ghost" size="sm" href="/logistica/hojas/{route.id}">
-								Ver Detalle
+								Ver hoja
 							</Button>
 						</Table.Cell>
 					</Table.Row>
 				{:else}
 					<Table.Row>
 						<Table.Cell colspan={6} class="h-24 text-center">
-							No se encontraron hojas de ruta registradas.
+							{lp.q ? 'Ningún reparto coincide con la búsqueda.' : 'Todavía no armaste ningún reparto.'}
 						</Table.Cell>
 					</Table.Row>
 				{/each}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import { isUuid } from "$lib/checkout-guards";
 	import AppSidebar from "$lib/components/app-sidebar.svelte";
 	import NavUser from "$lib/components/nav-user.svelte";
 	import * as Sidebar from "$lib/components/ui/sidebar/index.js";
@@ -56,7 +57,7 @@
 			accumulated += `/${part}`;
 			const isLast = i === parts.length - 1;
 
-			let label = ROUTE_TITLES[part.toLowerCase()];
+			let label = isUuid(part) ? "Detalle" : ROUTE_TITLES[part.toLowerCase()];
 			if (!label) {
 				label = decodeURIComponent(part).replace(/-/g, " ");
 				label = label.charAt(0).toUpperCase() + label.slice(1);
@@ -65,6 +66,7 @@
 			let linkHref = accumulated;
 			if (part === "catalogo") linkHref = "/catalogo/productos";
 			if (part === "ventas") linkHref = "/ventas/pedidos";
+			if (part === "hojas") linkHref = "/logistica";
 
 			crumbs.push({
 				label,
