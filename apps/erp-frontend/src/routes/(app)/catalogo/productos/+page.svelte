@@ -82,7 +82,8 @@
 		if (e.metaKey || e.ctrlKey || e.shiftKey) return;
 		e.preventDefault();
 		const result = await preloadData(href);
-		if (result.type !== "loaded" || result.status !== 200) return goto(href);
+		// A failed preload (new deploy, network) still comes back as "loaded", with this list's own data.
+		if (result.type !== "loaded" || result.status !== 200 || !result.data.product) return goto(href);
 		staleForm = page.form;
 		pushState(href, { product: result.data as App.PageState["product"] });
 	}
