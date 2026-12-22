@@ -37,10 +37,13 @@ export const load: PageServerLoad = async () => {
 			columns: { id: true, channel: true, cajaNumber: true, openedAt: true },
 			orderBy: asc(schema.cashSessions.openedAt)
 		}),
-		db.select({ count: sql<number>`count(*)::int` }).from(schema.products)
+		db.select({
+			// Never loaded is not out of stock: counted apart so the alert means something.
+			count: sql<number>`count(*) filter (where ${schema.inventory.quantity} <= greatest(${schema.products.minStock}, 0))::int`,
+			uncounted: sql<number>`count(*) filter (where ${schema.inventory.id} is null)::int`
+		}).from(schema.products)
 			.leftJoin(schema.inventory, eq(schema.inventory.productId, schema.products.id))
-			.where(and(eq(schema.products.isActive, true),
-				sql`coalesce(${schema.inventory.quantity}, 0) <= greatest(${schema.products.minStock}, 0)`))
+			.where(and(eq(schema.products.isActive, true), eq(schema.products.isStockManaged, true)))
 	]);
 
 	return {
@@ -52,6 +55,7 @@ export const load: PageServerLoad = async () => {
 		activeOrdersCount,
 		pendingOrders,
 		openSessions,
-		criticalStockCount: criticalStock[0]?.count ?? 0
+		criticalStockCount: criticalStock[0]?.count ?? 0,
+		uncountedStockCount: criticalStock[0]?.uncounted ?? 0
 	};
 };

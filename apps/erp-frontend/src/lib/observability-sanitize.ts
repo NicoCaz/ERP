@@ -53,11 +53,13 @@ export const ALLOWED_ROUTE_PATTERNS: ReadonlySet<string> = new Set([
 	'/(app)/clientes/[id]',
 	'/(app)/clientes/nuevo',
 	'/(app)/configuracion',
+	'/(app)/deudores',
 	'/(app)/gastos',
 	'/(app)/gastos/empleados',
 	'/(app)/inventario',
 	'/(app)/inventario/ajuste',
 	'/(app)/inventario/compras',
+	'/(app)/inventario/conteo',
 	'/(app)/inventario/compras/nuevo',
 	'/(app)/inventario/movimientos',
 	'/(app)/inventario/reposicion',
@@ -73,6 +75,7 @@ export const ALLOWED_ROUTE_PATTERNS: ReadonlySet<string> = new Set([
 	'/api/catalog/products/quick-create',
 	'/api/chat',
 	'/api/client-errors',
+	'/api/deudores',
 	'/api/inventory/purchases',
 	'/api/inventory/receipts/[id]',
 	'/api/inventory/scan-receipt',
@@ -98,6 +101,8 @@ export const ALLOWED_ROUTE_PATTERNS: ReadonlySet<string> = new Set([
 	'/login',
 	'/logout',
 	'/mayorista',
+	'/caja/api/deudores',
+	'/caja/api/pos/debts',
 ]);
 
 /** The only error codes a browser may report (its input is untrusted). */

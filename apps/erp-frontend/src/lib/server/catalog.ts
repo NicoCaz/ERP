@@ -1,3 +1,4 @@
+import { productSearchText, searchByText } from '$lib/product-search';
 import crypto from "node:crypto";
 import { env } from "./env";
 import { and, asc, eq, ilike, inArray, ne, or, sql, type Column, type SQL } from 'drizzle-orm';
@@ -85,6 +86,19 @@ export function productSearchWhere(query: string) {
     )!
   );
   return and(...wordConditions);
+}
+
+/**
+ * Active products for a search box: the word/SKU/barcode match of productSearchWhere, plus what a
+ * person would write ("coca litro y medio", "limón"). Empty when nothing is close.
+ */
+export async function findProductIds(query: string): Promise<string[]> {
+  const isActive = eq(schema.products.isActive, true);
+  const [exact, rows] = await Promise.all([
+    db.select({ id: schema.products.id }).from(schema.products).where(and(isActive, productSearchWhere(query))),
+    db.query.products.findMany({ where: isActive, columns: { id: true, name: true }, with: { category: { columns: { name: true } } } }),
+  ]);
+  return [...new Set([...exact, ...searchByText(rows, query, productSearchText).matches].map((p) => p.id))];
 }
 
 export const catalogService = {

@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, lt, lte, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { db, schema, type DB, type Tx } from './db';
-import { BusinessError, productSearchWhere } from './catalog';
+import { BusinessError, findProductIds, productSearchWhere } from './catalog';
 import { estimatedCostSql } from './estimated-cost';
 import { round2 } from '$lib/utils';
 import { RESTOCK_WINDOW_DAYS, restockEstimate } from '$lib/restock.js';
@@ -198,6 +198,8 @@ export const inventoryService = {
       .select({
         productId: orderItems.productId,
         units: sql`sum(${orderItems.quantity})`.as('units'),
+        sales: sql`count(distinct ${orderItems.orderId})`.as('sales'),
+        lastSale: sql`max(${orders.createdAt})`.as('lastSale'),
       })
       .from(orderItems)
       .innerJoin(orders, eq(orderItems.orderId, orders.id))
@@ -216,7 +218,12 @@ export const inventoryService = {
         sku: products.sku,
         unitLabel: products.unitLabel,
         stock: sql<number>`coalesce(${inventory.quantity}, 0)`,
+        /** False when the stock was never loaded (`stock` is then 0, not a real count). */
+        counted: sql<boolean>`${inventory.id} is not null`,
         sold: sql`coalesce(${recentSales.units}, 0)`.mapWith(Number),
+        sales: sql`coalesce(${recentSales.sales}, 0)`.mapWith(Number),
+        /** Sold after the stock reached zero (sales at zero never touch the row): the zero is wrong. */
+        soldAtZero: sql<boolean>`coalesce(${inventory.quantity} <= 0 and ${recentSales.lastSale} > ${inventory.updatedAt}, false)`,
       })
       .from(products)
       .leftJoin(inventory, eq(inventory.productId, products.id))
@@ -229,21 +236,22 @@ export const inventoryService = {
       .sort((a, b) => b.suggested - a.suggested);
   },
 
-  async findAll(filters: { search?: string; page?: number; limit?: number; order?: string; desc?: boolean } = {}) {
-    const { search, page = 1, limit = 50, order = '', desc: descending = false } = filters;
+  async findAll(filters: { search?: string; state?: string; page?: number; limit?: number; order?: string; desc?: boolean } = {}) {
+    const { search, state = '', page = 1, limit = 50, order = '', desc: descending = false } = filters;
     const offset = (page - 1) * limit;
     const { products, inventory } = schema;
 
     // Se lista desde Product, no desde Inventory: la fila de inventario recien nace cuando
     // entra stock, asi que un catalogo sin movimientos no mostraria ni un producto. Los que
-    // todavia no tienen movimientos aparecen en cero, que es su stock real.
-    const conditions = [eq(products.isActive, true)];
-    if (search) {
-      conditions.push(
-        or(ilike(products.name, `%${search}%`), ilike(products.sku, `%${search}%`))!,
-      );
-    }
-    const where = and(...conditions);
+    // nunca se cargaron salen con `counted: false`: su stock no es cero, es desconocido.
+    const matching = and(eq(products.isActive, true), search ? inArray(products.id, await findProductIds(search)) : undefined);
+    // `?estado=` whitelist; same rules as the page's stock badges.
+    const states: Record<string, SQL> = {
+      'sin-cargar': sql`(${products.isStockManaged} and ${inventory.id} is null)`,
+      'sin-stock': sql`(${products.isStockManaged} and ${inventory.quantity} <= 0)`,
+      bajo: sql`(${products.isStockManaged} and ${inventory.quantity} > 0 and ${inventory.quantity} < greatest(${products.minStock}, 10))`,
+    };
+    const where = and(matching, Object.hasOwn(states, state) ? states[state] : undefined);
 
     const qty = sql`coalesce(${inventory.quantity}, 0)`;
     const estimate = estimatedCostSql(sql`"Product"."id"`);
@@ -254,7 +262,7 @@ export const inventoryService = {
       quantity: qty,
       avgCost: cost,
       value: sql`${qty} * ${cost}`,
-      status: sql`case when ${qty} <= 0 then 0 when ${products.minStock} > 0 and ${qty} < ${products.minStock} then 1 when ${qty} < 10 then 2 else 3 end`,
+      status: sql`case when not ${products.isStockManaged} then 5 when ${inventory.id} is null then 4 when ${qty} <= 0 then 0 when ${products.minStock} > 0 and ${qty} < ${products.minStock} then 1 when ${qty} < 10 then 2 else 3 end`,
     };
     const by = Object.hasOwn(sorts, order) ? sorts[order] : products.name;
 
@@ -266,18 +274,29 @@ export const inventoryService = {
       .orderBy(sql`${by} ${sql.raw(descending ? 'desc' : 'asc')} nulls last`, products.id)
       .limit(limit)
       .offset(offset);
-    const total = await db.$count(products, where);
+    const [counts] = await db
+      .select({
+        total: sql<number>`count(*) filter (where ${where ?? sql`true`})::int`,
+        all: sql<number>`count(*)::int`,
+        uncounted: sql<number>`count(*) filter (where ${states['sin-cargar']})::int`,
+        empty: sql<number>`count(*) filter (where ${states['sin-stock']})::int`,
+        low: sql<number>`count(*) filter (where ${states.bajo})::int`,
+      })
+      .from(products)
+      .leftJoin(inventory, eq(inventory.productId, products.id))
+      .where(matching);
 
     const data = rows.map(({ inventory: inv, product, cost: unitCost }) => ({
       id: inv?.id ?? product.id,
       productId: product.id,
       quantity: inv?.quantity ?? 0,
+      counted: Boolean(inv),
       avgCost: unitCost,
       costEstimated: Number(unitCost) > 0 && !(Number(inv?.avgCost ?? 0) > 0),
       version: inv?.version ?? 0,
       product,
     }));
-    return { data, total, page, limit };
+    return { data, total: counts.total, counts, page, limit };
   },
 
   /**
@@ -428,12 +447,13 @@ export const inventoryService = {
    * Stock adjustment, in delta mode (`quantity`) or atomic target mode (`targetQuantity`, with an
    * optional `expectedStock` the user saw). The delta is computed under the row lock. If avgCost is
    * given and differs from the current one, it is corrected in the same transaction.
+   * `allowNoChange` records a count that matched the system (or a first count of 0) instead of failing.
    * Manual adjustments may leave stock negative on purpose (unlike decrementStock).
    */
   async adjustStock(
     data: { productId: string; reference: string; avgCost?: number } & (
       | { quantity: number }
-      | { targetQuantity: number; expectedStock?: number }
+      | { targetQuantity: number; expectedStock?: number; allowNoChange?: boolean }
     ),
     userId?: string,
   ) {
@@ -443,7 +463,7 @@ export const inventoryService = {
       if ('targetQuantity' in data) {
         if (data.expectedStock !== undefined && inv.quantity !== data.expectedStock) throw StockConflictError(data.productId);
         delta = data.targetQuantity - inv.quantity;
-        if (delta === 0) throw new BusinessError('El stock no cambió. Modificá la cantidad y el motivo.', 400, 'NO_STOCK_CHANGE');
+        if (delta === 0 && !data.allowNoChange) throw new BusinessError('El stock no cambió. Modificá la cantidad y el motivo.', 400, 'NO_STOCK_CHANGE');
       } else {
         delta = data.quantity;
       }

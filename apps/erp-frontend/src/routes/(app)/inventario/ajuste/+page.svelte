@@ -18,12 +18,13 @@
 		return product ? Number(product.inventory?.avgCost ?? 0) : undefined;
 	});
 	let avgCost = $derived(originalAvgCost);
+	let direction = $derived(form?.values?.direction ?? "OUT");
 	let submitting = $state(false);
 </script>
 
 <PageHeader
 	title="Ajuste de Stock Manual"
-	description="Registrá entradas o salidas excepcionales (roturas, mermas, conteo físico)."
+	description="Registrá roturas, vencidos o faltantes, o corregí un costo mal cargado. Para contar mercadería usá Contar Stock."
 	back="/inventario"
 />
 
@@ -67,19 +68,22 @@
 						id="direction"
 						name="direction"
 						class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-						value={form?.values?.direction ?? "OUT"}
+						bind:value={direction}
 						{...invalid(form?.errors, "direction")}
 					>
 						<option value="OUT">Egreso (resta stock)</option>
 						<option value="IN">Ingreso (suma stock)</option>
+						<option value="COST">Solo corregir el costo</option>
 					</select>
 					<FieldError errors={form?.errors} name="direction" />
 				</div>
-				<div class="space-y-2">
-					<Label for="quantity">Cantidad *</Label>
-					<Input id="quantity" name="quantity" type="number" min="1" step="1" value={form?.values?.quantity ?? ""} placeholder="Ej: 5" required {...invalid(form?.errors, "quantity")} />
-					<FieldError errors={form?.errors} name="quantity" />
-				</div>
+				{#if direction !== "COST"}
+					<div class="space-y-2">
+						<Label for="quantity">Cantidad *</Label>
+						<Input id="quantity" name="quantity" type="number" min="1" step="1" value={form?.values?.quantity ?? ""} placeholder="Ej: 5" required {...invalid(form?.errors, "quantity")} />
+						<FieldError errors={form?.errors} name="quantity" />
+					</div>
+				{/if}
 			</div>
 
 			<div class="space-y-2">

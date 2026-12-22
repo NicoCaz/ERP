@@ -29,11 +29,26 @@ Todo por `load` + form actions del backoffice. **No hay endpoints REST de invent
 | Pantalla | Ruta | Qué hace |
 |---|---|---|
 | Stock actual | `/inventario` | Producto, stock, WAC, estado, total valorizado |
-| Ajuste manual | `/inventario/ajuste` | Corregir stock físico (y `setAvgCost`) |
+| Contar stock | `/inventario/conteo` | Conteo rápido: una cantidad por producto, lo más vendido primero |
+| Ajuste manual | `/inventario/ajuste` | Roturas, vencidos y faltantes, o corregir solo el costo (`setAvgCost`) |
 | Compras | `/inventario/compras` | Historial de ingresos |
 | Nueva compra | `/inventario/compras/nuevo` | Ingreso de mercadería con costo |
 | Movimientos | `/inventario/movimientos` | Audit trail completo |
 | Valorizado | `/inventario/valorizado` | Stock × costo y stock × precio |
+
+### Sin cargar ≠ sin stock
+
+Un producto sin fila en `Inventory` nunca tuvo stock cargado: su stock es desconocido, no cero.
+Stock Actual, Reposición y el Dashboard lo muestran como "Sin cargar" y no lo cuentan como crítico.
+`/inventario?estado=` filtra por `sin-cargar`, `sin-stock` o `bajo`.
+
+### Conteo rápido
+
+- "Falta contar" lista lo nunca cargado y lo que se siguió vendiendo después de llegar a cero,
+  ordenado por cantidad de ventas en 30 días (`src/lib/stock-count.ts`).
+- Guardar fija el stock en lo contado (movimiento `ADJUSTMENT`, referencia "Conteo de stock").
+  Contar 0, o lo mismo que decía el sistema, también queda registrado.
+- Un campo vacío nunca se toma como 0.
 
 ### Sugerencias de reposición
 

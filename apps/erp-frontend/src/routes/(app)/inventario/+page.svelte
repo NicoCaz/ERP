@@ -5,6 +5,8 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import PackageIcon from "@lucide/svelte/icons/package";
+	import ClipboardCheckIcon from "@lucide/svelte/icons/clipboard-check";
+	import { page } from "$app/state";
 	import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
 	import Pagination from "$lib/components/pagination.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
@@ -19,6 +21,21 @@
 	let totalValorizado = $derived(
 		data.inventory.reduce((sum, item) => sum + item.quantity * Number(item.avgCost), 0)
 	);
+
+	const STATES = $derived([
+		{ key: "", label: "Todos", count: data.counts.all },
+		{ key: "sin-cargar", label: "Sin cargar", count: data.counts.uncounted },
+		{ key: "sin-stock", label: "Sin stock", count: data.counts.empty },
+		{ key: "bajo", label: "Stock bajo", count: data.counts.low }
+	]);
+
+	function stateHref(key: string) {
+		const params = new URLSearchParams(page.url.searchParams);
+		params.delete("page");
+		if (key) params.set("estado", key);
+		else params.delete("estado");
+		return `/inventario?${params}`;
+	}
 </script>
 
 <PageHeader title="Inventario" description="Consulta el stock disponible y el costo promedio de tu mercadería." class="mb-4">
@@ -30,7 +47,11 @@
 		<Button href="/inventario/valorizado" variant="outline">
 			Valorizado
 		</Button>
-		<Button href="/inventario/ajuste" variant="secondary">
+		<Button href="/inventario/conteo" variant="secondary">
+			<ClipboardCheckIcon class="mr-2 h-4 w-4" />
+			Contar Stock
+		</Button>
+		<Button href="/inventario/ajuste" variant="outline">
 			<PackageIcon class="mr-2 h-4 w-4" />
 			Ajuste Manual
 		</Button>
@@ -41,7 +62,15 @@
 	</div>
 </PageHeader>
 
-<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" />
+<SearchForm placeholder="Buscar por nombre o código..." total={data.total} noun="producto" preserveParams={["estado"]} />
+
+<nav class="mb-4 flex flex-wrap gap-2" aria-label="Filtrar por estado">
+	{#each STATES as s (s.key)}
+		<Button href={stateHref(s.key)} size="sm" variant={data.state === s.key ? "default" : "outline"} aria-current={data.state === s.key ? "true" : undefined}>
+			{s.label} <span class="ml-1.5 tabular-nums opacity-70">{s.count}</span>
+		</Button>
+	{/each}
+</nav>
 
 <div class="rounded-md border bg-card">
 	<Table.Root class="tabular-nums">
@@ -75,8 +104,12 @@
 					<Table.Cell class="font-medium font-mono text-sm">{item.product.sku || '—'}</Table.Cell>
 					<Table.Cell>{item.product.name}</Table.Cell>
 					<Table.Cell class="text-right font-bold">
-						{item.quantity} 
-						<span class="text-xs font-normal text-muted-foreground ml-1">{item.product.unitLabel}</span>
+						{#if item.counted}
+							{item.quantity}
+							<span class="text-xs font-normal text-muted-foreground ml-1">{item.product.unitLabel}</span>
+						{:else}
+							<span class="font-normal text-muted-foreground">—</span>
+						{/if}
 					</Table.Cell>
 					<Table.Cell class="text-right">
 						{formatMoney(item.avgCost)}{#if item.costEstimated}<EstimatedBadge />{/if}
@@ -85,7 +118,11 @@
 						{formatMoney(item.quantity * Number(item.avgCost))}
 					</Table.Cell>
 					<Table.Cell class="text-right">
-						{#if item.quantity <= 0}
+						{#if !item.product.isStockManaged}
+							<span class="text-xs text-muted-foreground">No lleva stock</span>
+						{:else if !item.counted}
+							<a href="/inventario/conteo?q={encodeURIComponent(item.product.name.trim())}" class="text-sm font-medium underline underline-offset-4">Sin cargar · Contar</a>
+						{:else if item.quantity <= 0}
 							<Badge variant="destructive">Sin Stock</Badge>
 						{:else if item.product.minStock > 0 && item.quantity < item.product.minStock}
 							<Badge variant="destructive" class="bg-red-600 text-white">Bajo mínimo</Badge>

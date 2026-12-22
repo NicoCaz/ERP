@@ -26,7 +26,7 @@
 
 	function exportSuggestions() {
 		const lines = suggestions.map((item) =>
-			`${item.name}${item.sku ? ` (${item.sku})` : ''} · ${item.suggested} × ${item.unitLabel}`
+			`${item.name}${item.sku ? ` (${item.sku})` : ''} · ${item.suggested} × ${item.unitLabel}${item.counted ? '' : ' (stock sin cargar: revisar)'}`
 		);
 		const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }));
 		const link = document.createElement('a');
@@ -48,7 +48,7 @@
 </PageHeader>
 
 <p class="mb-3 text-sm text-muted-foreground">
-	La estimación usa el stock registrado. Confirmá las existencias antes de hacer el pedido.
+	La estimación usa el stock registrado. Si un producto figura "Sin cargar", contalo antes de pedir: la cantidad sugerida supone que no queda ninguno.
 </p>
 
 <SearchForm placeholder="Buscar producto o SKU..." total={rows.length} noun="producto" />
@@ -71,10 +71,10 @@
 						<div class="font-medium">{item.name}</div>
 						<div class="text-xs text-muted-foreground">{item.sku ?? item.unitLabel}</div>
 					</Table.Cell>
-					<Table.Cell class="text-right">{formatNumber.format(item.stock)}</Table.Cell>
+					<Table.Cell class="text-right">{#if item.counted}{formatNumber.format(item.stock)}{:else}<a href="/inventario/conteo?q={encodeURIComponent(item.name.trim())}" class="underline underline-offset-4">Sin cargar</a>{/if}</Table.Cell>
 					<Table.Cell class="text-right">{formatNumber.format(item.sold)}</Table.Cell>
 					<Table.Cell class="text-right">
-						{item.coverageDays === null ? 'Sin ventas' : formatNumber.format(item.coverageDays)}
+						{!item.counted ? '—' : item.coverageDays === null ? 'Sin ventas' : formatNumber.format(item.coverageDays)}
 					</Table.Cell>
 					<Table.Cell class="text-right font-medium">{formatNumber.format(item.suggested)}</Table.Cell>
 				</Table.Row>

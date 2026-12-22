@@ -92,8 +92,12 @@
 			<section class="rounded-lg border bg-card p-4">
 				<h2 class="font-semibold">Stock crítico</h2>
 				<p class="mt-2 text-2xl font-semibold tabular-nums">{data.criticalStockCount} <span class="text-sm font-normal text-muted-foreground">productos</span></p>
-				<p class="mt-1 text-xs text-muted-foreground">Productos activos en el mínimo o sin stock.</p>
-				<Button variant="outline" class="mt-4 w-full" href="/inventario">Revisar inventario</Button>
+				<p class="mt-1 text-xs text-muted-foreground">En el mínimo o sin stock.</p>
+				<Button variant="outline" class="mt-4 w-full" href="/inventario?order=status">Revisar inventario</Button>
+				{#if data.uncountedStockCount > 0}
+					<p class="mt-4 text-sm">Hay <strong class="tabular-nums">{data.uncountedStockCount}</strong> productos con stock sin cargar.</p>
+					<Button class="mt-2 w-full" href="/inventario/conteo">Contar stock</Button>
+				{/if}
 			</section>
 		</div>
 	</div>

@@ -89,6 +89,7 @@
 					icon: BoxesIcon,
 					items: [
 						{ title: "Stock Actual", url: "/inventario" },
+						{ title: "Contar Stock", url: "/inventario/conteo" },
 						{ title: "Ingreso de Mercadería", url: "/inventario/compras" },
 						{ title: "Ajuste Manual", url: "/inventario/ajuste" },
 						{ title: "Movimientos", url: "/inventario/movimientos" },
