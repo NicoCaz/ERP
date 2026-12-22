@@ -71,7 +71,7 @@ Los dos primeros reciben `tx` porque corren dentro de la transacción de una ven
 ```ts
 decrementStock(tx, items, reference?, userId?)   // venta: valida stock + locking
 incrementStock(tx, items, type, reference?, userId?) // compra/producción/devolución: recalcula WAC
-getAvgCost(tx, productId)
+getSaleCost(tx, productId)                        // costo a guardar en la venta: real, o estimado
 ```
 
 El resto abre su propia transacción:
@@ -134,7 +134,24 @@ Redondeado a 2 decimales. Con `stockActual <= 0` el WAC pasa a ser directamente
 el `unitCost` del ingreso: promediar contra un stock en cero o negativo daría
 cualquier cosa.
 
+Si hay stock contado pero sin costo (`avgCost = 0`), el promedio usa el costo
+estimado de ese stock, nunca $0.
+
 Si el producto no tenía fila en `Inventory`, se crea con `version = 0`.
+
+### Costo estimado
+
+`avgCost = 0` significa "costo desconocido". Mientras no haya una compra, el costo
+se estima desde el precio de venta (`lib/estimated-cost.ts` y su gemelo SQL
+`lib/server/estimated-cost.ts`):
+
+- Con precio Mayorista: `mayorista / 1,11`.
+- Sin Mayorista: `precio de la lista por defecto / 1,60`.
+- Sin precio, o producto que no maneja stock: sigue sin costo.
+
+La estimación se calcula al leer y se muestra como "estimado"; nunca se escribe en
+`Inventory.avgCost`. En los reportes, una línea es estimada si se guardó con costo 0
+o si se vendió antes de la primera compra o corrección de costo del producto.
 
 ## Reglas de Negocio
 
@@ -145,7 +162,7 @@ Si el producto no tenía fila en `Inventory`, se crea con `version = 0`.
 5. **Audit trail completo.** Toda mutación deja un `StockMovement`, con `userId` cuando se sabe quién fue.
 6. **Salidas en negativo.** `StockMovement.quantity` es negativa en `SALE`. Sumar la columna da la variación neta.
 7. **El WAC solo se mueve con costo.** Un ingreso sin `unitCost` suma unidades y deja el `avgCost` como estaba.
-8. **`unitCost` congelado en la venta.** `OrderItem.unitCost` guarda el `avgCost` del momento: el margen histórico no se recalcula con el costo de hoy.
+8. **`unitCost` congelado en la venta.** `OrderItem.unitCost` guarda el `avgCost` del momento (o el estimado, si no hay costo real). Solo las ventas viejas guardadas en 0 se estiman con el precio de hoy. Para el resto: el margen histórico no se recalcula con el costo de hoy.
 9. **El ajuste manual exige motivo.** `reference` es obligatorio: es para roturas, vencimientos y diferencias de conteo, nunca para ventas ni compras.
 10. **Sin lotes ni FIFO.** Se descartó por complejidad; el WAC alcanza para el margen.
 11. **Cantidades enteras.** Sin venta por peso.

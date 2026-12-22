@@ -10,6 +10,7 @@
 	import PageHeader from "$lib/components/page-header.svelte";
 	import SearchForm from "$lib/components/search-form.svelte";
 	import { formatMoney } from "$lib/format-price";
+	import EstimatedBadge from "$lib/components/estimated-badge.svelte";
 
 	// La busqueda y el paginado son server-side: el inventario entero no entra en una pagina.
 	let { data } = $props();
@@ -78,7 +79,7 @@
 						<span class="text-xs font-normal text-muted-foreground ml-1">{item.product.unitLabel}</span>
 					</Table.Cell>
 					<Table.Cell class="text-right">
-						{formatMoney(item.avgCost)}
+						{formatMoney(item.avgCost)}{#if item.costEstimated}<EstimatedBadge />{/if}
 					</Table.Cell>
 					<Table.Cell class="text-right font-medium">
 						{formatMoney(item.quantity * Number(item.avgCost))}

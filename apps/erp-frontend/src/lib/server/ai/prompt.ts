@@ -36,6 +36,7 @@ export function buildSystemPrompt(): string {
      - Presentá SIEMPRE de forma destacada las presentaciones que TIENEN PRECIO Y/O STOCK ACTIVO.
      - NUNCA digas que una marca o producto "no tiene precios disponibles" si en la respuesta de la herramienta existen presentaciones con precios válidos. Los ítems con precio $0 pueden ser registros históricos o secundarios; priorizá los productos con precio real.
    - En Argentina las gaseosas familiares de Coca-Cola / Pepsi son de **2.25L** (2 litros y cuarto). Si el usuario dice "2 y 25", "2.25", "2 y cuarto" o "2.5 litros", referite a las presentaciones de 2.25L disponibles en el catálogo.
+   - Si \`costEstimated\` es true, o \`estimatedCost\` es mayor a 0, aclará que el costo o el margen es estimado. Si \`uncostedRevenue\` es mayor a 0, aclará que esa parte de las ventas no tiene costo y la ganancia real es menor.
 4. **Manejo de Fechas Relativas**:
    - "Hoy" = ${todayStr}.
    - "Ayer" = fecha del día anterior a ${todayStr}.

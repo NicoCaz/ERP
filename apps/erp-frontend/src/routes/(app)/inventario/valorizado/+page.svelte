@@ -5,6 +5,7 @@
 	import Pagination from "$lib/components/pagination.svelte";
 	import SearchForm from "$lib/components/search-form.svelte";
 	import { formatMoney } from "$lib/format-price";
+	import EstimatedBadge from "$lib/components/estimated-badge.svelte";
 
 	let { data } = $props();
 </script>
@@ -37,7 +38,7 @@
 						<div class="text-xs text-muted-foreground font-mono">{item.productSku}</div>
 					</Table.Cell>
 					<Table.Cell class="text-right font-bold">{item.stock}</Table.Cell>
-					<Table.Cell class="text-right">{formatMoney(item.avgCost)}</Table.Cell>
+					<Table.Cell class="text-right">{formatMoney(item.avgCost)}{#if item.costEstimated}<EstimatedBadge />{/if}</Table.Cell>
 					<Table.Cell class="text-right font-medium">{formatMoney(item.stockValue)}</Table.Cell>
 					<Table.Cell class="text-right">{formatMoney(item.salePrice)}</Table.Cell>
 					<Table.Cell class="text-right font-medium">{formatMoney(item.saleValue)}</Table.Cell>

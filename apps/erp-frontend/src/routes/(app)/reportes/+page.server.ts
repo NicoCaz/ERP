@@ -26,6 +26,8 @@ export const load: PageServerLoad = async ({ url }) => {
 		averageTicket: Number(d.averageTicket ?? 0),
 		grossProfit: Number(d.grossProfit ?? 0),
 		marginPercent: Number(d.marginPercent ?? 0),
+		estimatedCost: d.estimatedCost,
+		uncostedRevenue: d.uncostedRevenue,
 		totalMinorista: Number(d.totalMinorista ?? 0),
 		totalMayorista: Number(d.totalMayorista ?? 0),
 		totalCashIn: Number(d.totalCashIn ?? 0),
@@ -72,6 +74,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				unitsSold: p.unitsSold,
 				revenue: Number(p.revenue),
 				cost: Number(p.cost),
+				costEstimated: Boolean(p.costEstimated),
 				grossProfit: Number(p.grossProfit),
 				marginPercent: Number(p.marginPercent),
 			})),
@@ -83,6 +86,8 @@ export const load: PageServerLoad = async ({ url }) => {
 		totalRevenue: Number(r.totalRevenue),
 		totalProfit: Number(r.grossProfit),
 		marginPercent: Number(r.marginPercent),
+		estimatedCost: r.estimatedCost,
+		uncostedRevenue: r.uncostedRevenue,
 		averageTicket: Number(r.averageTicket),
 		totalSales: r.salesCount,
 		byPaymentMethod: r.byPaymentMethod.map((pm) => ({ method: pm.method, total: Number(pm.total), count: pm.count })),
@@ -91,6 +96,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			units: p.unitsSold,
 			revenue: Number(p.revenue),
 			cost: Number(p.cost),
+			costEstimated: p.costEstimated,
 			margin: Number(p.margin)
 		}))
 	};

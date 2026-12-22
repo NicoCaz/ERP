@@ -12,6 +12,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		productSku: row.productSku,
 		stock: row.stock,
 		avgCost: Number(row.avgCost),
+		costEstimated: row.costEstimated,
 		stockValue: Number(row.stockValue),
 		salePrice: Number(row.salePrice),
 		saleValue: Number(row.saleValue)

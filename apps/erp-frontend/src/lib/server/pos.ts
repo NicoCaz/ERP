@@ -292,7 +292,7 @@ export const posService = {
           );
         }
 
-        const unitCost = await inventoryService.getAvgCost(tx, resolvedProductId);
+        const unitCost = await inventoryService.getSaleCost(tx, resolvedProductId);
         const line = {
           product: { id: resolvedProductId },
           productId: resolvedProductId,

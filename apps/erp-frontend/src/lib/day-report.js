@@ -9,7 +9,7 @@
  * @typedef {{ id?: string; name?: string | null; sku?: string | null }} ReportProduct
  * @typedef {{
  *   quantity: number; description?: string | null; subtotal?: string | number;
- *   unitCost?: string | number; unitPrice?: string | number; productId?: string;
+ *   unitCost?: string | number; costEstimated?: boolean; unitPrice?: string | number; productId?: string;
  *   product?: ReportProduct | null;
  * }} ReportItem
  * @typedef {{ method: string; amount: string | number; surcharge: string | number }} ReportPayment
@@ -316,6 +316,9 @@ export function summarizeCajas(sales, sessions = []) {
 
     let totalRevenue = 0;
     let totalCost = 0;
+    // How much of the margin rests on estimated costs, and what was sold with no cost at all.
+    let estimatedCost = 0;
+    let uncostedRevenue = 0;
     /** @type {Record<string, { total: number; count: number }>} */
     const byMethod = {
       CASH: { total: 0, count: 0 },
@@ -330,7 +333,7 @@ export function summarizeCajas(sales, sessions = []) {
     let mayoristaCount = 0;
     let mayoristaTotal = 0;
 
-    /** @type {Map<string, { productId: string; name: string; sku: string | null; unitsSold: number; revenue: number; cost: number }>} */
+    /** @type {Map<string, { productId: string; name: string; sku: string | null; unitsSold: number; revenue: number; cost: number; costEstimated: boolean }>} */
     const productsMap = new Map();
 
     for (const sale of cajaSales) {
@@ -362,6 +365,8 @@ export function summarizeCajas(sales, sessions = []) {
         const unitCost = Number(item.unitCost ?? 0);
         const itemCost = qty * unitCost;
         totalCost += itemCost;
+        if (!(unitCost > 0)) uncostedRevenue += subtotal;
+        else if (item.costEstimated) estimatedCost += itemCost;
 
         const prodId = item.product?.id ?? item.productId ?? item.description ?? 'item';
         const prodName = item.product?.name ?? item.description ?? 'Producto';
@@ -374,10 +379,12 @@ export function summarizeCajas(sales, sessions = []) {
           unitsSold: 0,
           revenue: 0,
           cost: 0,
+          costEstimated: false,
         };
         existing.unitsSold += qty;
         existing.revenue = round2(existing.revenue + subtotal);
         existing.cost = round2(existing.cost + itemCost);
+        if (item.costEstimated && unitCost > 0) existing.costEstimated = true;
         productsMap.set(prodId, existing);
       }
     }
@@ -474,6 +481,8 @@ export function summarizeCajas(sales, sessions = []) {
       totalRevenue,
       grossProfit,
       marginPercent,
+      estimatedCost: round2(estimatedCost),
+      uncostedRevenue: round2(uncostedRevenue),
       averageTicket,
       minorista: {
         count: minoristaCount,
@@ -539,6 +548,8 @@ export function summarizeCajas(sales, sessions = []) {
     totalRevenue,
     grossProfit,
     marginPercent,
+    estimatedCost: round2(cajas.reduce((acc, c) => acc + c.estimatedCost, 0)),
+    uncostedRevenue: round2(cajas.reduce((acc, c) => acc + c.uncostedRevenue, 0)),
     salesCount,
     averageTicket,
     totalMinorista,

@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, lt, lte, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { db, schema, type DB, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
+import { estimatedCostSql } from './estimated-cost';
 import { round2 } from '$lib/utils';
 import { RESTOCK_WINDOW_DAYS, restockEstimate } from '$lib/restock.js';
 import { aggregateStockItems, computeAvailableDeduction } from '$lib/stock-deduction';
@@ -37,6 +38,15 @@ async function lockInventory(tx: Tx, productId: string, create = false) {
   }
   const [row] = await tx.select().from(schema.inventory).where(eq(schema.inventory.productId, productId)).for('update');
   return row;
+}
+
+/** Estimated unit cost from the sale prices; null when it cannot be estimated. */
+async function getEstimatedCost(tx: Tx, productId: string): Promise<number | null> {
+  const [row] = await tx
+    .select({ cost: estimatedCostSql(sql`"Product"."id"`) })
+    .from(schema.products)
+    .where(eq(schema.products.id, productId));
+  return row?.cost ? Number(row.cost) : null;
 }
 
 /** Sets avgCost and logs a COST_CORRECTION movement. Run inside db.transaction. */
@@ -123,6 +133,8 @@ export const inventoryService = {
         if (currentQty <= 0) {
           avgCost = cost;
         } else {
+          // Stock counted without a cost: average with its estimate, never with 0.
+          if (!(avgCost > 0)) avgCost = (await getEstimatedCost(tx, item.productId)) ?? cost;
           // WAC = (stockActual * avgCostActual + cantidadComprada * unitCost) / (stockActual + cantidadComprada)
           avgCost = round2((avgCost * currentQty + cost * item.quantity) / (currentQty + item.quantity));
         }
@@ -145,8 +157,10 @@ export const inventoryService = {
     }
   },
 
-  async getAvgCost(tx: Tx, productId: string): Promise<number> {
-    return Number((await get(tx, productId))?.avgCost ?? 0);
+  /** Cost to save on a sale: the real average, else the estimate, else 0. */
+  async getSaleCost(tx: Tx, productId: string): Promise<number> {
+    const avgCost = Number((await get(tx, productId))?.avgCost ?? 0);
+    return avgCost > 0 ? avgCost : ((await getEstimatedCost(tx, productId)) ?? 0);
   },
 
   async setAvgCost(productId: string, data: { avgCost: number; reason: string }, userId?: string) {
@@ -162,10 +176,10 @@ export const inventoryService = {
     });
   },
 
-  /** Stock and avgCost per product, for pickers that project WAC without loading the catalog. */
+  /** Stock and cost (estimated when unknown) per product, for pickers that project WAC without loading the catalog. */
   async getStockLevels() {
     return db
-      .select({ productId: schema.inventory.productId, quantity: schema.inventory.quantity, avgCost: schema.inventory.avgCost })
+      .select({ productId: schema.inventory.productId, quantity: schema.inventory.quantity, avgCost: sql<string>`coalesce(nullif("Inventory"."avgCost", 0), ${estimatedCostSql(sql`"Inventory"."productId"`)}, 0)` })
       .from(schema.inventory);
   },
 
@@ -232,7 +246,8 @@ export const inventoryService = {
     const where = and(...conditions);
 
     const qty = sql`coalesce(${inventory.quantity}, 0)`;
-    const cost = sql`coalesce(${inventory.avgCost}, 0)`;
+    const estimate = estimatedCostSql(sql`"Product"."id"`);
+    const cost = sql<string>`coalesce(nullif(${inventory.avgCost}, 0), ${estimate}, 0)`;
     // `?order=` whitelist; anything else sorts by name. `status` mirrors the page's stock badges.
     const sorts: Record<string, AnyColumn | SQL> = {
       sku: products.sku,
@@ -244,7 +259,7 @@ export const inventoryService = {
     const by = Object.hasOwn(sorts, order) ? sorts[order] : products.name;
 
     const rows = await db
-      .select({ product: products, inventory })
+      .select({ product: products, inventory, cost })
       .from(products)
       .leftJoin(inventory, eq(inventory.productId, products.id))
       .where(where)
@@ -253,11 +268,12 @@ export const inventoryService = {
       .offset(offset);
     const total = await db.$count(products, where);
 
-    const data = rows.map(({ inventory: inv, product }) => ({
+    const data = rows.map(({ inventory: inv, product, cost: unitCost }) => ({
       id: inv?.id ?? product.id,
       productId: product.id,
       quantity: inv?.quantity ?? 0,
-      avgCost: inv?.avgCost ?? '0',
+      avgCost: unitCost,
+      costEstimated: Number(unitCost) > 0 && !(Number(inv?.avgCost ?? 0) > 0),
       version: inv?.version ?? 0,
       product,
     }));
@@ -343,13 +359,15 @@ export const inventoryService = {
     // ordered by id; 0 when missing. Literal identifiers: the totals query is single-table.
     const tierFilter = defaultTier ? sql`and "ProductPrice"."priceTierId" = ${defaultTier.id}` : sql``;
     const salePrice = sql`coalesce((select "ProductPrice"."price" from ${schema.productPrices} where "ProductPrice"."productId" = "Inventory"."productId" ${tierFilter} order by "ProductPrice"."id" limit 1), 0)`;
-    const stockValue = sql`${inventory.quantity} * ${inventory.avgCost}`;
+    const estimate = estimatedCostSql(sql`"Inventory"."productId"`);
+    const cost = sql<string>`coalesce(nullif("Inventory"."avgCost", 0), ${estimate}, 0)`;
+    const stockValue = sql`${inventory.quantity} * ${cost}`;
 
     // `?order=` whitelist; anything else sorts by stock value (highest first by default).
     const sorts: Record<string, AnyColumn | SQL> = {
       name: products.name,
       stock: inventory.quantity,
-      avgCost: inventory.avgCost,
+      avgCost: cost,
       salePrice,
       saleValue: sql`${inventory.quantity} * ${salePrice}`,
     };
@@ -361,7 +379,8 @@ export const inventoryService = {
         productName: products.name,
         productSku: products.sku,
         quantity: inventory.quantity,
-        avgCost: inventory.avgCost,
+        avgCost: cost,
+        costEstimated: sql<boolean>`("Inventory"."avgCost" = 0 and ${cost} > 0)`,
         salePrice: sql<string>`${salePrice}`,
       })
       .from(inventory)
@@ -388,6 +407,7 @@ export const inventoryService = {
         productSku: inv.productSku ?? '',
         stock: inv.quantity,
         avgCost: Number(inv.avgCost).toFixed(2),
+        costEstimated: inv.costEstimated,
         stockValue: (Number(inv.avgCost) * inv.quantity).toFixed(2),
         salePrice: sellPrice.toFixed(2),
         saleValue: (sellPrice * inv.quantity).toFixed(2),

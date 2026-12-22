@@ -294,7 +294,7 @@ export const orderService = {
         if (!Number.isFinite(resolved) || round2(resolved) <= 0 || !hasExactCents(resolved)) throw InvalidUnitPriceError();
 
         const unitPrice = round2(resolved);
-        const unitCost = await inventoryService.getAvgCost(tx, item.productId);
+        const unitCost = await inventoryService.getSaleCost(tx, item.productId);
 
         resolvedItems.push({
           productId: item.productId,

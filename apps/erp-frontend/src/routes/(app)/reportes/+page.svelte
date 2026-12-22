@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EstimatedBadge from '$lib/components/estimated-badge.svelte';
 	import * as Table from "$lib/components/ui/table/index.js";
 	import * as Card from "$lib/components/ui/card/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
@@ -110,7 +111,7 @@
 		rows.push('');
 
 		rows.push('--- PRODUCTOS FACTURADOS POR CAJA (DÍA) ---');
-		rows.push('Caja,Producto,SKU,Unidades,Facturado,Costo Est.,Margen %,Margen $');
+		rows.push('Caja,Producto,SKU,Unidades,Facturado,Costo Est.,Margen %,Margen $,Costo estimado');
 		for (const c of data.dailyBreakdown.cajas) {
 			for (const p of c.products) {
 				rows.push([
@@ -121,7 +122,8 @@
 					p.revenue,
 					p.cost,
 					p.marginPercent,
-					p.grossProfit
+					p.grossProfit,
+					p.costEstimated ? 'Sí' : 'No'
 				].join(','));
 			}
 		}
@@ -131,6 +133,8 @@
 		rows.push(`Ingresos,${data.report.totalRevenue}`);
 		rows.push(`Ganancia,${data.report.totalProfit}`);
 		rows.push(`Margen %,${data.report.marginPercent}`);
+		rows.push(`Costo estimado a partir del precio,${data.report.estimatedCost}`);
+		rows.push(`Ventas sin costo conocido,${data.report.uncostedRevenue}`);
 		rows.push(`Ticket Promedio,${data.report.averageTicket}`);
 		rows.push(`Cantidad de Ventas,${data.report.totalSales}`);
 		rows.push('');
@@ -141,9 +145,9 @@
 		}
 		rows.push('');
 
-		rows.push('Top Productos (Período),Unidades,Ingresos,Costo,Margen');
+		rows.push('Top Productos (Período),Unidades,Ingresos,Costo,Margen,Costo estimado');
 		for (const p of data.report.topProducts) {
-			rows.push(`"${p.name.replace(/"/g, '""')}",${p.units},${p.revenue},${p.cost},${p.margin}`);
+			rows.push(`"${p.name.replace(/"/g, '""')}",${p.units},${p.revenue},${p.cost},${p.margin},${p.costEstimated ? 'Sí' : 'No'}`);
 		}
 
 		const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -155,6 +159,15 @@
 		URL.revokeObjectURL(url);
 	}
 </script>
+
+{#snippet costNote(r: { estimatedCost: number; uncostedRevenue: number })}
+	{#if r.estimatedCost > 0 || r.uncostedRevenue > 0}
+		<p class="text-xs text-muted-foreground">
+			{#if r.estimatedCost > 0}{formatMoney(r.estimatedCost)} del costo es estimado a partir del precio de venta.{/if}
+			{#if r.uncostedRevenue > 0}Hay {formatMoney(r.uncostedRevenue)} vendidos sin costo conocido: la ganancia real es menor.{/if}
+		</p>
+	{/if}
+{/snippet}
 
 <PageHeader title="Análisis y Reportes" description="Desglose por caja, tipo de venta, medios de cobro y arqueo diario." class="mb-4">
 	<Button onclick={exportCSV} variant="outline">
@@ -198,6 +211,8 @@
 			</Card.Root>
 		{/each}
 	</div>
+
+	{@render costNote(data.dailyBreakdown)}
 
 	<SearchForm placeholder="Buscar producto o medio de pago..." total={resultCount} noun="resultado" preserveParams={["day", "from", "to"]} />
 
@@ -381,7 +396,7 @@
 											</Table.Cell>
 											<Table.Cell class="text-right font-medium">{p.unitsSold}</Table.Cell>
 											<Table.Cell class="text-right font-bold">{formatMoney(p.revenue)}</Table.Cell>
-											<Table.Cell class="text-right text-muted-foreground">{formatMoney(p.cost)}</Table.Cell>
+											<Table.Cell class="text-right text-muted-foreground">{formatMoney(p.cost)}{#if p.costEstimated}<EstimatedBadge />{/if}</Table.Cell>
 											<Table.Cell class="text-right font-semibold {p.marginPercent > 0 ? 'text-emerald-600' : 'text-foreground'}">
 												{p.marginPercent.toFixed(1)}%
 											</Table.Cell>
@@ -438,6 +453,8 @@
 		{/each}
 	</div>
 
+	{@render costNote(data.report)}
+
 	<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 		<div>
 			<h3 class="text-sm font-semibold mb-3">Cobranzas por Método de Pago (Período)</h3>
@@ -485,7 +502,7 @@
 								<Table.Cell class="font-medium">{product.name}</Table.Cell>
 								<Table.Cell class="text-right">{product.units}</Table.Cell>
 								<Table.Cell class="text-right font-bold">{formatMoney(product.revenue)}</Table.Cell>
-								<Table.Cell class="text-right font-medium {product.margin > 0 ? 'text-emerald-600' : 'text-foreground'}">{product.margin.toFixed(1)}%</Table.Cell>
+								<Table.Cell class="text-right font-medium {product.margin > 0 ? 'text-emerald-600' : 'text-foreground'}">{product.margin.toFixed(1)}%{#if product.costEstimated}<EstimatedBadge />{/if}</Table.Cell>
 							</Table.Row>
 						{:else}
 							<Table.Row>

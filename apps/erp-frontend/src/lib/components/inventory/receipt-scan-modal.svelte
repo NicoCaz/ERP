@@ -17,6 +17,7 @@
 	import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
 	import EntityCombobox, { toProductItems } from "$lib/components/entity-combobox.svelte";
 	import { formatMoney } from "$lib/format-price";
+	import { estimateCost } from "$lib/estimated-cost";
 
 	let {
 		open = $bindable(false),
@@ -175,12 +176,13 @@
 		if (!prod) return null;
 
 		const stockActual = prod.inventory?.quantity ?? 0;
-		const wacActual = Number(prod.inventory?.avgCost ?? 0);
+		// Same rule as the server: unknown cost averages with its estimate.
+		const wacActual = Number(prod.inventory?.avgCost ?? 0) || (estimateCost(prod.prices) ?? 0);
 		const qty = Number(quantity) || 0;
 		const cost = Number(unitCost) || 0;
 
 		let nuevoWac = cost;
-		if (stockActual > 0 && qty > 0) {
+		if (stockActual > 0 && qty > 0 && wacActual > 0) {
 			nuevoWac = Math.round(((stockActual * wacActual + qty * cost) / (stockActual + qty)) * 100) / 100;
 		}
 

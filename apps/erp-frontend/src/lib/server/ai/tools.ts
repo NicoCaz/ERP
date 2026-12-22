@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
 import { reportsService } from '$lib/server/reports';
+import { inventoryService } from '$lib/server/inventory';
+import { estimateCost } from '$lib/estimated-cost';
 import { argentineDayRangeUtc, todayInArgentina } from '$lib/pos-invoicing';
 import { expenseCivilDay, validateToolArgs } from '$lib/ai-guards';
 import { round2 } from '$lib/utils';
@@ -194,6 +196,13 @@ export function parseSearchTokens(raw: string): string[] {
   return text.split(/\s+/).map((t) => t.trim()).filter((t) => t.length > 1 && !stopWords.has(t));
 }
 
+/** Real average cost, else the estimate from the sale prices (flagged so the model says so). */
+function productCost(avgCost: unknown, prices: Parameters<typeof estimateCost>[0]) {
+  const real = Number(avgCost ?? 0);
+  const unitCost = real > 0 ? real : (estimateCost(prices) ?? 0);
+  return { unitCost, costEstimated: !(real > 0) && unitCost > 0 };
+}
+
 export async function executeTool(name: string, rawArgs: unknown): Promise<any> {
   const validated = validateToolArgs(name, rawArgs);
   if (!validated.ok) throw new Error('Parámetros inválidos');
@@ -259,6 +268,8 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
         totalCost: Number(summary.totalCost),
         grossProfit: Number(summary.grossProfit),
         marginPercent: `${summary.marginPercent}%`,
+        estimatedCost: summary.estimatedCost,
+        uncostedRevenue: summary.uncostedRevenue,
         averageTicket: Number(summary.averageTicket),
         salesCount: summary.salesCount,
         byPaymentMethod: summary.byPaymentMethod,
@@ -282,6 +293,7 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
           product: {
             with: {
               category: { columns: { name: true } },
+              prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
             },
           },
         },
@@ -317,7 +329,7 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
           category: inv.product.category?.name ?? 'Sin categoría',
           currentStock: inv.quantity,
           minStock: inv.product.minStock ?? 0,
-          unitCost: Number(inv.avgCost),
+          ...productCost(inv.avgCost, inv.product.prices),
           isLowStock: inv.quantity <= (inv.product.minStock ?? 0),
           isZeroStock: inv.quantity <= 0,
         })),
@@ -394,7 +406,7 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
 
         const defaultPriceObj = prices.find((pr: any) => pr.isDefault) ?? prices[0];
         const currentStock = p.inventory?.quantity ?? 0;
-        const unitCostNum = Number(p.inventory?.avgCost ?? 0);
+        const { unitCost: unitCostNum, costEstimated } = productCost(p.inventory?.avgCost, p.prices);
         const hasValidPrice = prices.some((pr: any) => pr.price > 0);
 
         return {
@@ -409,6 +421,7 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
           stock: currentStock,
           minStock: p.minStock ?? 0,
           unitCost: unitCostNum,
+          costEstimated,
           unitCostFormatted: `$${unitCostNum.toLocaleString('es-AR')}`,
         };
       });
@@ -534,7 +547,7 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
     case 'get_business_overview': {
       const today = argentineDayRangeUtc(todayInArgentina());
 
-      const [totalClients, totalProducts, todayOrders, [stock]] = await Promise.all([
+      const [totalClients, totalProducts, todayOrders, [stock], valued] = await Promise.all([
         db.$count(schema.clients),
         db.$count(schema.products),
         db.query.orders.findMany({
@@ -547,11 +560,11 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
         }),
         db
           .select({
-            valuation: sql<string>`coalesce(sum(${schema.inventory.quantity} * ${schema.inventory.avgCost}), 0)`,
             lowStock: sql<number>`count(*) filter (where ${schema.inventory.quantity} <= coalesce(${schema.products.minStock}, 0))`.mapWith(Number),
           })
           .from(schema.inventory)
           .leftJoin(schema.products, eq(schema.inventory.productId, schema.products.id)),
+        inventoryService.getValuedInventory({ limit: 1 }),
       ]);
 
       const todaySales = todayOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
@@ -561,7 +574,7 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
         totalProducts,
         todaySales: round2(todaySales),
         todayOrdersCount: todayOrders.length,
-        totalInventoryValuation: round2(Number(stock.valuation)),
+        totalInventoryValuation: Number(valued.totalCostValue),
         lowStockProductsCount: stock.lowStock,
       };
     }
