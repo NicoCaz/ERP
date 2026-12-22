@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { requestKeyFor, type RequestKey } from '$lib/checkout-guards';
 	import { validateDebtCollectionAmount, type DebtPaymentMethod } from '$lib/pos-debt';
@@ -18,7 +19,12 @@
 	let picked = $state<DebtClient | null>(null);
 	const client = $derived(selected ?? picked);
 	let amount = $state('');
-	let method = $state<DebtPaymentMethod>('CASH');
+	// An unconfirmed collection reopens with its method: retrying it with another one would get a new key and collect twice.
+	const methodFor = (next?: DebtClient | null): DebtPaymentMethod => {
+		const pending = requestKey ? JSON.parse(requestKey.signature) : null;
+		return pending && pending.clientId === next?.id ? pending.method : 'CASH';
+	};
+	let method = $state<DebtPaymentMethod>(untrack(() => methodFor(selected)));
 	const methodLabel = $derived(method === 'QR' ? 'con QR' : 'en efectivo');
 	let saving = $state(false);
 	let error = $state('');
@@ -60,7 +66,7 @@
 					{#if selected}
 						<p class="rounded-lg bg-blue-50 p-3 font-medium text-blue-900">{selected.name} · Debe {formatMoney(selected.balance)}</p>
 					{:else}
-						<DebtClientPicker collecting bind:client={() => picked, (next) => { picked = next; amount = ''; error = ''; }} />
+						<DebtClientPicker collecting bind:client={() => picked, (next) => { picked = next; amount = ''; method = methodFor(next); error = ''; }} />
 					{/if}
 					{#if client}
 						<div role="group" aria-label="Medio de pago" class="flex gap-1 rounded-lg bg-gray-100 p-1">

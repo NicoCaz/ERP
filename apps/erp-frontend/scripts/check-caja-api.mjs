@@ -111,7 +111,7 @@ try {
     assert.equal(calls, 1, 'no se reintenta un cobro automáticamente');
   }
   globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
-  await assert.rejects(() => cajaApi('/pos/debts', {}), /mismo cliente e importe/);
+  await assert.rejects(() => cajaApi('/pos/debts', {}), /mismo cliente, importe y medio de pago/);
   const redirected = new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } });
   Object.defineProperties(redirected, {
     redirected: { value: true }, url: { value: 'https://caja.sededebebidas.com.ar/caja/login' }

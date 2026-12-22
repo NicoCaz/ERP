@@ -1,5 +1,5 @@
 const UNCONFIRMED = 'No se confirmó la respuesta del servidor. Revisá los tickets/ventas antes de reintentar.';
-const DEBT_UNCONFIRMED = 'No se confirmó el cobro. Reintentá con el mismo cliente e importe para no duplicarlo.';
+const DEBT_UNCONFIRMED = 'No se confirmó el cobro. Reintentá con el mismo cliente, importe y medio de pago para no duplicarlo.';
 
 /** Timeout or dropped connection, while sending or while reading the body: the sale may have been booked anyway. */
 function isNetworkFailure(err: unknown): boolean {
