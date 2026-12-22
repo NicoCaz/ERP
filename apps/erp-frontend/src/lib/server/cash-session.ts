@@ -10,6 +10,7 @@ import {
   computeSessionExpectedCash,
   matchesDebtCollectionReplay,
   type DebtCollectionReplayTarget,
+  type DebtPaymentMethod,
   type PersistedDebtCollection,
 } from '$lib/pos-debt';
 import { round2 } from '$lib/utils';
@@ -88,7 +89,7 @@ async function sessionCashTotals(tx: Tx, sessionId: string) {
     .select({ total: sql<string>`coalesce(sum(${schema.cashMovements.amount}), 0)` })
     .from(schema.cashMovements)
     .where(and(eq(schema.cashMovements.cashSessionId, sessionId), eq(schema.cashMovements.status, 'ACTIVE')));
-  const totalDebtCollected = await ledgerService.getSessionDebtCollected(tx, sessionId);
+  const { cash: totalDebtCollected } = await ledgerService.getSessionDebtCollected(tx, sessionId);
   return {
     totalCash: Number(cashPaid?.total ?? 0),
     totalDebtCollected,
@@ -285,8 +286,8 @@ export const cashSessionService = {
   },
 
   /**
-   * Cobro posterior de deuda en efectivo dentro de una sesión LOCAL abierta.
-   * No crea ninguna Order ni Payment: solo impacta cuenta corriente y totalDebtCollected/expectedCash.
+   * Cobro posterior de deuda (efectivo o QR) dentro de una sesión LOCAL abierta.
+   * No crea ninguna Order ni Payment: solo impacta cuenta corriente y, si es efectivo, totalDebtCollected/expectedCash.
    */
   async collectDebt(
     userId: string,
@@ -296,6 +297,7 @@ export const cashSessionService = {
       cajaNumber?: number;
       sessionId: string;
       clientRequestId: string;
+      method: DebtPaymentMethod;
     },
   ): Promise<{ balance: number }> {
     if (!isUuid(data.clientId)) throw new BusinessError('Elegí un cliente válido.', 400, 'INVALID_CLIENT_ID');
@@ -316,6 +318,7 @@ export const cashSessionService = {
       amount: data.amount,
       sessionId: data.sessionId,
       cajaNumber,
+      method: data.method,
     };
 
     const preExisting = await ledgerService.findByClientRequestId(db, data.clientRequestId);
@@ -344,13 +347,14 @@ export const cashSessionService = {
           throw CashSessionMismatchError('cobrar la deuda');
         }
 
-        return ledgerService.collectCashDebtTx(tx, {
+        return ledgerService.collectDebtTx(tx, {
           clientId: data.clientId,
           amount: data.amount,
           sessionId: locked.id,
           cajaNumber,
           userId,
           clientRequestId: data.clientRequestId,
+          method: data.method,
         });
       });
     } catch (err) {
@@ -469,7 +473,7 @@ export const cashSessionService = {
     const byMethod = Object.fromEntries(paid.map((p) => [p.method, Number(p.total)]));
 
     const cm = schema.containerMovements;
-    const [movements, activeEmployees, totalDebtCollected, containerTotals] = await Promise.all([
+    const [movements, activeEmployees, { cash: totalDebtCollected, qr: totalDebtQr }, containerTotals] = await Promise.all([
       db.query.cashMovements.findMany({
         where: eq(schema.cashMovements.cashSessionId, session.id),
         orderBy: desc(schema.cashMovements.createdAt),
@@ -513,6 +517,7 @@ export const cashSessionService = {
       totalTransfer,
       totalAccount,
       totalDebtCollected,
+      totalDebtQr,
       containerMovements: containerTotals.map((c) => ({ ...c, quantity: Number(c.quantity) })),
       totalWithdrawn,
       movements,

@@ -429,6 +429,7 @@ export function summarizeCajas(sales, sessions = []) {
     const lifetimeIds = new Set();
     let lifetimeCash = 0;
     let lifetimeDebt = 0;
+    let lifetimeDebtQr = 0;
     for (const s of cajaSessions) {
       if (typeof s.sessionCashTotal === 'number' && Number.isFinite(s.sessionCashTotal)) {
         lifetimeIds.add(s.id);
@@ -437,6 +438,7 @@ export function summarizeCajas(sales, sessions = []) {
       if (typeof s.sessionDebtCollected === 'number' && Number.isFinite(s.sessionDebtCollected)) {
         lifetimeDebt += s.sessionDebtCollected;
       }
+      lifetimeDebtQr += Number(s.sessionDebtQr ?? 0);
     }
     let dayCash = 0;
     for (const sale of cajaSales) {
@@ -505,6 +507,7 @@ export function summarizeCajas(sales, sessions = []) {
             closingCash: closingCash !== null ? round2(closingCash) : null,
             cashRevenue,
             totalDebtCollected,
+            totalDebtQr: round2(lifetimeDebtQr),
             totalWithdrawn: round2(totalWithdrawn),
             expectedCash,
             difference,

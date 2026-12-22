@@ -194,7 +194,7 @@ const vite = await createServer({
 													}));
 												}
 												if (this._table === schema.accountTransactions) {
-													if (sqlText.includes('false')) return [{ total: '0.00' }];
+													if (sqlText.includes('false')) return [{ cash: '0.00', qr: '0.00' }];
 													if (this._grouped) {
 														const sessionIds = new Set(vals.filter((v) => typeof v === 'string' && v.startsWith('sess-')));
 														const bySession = new Map();
@@ -206,7 +206,8 @@ const vite = await createServer({
 															id,
 															sessionId: id,
 															debt: total.toFixed(2),
-															total: total.toFixed(2),
+															cash: total.toFixed(2),
+															qr: '0.00',
 														}));
 													}
 													const [from, to] = dates;
@@ -217,7 +218,7 @@ const vite = await createServer({
 															return s && sessionMatchesSource(s, state.currentSource) && t.createdAt >= from && t.createdAt < to;
 														})
 														.reduce((sum, t) => sum + -Number(t.amount), 0);
-													return [{ total: total.toFixed(2) }];
+													return [{ cash: total.toFixed(2), qr: '0.00' }];
 												}
 												return [];
 											}).then(resolve, reject);

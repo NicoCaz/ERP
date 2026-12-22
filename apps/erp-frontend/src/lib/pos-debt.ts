@@ -1,11 +1,13 @@
 /**
- * Reglas puras para cobros de deuda en efectivo desde Caja Local y efectivo esperado
+ * Reglas puras para cobros de deuda (efectivo o QR) desde Caja Local y efectivo esperado
  * de sesion. Sin imports de $env/$app ni DB: corre directo bajo `node --test`.
  */
 import { isValidCashAmount } from './cash-session-guards.ts';
 import { toCents } from './checkout-guards.ts';
 
 export const CONSUMIDOR_FINAL_CUIT = '00000000000';
+
+export type DebtPaymentMethod = 'CASH' | 'QR';
 
 export function isEligibleDebtClient(client: { isActive: boolean; cuit?: string | null }): boolean {
 	return client.isActive && client.cuit !== CONSUMIDOR_FINAL_CUIT;
@@ -84,6 +86,8 @@ export interface PersistedDebtCollection {
 	amount: string | number;
 	balance: string | number;
 	cashSessionId: string | null;
+	/** null = efectivo (cobros anteriores a la columna). */
+	paymentMethod?: string | null;
 	cashSession?: { channel?: string; cajaNumber?: number } | null;
 }
 
@@ -92,6 +96,7 @@ export interface DebtCollectionReplayTarget {
 	amount: number;
 	sessionId: string;
 	cajaNumber: number;
+	method: DebtPaymentMethod;
 }
 
 /** Verifica que un reintento por clientRequestId corresponda exactamente al mismo cobro. */
@@ -102,6 +107,7 @@ export function matchesDebtCollectionReplay(
 	if (existing.type !== 'PAYMENT') return false;
 	if (existing.clientId !== expected.clientId) return false;
 	if (existing.cashSessionId !== expected.sessionId) return false;
+	if ((existing.paymentMethod ?? 'CASH') !== expected.method) return false;
 	if (toCents(Number(existing.amount)) !== -toCents(expected.amount)) return false;
 	if (existing.cashSession) {
 		if (existing.cashSession.channel !== 'LOCAL') return false;

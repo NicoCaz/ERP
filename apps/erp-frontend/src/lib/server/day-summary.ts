@@ -4,6 +4,7 @@ import { db, schema } from '$lib/server/db';
 import { posService } from '$lib/server/pos';
 import { run } from '$lib/server/catalog';
 import { settingsService } from '$lib/server/settings';
+import { debtCollectedSums } from '$lib/server/ledger';
 import { argentineDayRangeUtc, daysBetweenIso, isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
 import { summarizeByDay, summarizeClosings, summarizeDay } from '$lib/day-report';
 
@@ -87,7 +88,7 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 				columns: { type: true, amount: true, description: true, payee: true, createdAt: true },
 			}),
 			db
-				.select({ total: sql<string>`coalesce(sum(-${schema.accountTransactions.amount}), 0)` })
+				.select(debtCollectedSums)
 				.from(schema.accountTransactions)
 				.where(
 					and(
@@ -120,7 +121,7 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 					db
 						.select({
 							id: schema.accountTransactions.cashSessionId,
-							debt: sql<string>`coalesce(sum(-${schema.accountTransactions.amount}), 0)`,
+							debt: debtCollectedSums.cash,
 						})
 						.from(schema.accountTransactions)
 						.where(
@@ -138,7 +139,8 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 		Object.fromEntries(cashRows.filter((r) => r.id).map((r) => [r.id!, Number(r.cash)])),
 		Object.fromEntries(debtRows.filter((r) => r.id).map((r) => [r.id!, Number(r.debt)]))
 	);
-	const totalDebtCollected = Math.round(Number(debtPeriodRows[0]?.total ?? 0) * 100) / 100;
+	const totalDebtCollected = Number(debtPeriodRows[0]?.cash ?? 0);
+	const totalDebtQr = Number(debtPeriodRows[0]?.qr ?? 0);
 
 	// Anulados afuera: el total y el detalle salen de la misma lista.
 	const withdrawals = movements
@@ -165,6 +167,7 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 		summary: summarizeDay(sales),
 		byDay: summarizeByDay(sales),
 		totalDebtCollected,
+		totalDebtQr,
 		withdrawn: Math.round(withdrawn * 100) / 100,
 		withdrawals,
 		closings,

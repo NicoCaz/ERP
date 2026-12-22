@@ -207,6 +207,8 @@ export const accountTransactions = pgTable("AccountTransaction", {
   clientRequestId: text("clientRequestId"),
   /** Clave estable por fila de origen de una importación; única entre clientes. */
   importKey: text("importKey"),
+  /** Medio de un cobro de deuda (CASH o QR); null = efectivo, anterior a esta columna. */
+  paymentMethod: paymentMethodEnum("paymentMethod"),
   ...timestamps,
 });
 

@@ -87,7 +87,7 @@
 		rows.push('');
 
 		rows.push('--- RESUMEN DEL DÍA POR CAJA ---');
-		rows.push('Caja,Total Facturado,Operaciones,Ticket Promedio,Margen %,Margen $,Minorista $,Mayorista $,Efectivo $,Tarjeta $,QR $,Transferencia $,Cta Cte $,Cobros de deuda del turno $,Diferencia Arqueo $');
+		rows.push('Caja,Total Facturado,Operaciones,Ticket Promedio,Margen %,Margen $,Minorista $,Mayorista $,Efectivo $,Tarjeta $,QR $,Transferencia $,Cta Cte $,Cobros de deuda en efectivo del turno $,Cobros de deuda con QR del turno $,Diferencia Arqueo $');
 		for (const c of data.dailyBreakdown.cajas) {
 			const diff = c.session?.difference != null ? c.session.difference : '';
 			rows.push([
@@ -105,6 +105,7 @@
 				c.byMethod.TRANSFER?.total ?? 0,
 				c.byMethod.ACCOUNT?.total ?? 0,
 				c.session?.totalDebtCollected ?? 0,
+				c.session?.totalDebtQr ?? 0,
 				diff
 			].join(','));
 		}
@@ -347,7 +348,10 @@
 							<div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-muted-foreground pt-1 border-t border-border/40">
 								<div>Apertura: <span class="font-semibold text-foreground">{formatMoney(caja.session.openingCash)}</span></div>
 								<div>Ventas en efectivo del turno: <span class="font-semibold text-foreground">+{formatMoney(caja.session.cashRevenue)}</span></div>
-								<div>Cobros de deuda del turno: <span class="font-semibold text-foreground">+{formatMoney(caja.session.totalDebtCollected)}</span></div>
+								<div>Cobros de deuda en efectivo del turno: <span class="font-semibold text-foreground">+{formatMoney(caja.session.totalDebtCollected)}</span></div>
+								{#if caja.session.totalDebtQr > 0}
+									<div>Cobros de deuda con QR (fuera del efectivo): <span class="font-semibold text-foreground">{formatMoney(caja.session.totalDebtQr)}</span></div>
+								{/if}
 								<div>Retiros/Gastos: <span class="font-semibold text-foreground">-{formatMoney(caja.session.totalWithdrawn)}</span></div>
 								<div>Teórico Esperado: <span class="font-semibold text-foreground">{formatMoney(caja.session.expectedCash)}</span></div>
 								{#if caja.session.closingCash !== null}

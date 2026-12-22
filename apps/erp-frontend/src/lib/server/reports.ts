@@ -4,6 +4,7 @@ import { argentineDayRangeUtc, hasElectronicPayment } from '$lib/pos-invoicing';
 import { round2 } from '$lib/utils';
 import { summarizeCajas } from '$lib/day-report';
 import { costBasis } from './estimated-cost';
+import { debtCollectedSums } from './ledger';
 
 const PAYMENT_METHODS = schema.paymentMethodEnum.enumValues;
 const SEGMENTS = ['GOBIERNO', 'MAYORISTA', 'EFECTIVO', 'POSNET'] as const;
@@ -153,7 +154,7 @@ export const reportsService = {
           gte(schema.accountTransactions.createdAt, from),
           lt(schema.accountTransactions.createdAt, to),
         ),
-        columns: { amount: true, cashSessionId: true },
+        columns: { amount: true, cashSessionId: true, paymentMethod: true },
         with: {
           cashSession: {
             columns: {
@@ -215,7 +216,7 @@ export const reportsService = {
           db
             .select({
               sessionId: schema.accountTransactions.cashSessionId,
-              total: sql<string>`coalesce(sum(-${schema.accountTransactions.amount}), 0)`,
+              ...debtCollectedSums,
             })
             .from(schema.accountTransactions)
             .where(
@@ -228,14 +229,15 @@ export const reportsService = {
         ])
       : [[], []];
     const cashBySession = new Map(lifetimeCash.map((r) => [r.sessionId, Number(r.total)]));
-    const debtBySession = new Map(lifetimeDebt.map((r) => [r.sessionId, Number(r.total)]));
+    const debtBySession = new Map(lifetimeDebt.map((r) => [r.sessionId, r]));
     const allSessions = Array.from(sessionMap.values(), (s) => ({
       ...s,
       sessionCashTotal: cashBySession.get(s.id) ?? 0,
-      sessionDebtCollected: debtBySession.get(s.id) ?? 0,
+      sessionDebtCollected: Number(debtBySession.get(s.id)?.cash ?? 0),
+      sessionDebtQr: Number(debtBySession.get(s.id)?.qr ?? 0),
     }));
     const totalDebtCollected = round2(
-      dayDebtCollections.reduce((sum, t) => sum + -Number(t.amount), 0),
+      dayDebtCollections.reduce((sum, t) => (t.paymentMethod === 'QR' ? sum : sum - Number(t.amount)), 0),
     );
 
     // Same cost rule as getSalesSummary: saved cost, else today's estimate.

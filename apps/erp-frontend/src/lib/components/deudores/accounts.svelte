@@ -148,7 +148,7 @@
 				{#if !action}
 					<div class="flex flex-wrap gap-2">
 						{#if register && client.balance > 0}
-							<Button class="bg-emerald-700 text-white hover:bg-emerald-800" onclick={() => collecting = true}>Cobrar en efectivo</Button>
+							<Button class="bg-emerald-700 text-white hover:bg-emerald-800" onclick={() => collecting = true}>Cobrar deuda</Button>
 						{/if}
 						<Button variant="outline" onclick={() => action = 'CHARGE'}>Anotar deuda</Button>
 						<Button variant="outline" onclick={() => action = 'CONTAINER'}>{register ? 'Entregar / recibir envases' : 'Ajustar envases'}</Button>

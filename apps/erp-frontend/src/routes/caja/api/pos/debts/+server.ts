@@ -12,7 +12,9 @@ const collectSchema = z.object({
 	amount: z.number().finite('Ingresá un importe válido.'),
 	cajaNumber: z.number().int().min(1).max(4).nullish(),
 	sessionId: z.string().uuid('Sesión de caja inválida.'),
-	clientRequestId: z.string().uuid('Clave de operación inválida.')
+	clientRequestId: z.string().uuid('Clave de operación inválida.'),
+	// Default: una pestaña abierta con la versión anterior no manda el medio y cobra en efectivo.
+	method: z.enum(['CASH', 'QR'], { message: 'Medio de cobro inválido.' }).default('CASH')
 });
 
 export const GET: RequestHandler = async ({ url, locals }) => {
@@ -41,7 +43,8 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 				amount: data.amount,
 				cajaNumber,
 				sessionId: data.sessionId,
-				clientRequestId: data.clientRequestId
+				clientRequestId: data.clientRequestId,
+				method: data.method
 			})
 		)
 	);

@@ -18,6 +18,7 @@ const REQ_2 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2';
 const REQ_3 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3';
 const REQ_4 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee4';
 const REQ_5 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5';
+const REQ_6 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee6';
 
 const vite = await createServer({
 	root,
@@ -220,10 +221,11 @@ const vite = await createServer({
 													}
 													if (this._table === schema.accountTransactions) {
 														const [sessionId] = vals;
-														const sum = state.transactions
-															.filter((t) => t.cashSessionId === sessionId && t.type === 'PAYMENT')
-															.reduce((acc, t) => acc + -Number(t.amount), 0);
-														return [{ total: sum.toFixed(2) }];
+														const sum = (qr) => state.transactions
+															.filter((t) => t.cashSessionId === sessionId && t.type === 'PAYMENT' && (t.paymentMethod === 'QR') === qr)
+															.reduce((acc, t) => acc + -Number(t.amount), 0)
+															.toFixed(2);
+														return [{ cash: sum(false), qr: sum(true) }];
 													}
 													if (this._table === schema.payments) {
 														const [sessionId] = vals;
@@ -501,6 +503,22 @@ try {
 	assert.equal(day2Summary.totalAccount, 0);
 	assert.equal(day2Summary.totalDebtCollected, 4000);
 	assert.equal(day2Summary.expectedCash, 6000);
+
+	// QR collection lowers the debt but never the expected cash; reusing its key as cash conflicts
+	await db.transaction((tx) => ledgerService.charge(tx, CLIENT_ANA, 700, '99999999-9999-4999-8999-999999999994'));
+	const qrPayload = { clientId: CLIENT_ANA, amount: 700, cajaNumber: 1, sessionId: SESSION_2, clientRequestId: REQ_6, method: 'QR' };
+	assert.deepEqual(await (await postDebt(qrPayload)).json(), { balance: 0 });
+	assert.deepEqual(await (await postDebt(qrPayload)).json(), { balance: 0 });
+	assert.equal(state.transactions.filter((t) => t.clientRequestId === REQ_6).length, 1);
+	await assert.rejects(
+		() => postDebt({ ...qrPayload, method: 'CASH' }),
+		(err) => err.status === 409 && err.body?.code === 'IDEMPOTENCY_CONFLICT'
+	);
+	assert.equal((await postDebt({ ...qrPayload, method: 'ACCOUNT' })).status, 400);
+	const qrSummary = await cashSessionService.getSessionSummary('LOCAL', 1);
+	assert.equal(qrSummary.totalDebtQr, 700);
+	assert.equal(qrSummary.totalDebtCollected, 4000);
+	assert.equal(qrSummary.expectedCash, 6000);
 
 	// Withdrawal snapshot includes debt collected (before 6000, after 5000)
 	const movement = await cashSessionService.createMovement(USER_CAJERO, {

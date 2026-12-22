@@ -1,4 +1,5 @@
 import type { ContainerBalance } from '../deudores';
+import type { DebtPaymentMethod } from '../pos-debt';
 import { cajaApi } from './api';
 import type { VariableSku } from '../pos-sale-lines';
 
@@ -54,7 +55,9 @@ export interface SessionSummary {
 	totalQr: number;
 	totalTransfer: number;
 	totalAccount: number;
+	/** Solo efectivo; los cobros de deuda con QR van en totalDebtQr y no suman al cajón. */
 	totalDebtCollected: number;
+	totalDebtQr: number;
 	containerMovements: ContainerBalance[];
 	totalWithdrawn: number;
 	movements: CashMovement[];
@@ -140,6 +143,7 @@ export const posService = {
 		cajaNumber: number;
 		sessionId: string;
 		clientRequestId: string;
+		method: DebtPaymentMethod;
 	}) => cajaApi<{ balance: number }>('/pos/debts', data),
 
 	closeCashSession: (data: { closingCash: number; channel: Channel; cajaNumber?: number; sessionId?: string; expectedCash?: number }) => cajaApi('/cash-sessions/close', data),

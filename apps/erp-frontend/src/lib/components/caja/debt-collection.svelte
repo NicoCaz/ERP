@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { requestKeyFor, type RequestKey } from '$lib/checkout-guards';
-	import { validateDebtCollectionAmount } from '$lib/pos-debt';
+	import { validateDebtCollectionAmount, type DebtPaymentMethod } from '$lib/pos-debt';
 	import { posService, type DebtClient } from '$lib/services/pos.service';
 	import { formatMoney } from '$lib/format-price';
 	import DebtClientPicker from './debt-client.svelte';
@@ -18,6 +18,8 @@
 	let picked = $state<DebtClient | null>(null);
 	const client = $derived(selected ?? picked);
 	let amount = $state('');
+	let method = $state<DebtPaymentMethod>('CASH');
+	const methodLabel = $derived(method === 'QR' ? 'con QR' : 'en efectivo');
 	let saving = $state(false);
 	let error = $state('');
 	let balance = $state<number | null>(null);
@@ -27,7 +29,7 @@
 		if (!client || !validation.ok || saving || balance !== null) return;
 		saving = true;
 		error = '';
-		const payload = { clientId: client.id, amount: Number(amount), cajaNumber, sessionId };
+		const payload = { clientId: client.id, amount: Number(amount), cajaNumber, sessionId, method };
 		try {
 			requestKey = requestKeyFor(requestKey, payload);
 			const result = await posService.collectDebt({ ...payload, clientRequestId: requestKey.id });
@@ -46,13 +48,13 @@
 		<Dialog.Title class="mb-2 text-lg font-bold">Cobrar deuda</Dialog.Title>
 		{#if balance !== null}
 			<div role="status" class="space-y-1 rounded-lg bg-green-50 p-4 text-green-800">
-				<p>{client?.name} · Cobro en efectivo registrado</p>
+				<p>{client?.name} · Cobro {methodLabel} registrado</p>
 				<p class="text-xl font-bold">{formatMoney(amount)}</p>
 				<p>Saldo pendiente {formatMoney(balance)}</p>
 			</div>
 			<button class="mt-4 w-full rounded-lg bg-blue-700 py-3 font-semibold text-white" onclick={onclose}>{selected ? 'Volver a la cuenta' : 'Volver a la caja'}</button>
 		{:else}
-			<Dialog.Description class="mb-4 text-xs text-gray-500">El efectivo ingresa en esta caja sin registrar otra venta.</Dialog.Description>
+			<Dialog.Description class="mb-4 text-xs text-gray-500">{method === 'QR' ? 'El pago con QR baja la deuda y no suma al efectivo de la caja.' : 'El efectivo ingresa en esta caja sin registrar otra venta.'}</Dialog.Description>
 			<form onsubmit={(e) => { e.preventDefault(); collect(); }}>
 				<fieldset disabled={saving} class="space-y-3">
 					{#if selected}
@@ -61,7 +63,13 @@
 						<DebtClientPicker collecting bind:client={() => picked, (next) => { picked = next; amount = ''; error = ''; }} />
 					{/if}
 					{#if client}
-						<label for="debt-amount" class="block text-xs font-medium text-gray-600">Efectivo recibido</label>
+						<div role="group" aria-label="Medio de pago" class="flex gap-1 rounded-lg bg-gray-100 p-1">
+							{#each [['CASH', 'Efectivo'], ['QR', 'QR']] as const as [value, label] (value)}
+								<button type="button" aria-pressed={method === value} onclick={() => method = value}
+									class="flex-1 rounded-md py-2 text-sm font-medium transition-colors {method === value ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600'}">{label}</button>
+							{/each}
+						</div>
+						<label for="debt-amount" class="block text-xs font-medium text-gray-600">{method === 'QR' ? 'Importe pagado con QR' : 'Efectivo recibido'}</label>
 						<div class="flex gap-2">
 							<MoneyInput id="debt-amount" required min="0.01" max={client.balance} bind:value={amount} />
 							<button type="button" class="rounded-lg bg-blue-50 px-4 font-semibold text-blue-700"
@@ -75,7 +83,7 @@
 					{/if}
 					{#if error}<p role="alert" class="text-sm text-red-700">{error}</p>{/if}
 					<button type="submit" disabled={!validation.ok} class="w-full rounded-lg bg-green-600 py-3 font-bold text-white hover:bg-green-700 disabled:opacity-40">
-						{saving ? 'Registrando…' : 'Confirmar cobro en efectivo'}
+						{saving ? 'Registrando…' : `Confirmar cobro ${methodLabel}`}
 					</button>
 				</fieldset>
 			</form>

@@ -8,7 +8,7 @@
 
 <svelte:head><title>Deudores · Administración</title></svelte:head>
 
-<PageHeader title="Deudores" description="Cuentas corrientes y envases retornables. Los cobros en efectivo se registran en Caja Local.">
+<PageHeader title="Deudores" description="Cuentas corrientes y envases retornables. Los cobros se registran en Caja Local.">
 	<ImportDeudores onimported={() => revision++} />
 </PageHeader>
 <Accounts {revision} />

@@ -13,6 +13,7 @@
 			source: string;
 			withdrawn: number;
 			totalDebtCollected?: number;
+			totalDebtQr?: number;
 			withdrawals: {
 				createdAt: Date;
 				type: keyof typeof MOVEMENT_LABELS;
@@ -211,6 +212,11 @@
 			{#if data.totalDebtCollected}
 				<div class="mt-3 flex justify-between border-t border-dashed pt-3 text-xs font-bold">
 					<span>Cobros de deuda en efectivo</span><span>{formatMoney(data.totalDebtCollected)}</span>
+				</div>
+			{/if}
+			{#if data.totalDebtQr}
+				<div class="mt-3 flex justify-between border-t border-dashed pt-3 text-xs font-bold">
+					<span>Cobros de deuda con QR</span><span>{formatMoney(data.totalDebtQr)}</span>
 				</div>
 			{/if}
 			<div class={totalsOnly ? 'print:hidden' : ''}>
