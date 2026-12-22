@@ -1,7 +1,7 @@
 // Run: node --test src/lib/table-sort.test.ts (Node >= 22.6)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesQuery, sortRows } from './table-sort.ts';
+import { matchesQuery, sortRows, viewItems } from './table-sort.ts';
 
 const rows = [
 	{ name: 'Fernet Branca', qty: 10, at: new Date('2026-12-02') },
@@ -43,5 +43,25 @@ describe('matchesQuery', () => {
 		assert.equal(matchesQuery('brahma 1l', 'BRAHMA', '1L'), true);
 		assert.equal(matchesQuery('brahma pepsi', 'BRAHMA 1L'), false);
 		assert.equal(matchesQuery('779', null, 7790001), true);
+	});
+});
+
+describe('viewItems', () => {
+	const items = ['Fernet', 'agua', '', 'Brahma'];
+	const view = (q: string, sort: 'added' | 'name', dir: 'asc' | 'desc') =>
+		viewItems(items, (x) => x, q, sort, dir).map((r) => `${r.index}:${r.item}`);
+
+	it('keeps load order, or newest first, with each row\'s original index', () => {
+		assert.deepEqual(view('', 'added', 'asc'), ['0:Fernet', '1:agua', '2:', '3:Brahma']);
+		assert.deepEqual(view('', 'added', 'desc'), ['3:Brahma', '2:', '1:agua', '0:Fernet']);
+	});
+
+	it('sorts by name, rows without a name last', () => {
+		assert.deepEqual(view('', 'name', 'asc'), ['1:agua', '3:Brahma', '0:Fernet', '2:']);
+		assert.deepEqual(view('', 'name', 'desc'), ['0:Fernet', '3:Brahma', '1:agua', '2:']);
+	});
+
+	it('filters by name but keeps rows still being filled in', () => {
+		assert.deepEqual(view('ferne', 'added', 'asc'), ['0:Fernet', '2:']);
 	});
 });

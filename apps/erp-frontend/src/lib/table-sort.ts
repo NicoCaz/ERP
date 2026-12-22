@@ -35,3 +35,17 @@ export function matchesQuery(q: string, ...fields: unknown[]): boolean {
 	const text = fold(fields.filter((f) => f !== null && f !== undefined).join(' '));
 	return words.every((w) => text.includes(w));
 }
+
+export type ItemSort = 'added' | 'name';
+
+/**
+ * View of a list being built (order or purchase lines): filtered by name and sorted by load
+ * order or name, without touching the list itself. `index` points into `items`, so edits and
+ * removals keep using it. Rows without a name yet are still being filled in: always shown.
+ */
+export function viewItems<T>(items: T[], name: (item: T) => string, q: string, sort: ItemSort, dir: 'asc' | 'desc') {
+	const rows = items
+		.map((item, index) => ({ item, index }))
+		.filter((r) => !name(r.item) || matchesQuery(q, name(r.item)));
+	return sortRows(rows, sort === 'name' ? (r) => name(r.item) : (r) => r.index, dir);
+}

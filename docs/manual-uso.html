@@ -209,7 +209,7 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
 <p>Misma velocidad que la caja local, pero con cliente identificado y precios mayoristas. Ruta: <span class="path">/caja/distribuidora</span>.</p>
 <ol>
   <li><strong>Seleccionar el Cliente B2B</strong> (obligatorio). Se busca por nombre; <strong>Cambiar</strong> permite reemplazarlo.</li>
-  <li>Buscar y agregar productos — se toman los precios de la lista <strong>Mayorista</strong>.</li>
+  <li>Buscar y agregar productos — se toman los precios de la lista <strong>Mayorista</strong>. Con dos o más productos aparece arriba de la lista un <strong>buscador dentro del pedido</strong> y los botones <strong>Orden de carga</strong> / <strong>Nombre</strong> (otro clic invierte el orden). Solo cambian la vista: el pedido se guarda igual.</li>
   <li>Elegir <strong>Método de pago</strong>:
     <ul>
       <li><strong>Efectivo</strong> / <strong>Tarjeta</strong> / <strong>Transferencia</strong> — cobro al contado.</li>
@@ -254,7 +254,7 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
 <p>Vista principal del depósito: producto, SKU, stock actual, costo promedio (WAC) y estado (<em>Óptimo</em> / <em>Stock Bajo</em> / <em>Sin Stock</em>), con el total valorizado al pie. Es la pantalla para decidir reposición.</p>
 
 <h3>Compras <span class="path">/inventario/compras</span></h3>
-<p>Es la forma correcta de <strong>ingresar mercadería</strong>. Se carga producto, <strong>cantidad</strong>, <strong>costo unitario</strong> y una <strong>referencia</strong> (remito, factura del proveedor).</p>
+<p>Es la forma correcta de <strong>ingresar mercadería</strong>. Se carga producto, <strong>cantidad</strong>, <strong>costo unitario</strong> y una <strong>referencia</strong> (remito, factura del proveedor). Con dos o más productos aparece arriba de la lista un <strong>buscador dentro de la compra</strong> y los botones <strong>Orden de carga</strong> / <strong>Nombre</strong> (otro clic invierte el orden). Solo cambian la vista: la compra se guarda igual.</p>
 <p>El costo unitario recalcula el <strong>costo promedio ponderado (WAC)</strong> del producto. De ahí sale el margen real de cada venta.</p>
 <div class="box warn">
 <strong>Cargar el costo real de cada compra.</strong> Un costo mal cargado deforma el WAC y, con él, todos los márgenes y la ganancia de los reportes. La producción de hielo se ingresa igual: como compra/batch, con su costo por bolsa.
@@ -292,7 +292,7 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
 <p>Para el pedido que se toma por teléfono/WhatsApp y se reparte después.</p>
 <ol>
   <li>Elegir el <strong>cliente</strong>.</li>
-  <li>Agregar productos: se sugiere el precio mayorista y se puede sobrescribir el <strong>Precio ($)</strong> si se da un descuento. El precio de lista queda igualmente registrado, así los reportes muestran cuánto se descontó.</li>
+  <li>Agregar productos: se sugiere el precio mayorista y se puede sobrescribir el <strong>Precio ($)</strong> si se da un descuento. El precio de lista queda igualmente registrado, así los reportes muestran cuánto se descontó. Con dos o más productos aparece arriba de la lista un <strong>buscador dentro del pedido</strong> y los botones <strong>Orden de carga</strong> / <strong>Nombre</strong> (otro clic invierte el orden). Solo cambian la vista: el pedido se guarda igual.</li>
   <li><strong>Medio de Pago</strong>: Efectivo (contado), Transferencia, Tarjeta, o <strong>Cuenta Corriente</strong> (a plazo).</li>
   <li><strong>Estado del Pedido</strong>: <em>Borrador (Pendiente)</em>, <em>Confirmado (Listo para Despacho)</em> o <em>Entregado</em>.</li>
   <li>Revisar el <strong>Resumen del Pedido</strong> y el total a facturar, y guardar.</li>

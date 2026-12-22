@@ -29,6 +29,8 @@
 	import CircleMinusIcon from '@lucide/svelte/icons/circle-minus';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import ItemListTools from '$lib/components/item-list-tools.svelte';
+	import { viewItems, type ItemSort } from '$lib/table-sort';
 
 	let { data }: { data: PageData } = $props();
 
@@ -115,6 +117,9 @@
 	let enterPending = false;
 	let confirmClear = $state(false);
 	let cashReceived = $state('');
+	let itemQuery = $state('');
+	let itemSort = $state<ItemSort>('added');
+	let itemDir = $state<'asc' | 'desc'>('asc');
 	const cart = new Cart<B2BProduct, CartItem>(salesService.searchB2BProducts, (results, query) => {
 		if (isBarcodeQuery(query) && !results.length) {
 			barcodeError = 'Código no encontrado';
@@ -451,8 +456,11 @@
 						<p class="text-sm text-gray-300">Seleccioná un cliente y agregá productos</p>
 					</div>
 				{:else}
+					{#if cart.items.length > 1}
+						<div class="border-b px-4 py-2"><ItemListTools bind:query={itemQuery} bind:sort={itemSort} bind:dir={itemDir} /></div>
+					{/if}
 					<div class="divide-y">
-						{#each cart.items as item, i (item.product.id)}
+						{#each viewItems(cart.items, (it) => it.product.name, itemQuery, itemSort, itemDir) as { item, index: i } (item.product.id)}
 							<div class="flex items-center gap-2 px-4 py-2.5 hover:bg-gray-50">
 								<div class="min-w-0 flex-1">
 									<p class="truncate text-sm font-medium text-gray-900">{item.product.name}</p>
@@ -485,6 +493,8 @@
 									×
 								</button>
 							</div>
+						{:else}
+							<p class="px-4 py-6 text-center text-sm text-gray-400">Ningún producto del pedido coincide con la búsqueda.</p>
 						{/each}
 					</div>
 				{/if}

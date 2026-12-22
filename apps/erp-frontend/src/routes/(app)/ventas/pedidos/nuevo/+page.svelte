@@ -14,6 +14,8 @@
 	import { formatMoney } from "$lib/format-price";
 	import { invoiceMode } from "$lib/pos-invoicing";
 	import { priceOrderCart } from "$lib/order-cart";
+	import ItemListTools from "$lib/components/item-list-tools.svelte";
+	import { viewItems, type ItemSort } from "$lib/table-sort";
 
 	let { data, form } = $props();
 
@@ -27,6 +29,9 @@
 	// Estado del carrito (Point of Sale logic)
 	let cart = $state<{ product: any; quantity: number; unitPrice: number; listPrice: number; noPromo?: boolean }[]>([]);
 	let selectedProductId = $state("");
+	let itemQuery = $state("");
+	let itemSort = $state<ItemSort>("added");
+	let itemDir = $state<"asc" | "desc">("asc");
 	let selectedQuantity = $state(1);
 	let selectedPrice = $state(0);
 	let selectedListPrice = $state(0);
@@ -357,6 +362,9 @@
 			</p>
 		{/if}
 
+		{#if cart.length > 1}
+			<ItemListTools bind:query={itemQuery} bind:sort={itemSort} bind:dir={itemDir} />
+		{/if}
 		<div class="rounded-md border bg-card">
 			<Table.Root>
 				<Table.Header>
@@ -369,7 +377,7 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each cart as item (item.product.id)}
+					{#each viewItems(cart, (it) => it.product.name, itemQuery, itemSort, itemDir) as { item } (item.product.id)}
 						<Table.Row>
 							<Table.Cell class="py-1.5 text-sm">
 								<div class="font-medium">{item.product.name}</div>
@@ -415,7 +423,7 @@
 					{:else}
 						<Table.Row>
 							<Table.Cell colspan={5} class="h-16 text-center text-sm text-muted-foreground">
-								Sin productos. Buscá uno arriba y apretá Enter.
+								{cart.length ? "Ningún producto del pedido coincide con la búsqueda." : "Sin productos. Buscá uno arriba y apretá Enter."}
 							</Table.Cell>
 						</Table.Row>
 					{/each}

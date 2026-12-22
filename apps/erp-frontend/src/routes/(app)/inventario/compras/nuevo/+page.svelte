@@ -16,6 +16,8 @@
 	import ReceiptScanModal from "$lib/components/inventory/receipt-scan-modal.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import { formatMoney } from "$lib/format-price";
+	import ItemListTools from "$lib/components/item-list-tools.svelte";
+	import { viewItems, type ItemSort } from "$lib/table-sort";
 
 	let { data, form } = $props();
 
@@ -85,6 +87,11 @@
 	});
 
 	let submitting = $state(false);
+
+	let itemQuery = $state("");
+	let itemSort = $state<ItemSort>("added");
+	let itemDir = $state<"asc" | "desc">("asc");
+	const productName = (item: { productId: string }) => productsList.find((p) => p.id === item.productId)?.name ?? "";
 
 	// Enter inside a row input must not submit the whole purchase: move to the next field instead.
 	function nextFieldOnEnter(e: KeyboardEvent) {
@@ -233,6 +240,9 @@
 					</Button>
 				</div>
 
+				{#if items.length > 1}
+					<ItemListTools bind:query={itemQuery} bind:sort={itemSort} bind:dir={itemDir} placeholder="Buscar en la compra..." />
+				{/if}
 				<div class="rounded-md border bg-background overflow-x-auto">
 					<Table.Root>
 						<Table.Header>
@@ -247,7 +257,8 @@
 						<Table.Body>
 							<!-- Remount once after the draft restores: the combobox reads its label only on mount. -->
 							{#key draftReady}
-							{#each items as item, index}
+							<!-- Keyed by row object: the combobox keeps its label when the view reorders. -->
+							{#each viewItems(items, productName, itemQuery, itemSort, itemDir) as { item, index } (item)}
 								<Table.Row>
 									<Table.Cell>
 										<div class="flex items-center gap-2">
