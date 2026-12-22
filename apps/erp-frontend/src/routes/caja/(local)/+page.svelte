@@ -267,7 +267,7 @@
 		['Cantidad del último producto', '+/-'],
 		['Eliminar último producto', 'Supr'],
 		['Efectivo / Tarjeta / QR / Mixto', 'Alt+E/T/Q/M'],
-		['Imprimir ticket', 'P'],
+		['Imprimir ticket', 'Enter o P'],
 		['Agregar producto', 'Enter'],
 		['Cobrar', 'F2'],
 		['Consultar precio', 'F3'],
@@ -636,11 +636,12 @@
 			return;
 		}
 		if (showTicket) {
-			if (e.key.toLowerCase() === 'p' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+			// Enter imprime (repeat: el Enter que confirmó el cobro no dispara la impresión); Esc pasa a la siguiente venta.
+			if ((e.key === 'Enter' || e.key.toLowerCase() === 'p') && !e.repeat && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
 				e.preventDefault();
 				window.print();
 			}
-			if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') { e.preventDefault(); closeTicketAndReset(); }
+			if (e.key === 'Escape' || e.key === ' ') { e.preventDefault(); closeTicketAndReset(); }
 			return;
 		}
 		if (!cart.query.trim() && cart.items.length && (e.target === searchInputEl || e.target === document.body)
@@ -723,12 +724,12 @@
 	<div class="flex flex-1 justify-center bg-gray-100 overflow-y-auto p-4 md:py-8 print:block print:bg-white print:p-0 print:overflow-visible">
 		<div class="w-full max-w-sm my-auto pb-4 print:max-w-none print:my-0 print:pb-0">
 			<div class="mb-3 flex gap-2 print:hidden">
-				<button onclick={() => window.print()} class="flex items-center justify-center gap-1.5 flex-1 rounded-lg bg-gray-200 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs">
+				<button onclick={() => window.print()} class="flex items-center justify-center gap-1.5 flex-1 rounded-lg bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">
 					<PrinterIcon class="h-4 w-4" />
-					Imprimir
+					Imprimir (Enter)
 				</button>
-				<button onclick={closeTicketAndReset} class="flex-1 rounded-lg bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">
-					Siguiente (Enter)
+				<button onclick={closeTicketAndReset} class="flex-1 rounded-lg bg-gray-200 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs">
+					Siguiente (Esc)
 				</button>
 			</div>
 			<CajaTicket {settings} label="Ticket" doc={lastSale}>
@@ -762,12 +763,12 @@
 				{#if settings.ticketFooter}<p class="text-center text-[10px] text-gray-400 mt-1">{settings.ticketFooter}</p>{/if}
 			</CajaTicket>
 			<div class="sticky bottom-2 z-10 mt-4 flex gap-2 print:hidden bg-gray-100/95 backdrop-blur p-1 rounded-lg">
-				<button onclick={() => window.print()} class="flex items-center justify-center gap-1.5 flex-1 rounded-lg bg-gray-200 py-3 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs">
+				<button onclick={() => window.print()} class="flex items-center justify-center gap-1.5 flex-1 rounded-lg bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">
 					<PrinterIcon class="h-4 w-4" />
-					Imprimir
+					Imprimir (Enter)
 				</button>
-				<button onclick={closeTicketAndReset} class="flex-1 rounded-lg bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">
-					Siguiente (Enter)
+				<button onclick={closeTicketAndReset} class="flex-1 rounded-lg bg-gray-200 py-3 text-sm font-medium text-gray-700 hover:bg-gray-300 transition-colors shadow-xs">
+					Siguiente (Esc)
 				</button>
 			</div>
 		</div>
