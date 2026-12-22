@@ -156,6 +156,7 @@
 		}
 
 		error = null;
+		assistant.error = null;
 		const draft = overrideText ?? input;
 		const previous = messages;
 		const controller = new AbortController();
@@ -348,7 +349,7 @@
 					<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">
 						Consultas frecuentes
 					</span>
-					<div class="grid gap-2 sm:grid-cols-2">
+					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 						{#each QUICK_ACTIONS as action}
 							{@const ActionIcon = action.icon}
 							<button
@@ -395,11 +396,11 @@
 				{/if}
 
 				{#if msg.tool_calls && msg.tool_calls.length > 0}
-					{#each msg.tool_calls as tc}
+					{#each msg.tool_calls as tc (tc.id)}
 						<div class="flex items-center gap-2 pl-9 sm:pl-11 text-xs text-muted-foreground">
 							<div class="flex items-center gap-1.5 rounded-md border border-border/80 bg-muted/60 px-2.5 py-1 font-mono text-[11px]">
 								<WrenchIcon class="size-3 text-primary animate-pulse" />
-								<span class="truncate">Consultando base de datos ({tc.function.name})...</span>
+								<span class="truncate">Consultando el sistema...</span>
 							</div>
 						</div>
 					{/each}
@@ -421,10 +422,10 @@
 			</div>
 		{/if}
 
-		{#if error}
+		{#if error || assistant.error}
 			<div class="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-center gap-2">
 				<AlertTriangleIcon class="size-4 shrink-0" />
-				<span class="break-words">{error}</span>
+				<span class="break-words">{error || assistant.error}</span>
 			</div>
 		{/if}
 	</div>
@@ -444,9 +445,9 @@
 						></span>
 					</div>
 
-					<span class="font-medium text-foreground truncate text-xs">
+					<span class="font-medium text-foreground text-xs leading-tight">
 						{#if assistant.status === 'listening'}
-							{assistant.transcript ? `"${assistant.transcript}"` : 'Te escucho... hablá ahora'}
+							{assistant.transcript ? 'Al terminar, tocá Enviar' : 'Te escucho, hablá tranquilo'}
 						{:else if assistant.status === 'processing'}
 							Interpretando y consultando ERP...
 						{:else}
@@ -460,9 +461,9 @@
 						<button
 							type="button"
 							onclick={assistant.submitNow}
-							class="flex items-center gap-1 rounded-md border border-primary/40 bg-primary/20 px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/30 cursor-pointer"
+							class="flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
 						>
-							<CheckIcon class="size-3" />
+							<SendIcon class="size-4" />
 							<span>Enviar</span>
 						</button>
 					{/if}
@@ -493,15 +494,20 @@
 			onsubmit={(e) => {
 				e.preventDefault();
 				if (assistant.status === 'listening') {
-					assistant.cancelListening();
+					assistant.submitNow();
+				} else {
+					send();
 				}
-				send();
 			}}
 			class="relative flex items-end gap-1.5 sm:gap-2 rounded-xl border bg-background p-1 sm:p-1.5 shadow-xs focus-within:border-primary/80 focus-within:ring-2 focus-within:ring-primary/20 transition-all"
 		>
 			<textarea
 				bind:this={textareaEl}
 				bind:value={input}
+				oninput={() => {
+					// Typing takes over: keep listening would overwrite the correction.
+					if (assistant.status === 'listening') assistant.cancelListening();
+				}}
 				onkeydown={(e) => {
 					if (e.key === 'Enter' && !e.shiftKey) {
 						e.preventDefault();
@@ -509,7 +515,7 @@
 					}
 				}}
 				placeholder={assistant.status === 'listening'
-					? 'Escuchando... (tocá el mic para enviar)'
+					? 'Escuchando...'
 					: 'Hacé una pregunta sobre ventas, stock, clientes... (Enter)'}
 				rows="1"
 				class="field-sizing-content min-h-10 max-h-32 w-full resize-none bg-transparent px-2.5 py-2 text-xs sm:text-sm placeholder:text-muted-foreground/70 focus:outline-none"
@@ -520,7 +526,7 @@
 					type="button"
 					onclick={() => {
 						if (assistant.status === 'idle') {
-							assistant.startListening();
+							assistant.startListening(input);
 						} else if (assistant.status === 'speaking') {
 							assistant.cancelListening();
 						} else if (assistant.status === 'listening') {

@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
 import { reportsService } from '$lib/server/reports';
 import { inventoryService } from '$lib/server/inventory';
 import { estimateCost } from '$lib/estimated-cost';
+import { productSearchText, searchByText } from '$lib/product-search';
 import { argentineDayRangeUtc, todayInArgentina } from '$lib/pos-invoicing';
 import { expenseCivilDay, validateToolArgs } from '$lib/ai-guards';
 import { round2 } from '$lib/utils';
@@ -169,32 +170,17 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
 ];
 
-export function parseSearchTokens(raw: string): string[] {
-  let text = raw.toLowerCase().trim();
-  text = text
-    // "2 y 25", "2 con 25", "2,25", "2.25", "2 25" -> 2.25
-    .replace(/(\d+)\s*(?:y|con|\.|\,)\s*25\b/g, '$1.25')
-    // "2 y cuarto", "2 litros y cuarto", "dos litros y cuarto", "dos y cuarto" -> 2.25
-    .replace(/(\d+)\s*(?:litros?\s*)?(?:y\s*)?(?:un\s*)?cuarto\b/g, (_m, n) => `${n}.25`)
-    .replace(/dos\s*(?:litros?\s*)?(?:y\s*)?(?:un\s*)?cuarto\b/g, '2.25')
-    .replace(/dos\s*(?:y|con)?\s*(?:veinticinco|25)\b/g, '2.25')
-    .replace(/(\d+)\s*(?:litros?\s*)?(?:y\s*)?(?:un\s*)?medio\b/g, (_m, n) => `${n}.5`)
-    .replace(/un\s*(?:litro\s*)?(?:y\s*)?(?:un\s*)?medio\b/g, '1.5')
-    .replace(/tres\s*cuartos?\b/g, '750')
-    .replace(/medio\s*litro\b/g, '500')
-    .replace(/(\d+(?:\.\d+)?)\s*(?:lts?|litros?|l)\b/g, '$1')
-    .replace(/(\d+)\s*ml\b/g, '$1ml');
-
-  text = text.replace(/[-_/]/g, ' ');
-  const stopWords = new Set([
-    'de', 'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas',
-    'y', 'en', 'para', 'con', 'por', 'favor', 'precio', 'costo',
-    'stock', 'litro', 'litros', 'lts', 'lt', 'cuanto', 'sale',
-    'cuesta', 'traeme', 'dame', 'tene', 'tenes', 'hay', 'solo',
-    'quiero', 'informacion', 'disponible', 'disponibles', 'prom'
-  ]);
-  return text.split(/\s+/).map((t) => t.trim()).filter((t) => t.length > 1 && !stopWords.has(t));
-}
+/** Active catalogue with what the product tools need. */
+const loadProducts = () =>
+  db.query.products.findMany({
+    where: eq(schema.products.isActive, true),
+    with: {
+      category: { columns: { name: true } },
+      prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
+      inventory: true,
+    },
+    orderBy: (p, { asc }) => asc(p.name),
+  });
 
 /** Real average cost, else the estimate from the sale prices (flagged so the model says so). */
 function productCost(avgCost: unknown, prices: Parameters<typeof estimateCost>[0]) {
@@ -284,109 +270,46 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
 
     case 'get_stock_status': {
       const limit = Math.min(Math.max(1, args.limit || 20), 50);
-      const search = (args.search || '').trim().toLowerCase();
-      const tokens = parseSearchTokens(search);
       const lowStockOnly = !!args.lowStockOnly;
+      const products = (await loadProducts()).filter((p) => p.isStockManaged);
+      const { matches, unknown } = args.search
+        ? searchByText(products, args.search, productSearchText)
+        : { matches: products, unknown: [] };
 
-      const items = await db.query.inventory.findMany({
-        with: {
-          product: {
-            with: {
-              category: { columns: { name: true } },
-              prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
-            },
-          },
-        },
-        limit: 100,
-      });
-
-      let filtered = items.filter((inv) => {
-        if (!inv.product) return false;
-        const nameLower = inv.product.name.toLowerCase();
-        const skuLower = (inv.product.sku || '').toLowerCase();
-
-        if (tokens.length > 0) {
-          const matchesAll = tokens.every((t) => nameLower.includes(t) || skuLower.includes(t));
-          if (!matchesAll) return false;
-        } else if (search) {
-          if (!nameLower.includes(search) && !skuLower.includes(search)) return false;
-        }
-
-        const min = inv.product.minStock ?? 0;
-        if (lowStockOnly) {
-          return inv.quantity <= min || inv.quantity <= 0;
-        }
-        return true;
-      });
-
-      filtered.sort((a, b) => a.quantity - b.quantity);
+      // Products never counted are not "out of stock": the shop is still loading its inventory.
+      const counted = matches
+        .filter((p) => p.inventory)
+        .filter((p) => !lowStockOnly || p.inventory!.quantity <= Math.max(p.minStock ?? 0, 0));
+      if (!args.search) counted.sort((a, b) => a.inventory!.quantity - b.inventory!.quantity);
+      const uncounted = matches.filter((p) => !p.inventory);
 
       return {
-        totalFound: filtered.length,
-        items: filtered.slice(0, limit).map((inv) => ({
-          name: inv.product.name,
-          sku: inv.product.sku,
-          category: inv.product.category?.name ?? 'Sin categoría',
-          currentStock: inv.quantity,
-          minStock: inv.product.minStock ?? 0,
-          ...productCost(inv.avgCost, inv.product.prices),
-          isLowStock: inv.quantity <= (inv.product.minStock ?? 0),
-          isZeroStock: inv.quantity <= 0,
+        totalFound: counted.length,
+        items: counted.slice(0, limit).map((p) => ({
+          name: p.name,
+          sku: p.sku,
+          category: p.category?.name ?? 'Sin categoría',
+          currentStock: p.inventory!.quantity,
+          minStock: p.minStock ?? 0,
+          ...productCost(p.inventory!.avgCost, p.prices),
+          isLowStock: p.inventory!.quantity <= (p.minStock ?? 0),
+          isZeroStock: p.inventory!.quantity <= 0,
         })),
+        stockNeverLoadedCount: uncounted.length,
+        stockNeverLoaded: args.search ? uncounted.slice(0, limit).map((p) => p.name) : [],
+        wordsNotFound: unknown,
       };
     }
 
     case 'get_product_price_and_details': {
-      const query = (args.query || '').trim();
-      const tokens = parseSearchTokens(query);
-
-      // Si el usuario buscó "2.5" (común al referirse a botellas familiares de 2.25L en Argentina),
-      // armamos variantes de búsqueda
-      const alternativeTokensList: string[][] = [tokens];
-      if (tokens.includes('2.5')) {
-        alternativeTokensList.push(tokens.map((t) => (t === '2.5' ? '2.25' : t)));
-      }
-
-      let products: any[] = [];
-      const fetchLimit = 25;
-      const match = (t: string) =>
-        or(
-          ilike(schema.products.name, `%${t}%`),
-          ilike(schema.products.sku, `%${t}%`),
-          ilike(schema.products.barcode, `%${t}%`)
-        );
-
-      // 1. Probar con cada conjunto de tokens (coincidencia estricta AND)
-      for (const tks of alternativeTokensList) {
-        if (tks.length === 0) continue;
-        const found = await db.query.products.findMany({
-          where: and(...tks.map(match)),
-          with: {
-            category: { columns: { name: true } },
-            prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
-            inventory: true,
-          },
-          limit: fetchLimit,
-        });
-
-        if (found.length > 0) {
-          products = found;
-          break;
-        }
-      }
-
-      // 2. Si no hubo coincidencia o no había tokens, fallback a búsqueda más amplia
-      if (products.length === 0) {
-        products = await db.query.products.findMany({
-          where: tokens.length > 1 ? or(...tokens.map(match)) : match(query),
-          with: {
-            category: { columns: { name: true } },
-            prices: { with: { priceTier: { columns: { name: true, isDefault: true } } } },
-            inventory: true,
-          },
-          limit: fetchLimit,
-        });
-      }
+      const query = args.query.trim();
+      const all = await loadProducts();
+      const code = query.toLowerCase();
+      const byCode = all.filter((p) => p.sku?.toLowerCase() === code || p.barcode === query);
+      const { matches, unknown } = byCode.length
+        ? { matches: byCode, unknown: [] }
+        : searchByText(all, query, productSearchText);
+      const products = matches.slice(0, 25);
 
       // Mapear productos con formato claro y detección de precios válidos
       const mapped = products.map((p) => {
@@ -419,6 +342,7 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
           defaultPriceFormatted: defaultPriceObj?.formatted ?? '$0',
           allPrices: prices,
           stock: currentStock,
+          stockNeverLoaded: p.isStockManaged && !p.inventory,
           minStock: p.minStock ?? 0,
           unitCost: unitCostNum,
           costEstimated,
@@ -437,8 +361,9 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
 
       return {
         query,
-        count: mapped.length,
+        count: matches.length,
         products: mapped,
+        wordsNotFound: unknown,
       };
     }
 
@@ -459,10 +384,10 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
         .select({ id: schema.clients.id, name: schema.clients.name, balance })
         .from(schema.clients)
         .leftJoin(latest, eq(latest.clientId, schema.clients.id))
-        .where(clientName ? ilike(schema.clients.name, `%${clientName}%`) : undefined)
         .orderBy(desc(balance), schema.clients.name);
 
-      const withBalances = rows.map((c) => ({ id: c.id, name: c.name, currentBalance: Number(c.balance) }));
+      const { matches, unknown } = clientName ? searchByText(rows, clientName, (c) => c.name) : { matches: rows, unknown: [] };
+      const withBalances = matches.map((c) => ({ id: c.id, name: c.name, currentBalance: Number(c.balance) }));
 
       const debtors = withBalances.filter((c) => c.currentBalance > 0);
 
@@ -470,6 +395,7 @@ export async function executeTool(name: string, rawArgs: unknown): Promise<any> 
         totalDebtorsCount: debtors.length,
         totalDebtSum: round2(debtors.reduce((acc, c) => acc + c.currentBalance, 0)),
         clients: (clientName ? withBalances : debtors).slice(0, limit),
+        wordsNotFound: unknown,
       };
     }
 
