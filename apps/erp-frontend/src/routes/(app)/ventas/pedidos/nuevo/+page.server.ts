@@ -11,7 +11,8 @@ const createOrderSchema = z.object({
 	clientId: z.string({ required_error: 'Debes seleccionar un cliente' }).uuid('Debes seleccionar un cliente'),
 	cartJson: z.string().min(10, 'El carrito no puede estar vacío'),
 	notes: z.string().optional().transform((v) => v || undefined),
-	paymentMethod: z.enum(['CASH', 'CARD', 'QR', 'TRANSFER', 'ACCOUNT']).default('CASH'),
+	paymentMethod: z.enum(['CASH', 'CARD', 'QR', 'TRANSFER', 'ACCOUNT'], { errorMap: () => ({ message: 'Elegí cómo paga el cliente' }) }),
+	surchargePct: z.coerce.number().min(0).max(10).default(0),
 	emitInvoice: z.literal('on').optional(),
 	// Default is a quote: nothing is charged until the order is explicitly confirmed.
 	status: z.enum(['QUOTE', 'PENDING', 'CONFIRMED', 'DELIVERED']).default('QUOTE'),
@@ -58,7 +59,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				edit: url.searchParams.get('edit') === '1',
 				clientId: found.clientId,
 				notes: found.notes ?? '',
-				items: found.items.map((i) => ({ productId: i.productId, quantity: i.quantity }))
+				orderNumber: found.orderNumber,
+				total: Number(found.total),
+				// Null on quotes saved before the terms were kept: the form asks instead of assuming cash.
+				paymentMethod: found.quotePaymentMethod,
+				surchargePct: Number(found.quoteSurchargePct ?? 0),
+				items: found.items.map((i) => ({ productId: i.productId, quantity: i.quantity, unitPrice: Number(i.unitPrice) }))
 			}
 		: null;
 
@@ -92,6 +98,7 @@ export const actions: Actions = {
 					status: form.status,
 					emitInvoice: form.emitInvoice === 'on',
 					fromQuoteId: form.quoteId,
+					surchargePct: form.surchargePct,
 					payments: [
 						{
 							method: form.paymentMethod,

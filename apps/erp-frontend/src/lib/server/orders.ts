@@ -50,6 +50,8 @@ interface CreateOrderInput {
   emitInvoice?: boolean;
   /** Quote being confirmed or re-saved: deleted in the same transaction. */
   fromQuoteId?: string;
+  /** Delivery surcharge already inside the unit prices; kept only while it is a quote. */
+  surchargePct?: number;
   /** Idempotency key from the browser: a retry returns the order already created. */
   clientRequestId?: string;
 }
@@ -324,6 +326,10 @@ export const orderService = {
           cashSessionId: input.cashSessionId,
           notes: input.notes,
           clientRequestId: input.clientRequestId,
+          ...(status === 'QUOTE' && {
+            quotePaymentMethod: input.payments[0]?.method,
+            quoteSurchargePct: String(input.surchargePct ?? 0),
+          }),
         })
         .returning();
 

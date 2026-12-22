@@ -186,6 +186,16 @@ Sin precio especial por cliente: se descartó.
 7. **No se borran:** se cancelan, y la cancelación devuelve stock y emite nota de crédito interna.
 8. **Solo los `CONFIRMED`** se pueden asignar a una hoja de ruta.
 
+### Presupuestos
+
+- Un presupuesto (`QUOTE`) no registra pago, deuda, factura ni stock. Confirmarlo abre el formulario
+  ya cargado y crea un pedido nuevo; el presupuesto se borra en la misma transacción.
+- Se confirman **los precios que se le pasaron al cliente** (`agreed` en `src/lib/order-cart.ts`): ni la
+  lista de hoy ni las promos los cambian. "Usar precio de hoy" los actualiza de a uno.
+- `Order.quotePaymentMethod` y `Order.quoteSurchargePct` guardan la forma de pago y el recargo de
+  reparto que ya está dentro de los precios. En un presupuesto anterior a esas columnas son null, y el
+  formulario obliga a elegir la forma de pago en vez de suponer efectivo.
+
 ### Hojas de Ruta
 9. Una hoja en `COMPLETED` o `CANCELLED` no se modifica → `RouteNotModifiableError`.
 10. Un pedido no puede estar en dos hojas → `OrderAlreadyInRouteError`.

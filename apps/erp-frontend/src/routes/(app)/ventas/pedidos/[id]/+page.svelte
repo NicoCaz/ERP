@@ -65,6 +65,7 @@
 	);
 
 	const paymentSummary = $derived.by(() => {
+		if (order.quotePaymentMethod) return PAYMENT_LABELS[order.quotePaymentMethod];
 		if (paymentsToDisplay.length === 0) return 'Cuenta corriente / A convenir';
 		const labels = [
 			...new Set(

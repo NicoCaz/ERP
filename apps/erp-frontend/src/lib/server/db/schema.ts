@@ -294,6 +294,9 @@ export const orders = pgTable("Order", {
   notes: text("notes"),
   /** Browser-generated idempotency key: a retried checkout returns the same order. */
   clientRequestId: text("clientRequestId"),
+  /** Only on a QUOTE: how the client will pay and the delivery surcharge its prices include. */
+  quotePaymentMethod: paymentMethodEnum("quotePaymentMethod"),
+  quoteSurchargePct: numeric("quoteSurchargePct", { precision: 4, scale: 2 }),
   version: integer("version").notNull().default(0),
   ...timestamps,
 });
