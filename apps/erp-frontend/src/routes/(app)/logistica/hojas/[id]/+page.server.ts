@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
@@ -29,9 +29,9 @@ export const actions: Actions = {
 		try {
 			await deliveryRouteService.updateStatus(id, status as any);
 			return { success: true };
-		} catch (err: any) {
+		} catch (err) {
 			reportHandledError(err);
-			return fail(400, { error: err.message || 'Error al cambiar estado de la ruta.' });
+			return fail(400, { error: userMessage(err, 'Error al cambiar estado de la ruta.') });
 		}
 	},
 
@@ -47,9 +47,9 @@ export const actions: Actions = {
 		try {
 			await deliveryRouteService.assignOrders(id, orderIds);
 			return { success: true };
-		} catch (err: any) {
+		} catch (err) {
 			reportHandledError(err);
-			return fail(400, { error: err.message || 'Error al asignar pedidos.' });
+			return fail(400, { error: userMessage(err, 'Error al asignar pedidos.') });
 		}
 	},
 
@@ -84,9 +84,9 @@ export const actions: Actions = {
 		try {
 			await deliveryRouteService.removeOrder(id, orderId);
 			return { success: true };
-		} catch (err: any) {
+		} catch (err) {
 			reportHandledError(err);
-			return fail(400, { error: err.message || 'Error al quitar pedido.' });
+			return fail(400, { error: userMessage(err, 'Error al quitar pedido.') });
 		}
 	}
 };

@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { clientService } from '$lib/server/clients';
 import { BusinessError, catalogService } from '$lib/server/catalog';
@@ -28,7 +28,7 @@ export const actions: Actions = {
 			await clientService.update(params.id, parsed.data);
 		} catch (err) {
 			reportHandledError(err);
-			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al actualizar el cliente' });
+			return fail(400, { values, error: userMessage(err, 'Error al actualizar el cliente') });
 		}
 
 		redirect(303, '/clientes');
@@ -50,7 +50,7 @@ export const actions: Actions = {
 		} catch (err) {
 			reportHandledError(err);
 			if (err instanceof BusinessError) return fail(err.status, { paymentError: err.message });
-			return fail(400, { paymentError: err instanceof Error ? err.message : 'Error al registrar el pago.' });
+			return fail(400, { paymentError: userMessage(err, 'Error al registrar el pago.') });
 		}
 	}
 };

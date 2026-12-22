@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, isRedirect, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { inventoryService } from '$lib/server/inventory';
@@ -54,7 +54,7 @@ export const actions: Actions = {
 			if (isRedirect(err)) throw err;
 			return fail(400, {
 				values,
-				error: err instanceof Error ? err.message : 'Error al ajustar el stock. Verifique la concurrencia o límites.'
+				error: userMessage(err, 'Error al ajustar el stock. Verifique la concurrencia o límites.')
 			});
 		}
 

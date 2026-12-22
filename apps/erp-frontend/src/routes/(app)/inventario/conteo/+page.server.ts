@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail } from '@sveltejs/kit';
 import { inventoryService } from '$lib/server/inventory';
 import { BusinessError, findProductIds } from '$lib/server/catalog';
@@ -44,7 +44,7 @@ export const actions: Actions = {
 			reportHandledError(err);
 			return fail(400, {
 				productId,
-				error: err instanceof BusinessError ? err.message : 'No se pudo guardar. Probá de nuevo.'
+				error: userMessage(err, 'No se pudo guardar. Probá de nuevo.')
 			});
 		}
 		return { productId, quantity };

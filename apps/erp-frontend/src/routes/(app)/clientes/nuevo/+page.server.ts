@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { clientService } from '$lib/server/clients';
 import { catalogService } from '$lib/server/catalog';
@@ -23,7 +23,7 @@ export const actions: Actions = {
 			await clientService.create(parsed.data);
 		} catch (err) {
 			reportHandledError(err);
-			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al crear el cliente' });
+			return fail(400, { values, error: userMessage(err, 'Error al crear el cliente') });
 		}
 
 		redirect(303, '/clientes');

@@ -34,3 +34,8 @@ export function reportHandledError(err: unknown): void {
 		errorCode
 	});
 }
+
+/** What the user may read: our own messages, never the text of an unexpected error (it can carry SQL and data). */
+export function userMessage(err: unknown, fallback: string): string {
+	return err instanceof BusinessError || err instanceof InvalidCredentialsError ? err.message : fallback;
+}

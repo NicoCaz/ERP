@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { orderService } from '$lib/server/orders';
@@ -111,7 +111,7 @@ export const actions: Actions = {
 			);
 		} catch (err) {
 			reportHandledError(err);
-			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al procesar la orden' });
+			return fail(400, { values, error: userMessage(err, 'Error al procesar la orden') });
 		}
 
 		// A saved quote opens so it can be printed and sent to the client.

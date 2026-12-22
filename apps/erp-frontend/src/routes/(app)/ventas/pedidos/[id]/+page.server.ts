@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { redirect, fail } from '@sveltejs/kit';
 import { orderService } from '$lib/server/orders';
 import { settingsService } from '$lib/server/settings';
@@ -42,9 +42,9 @@ export const actions: Actions = {
 			} else {
 				await orderService.updateStatus(id, status as any);
 			}
-		} catch (err: any) {
+		} catch (err) {
 			reportHandledError(err);
-			return fail(err instanceof BusinessError ? err.status : 400, { error: err.message || 'Error al actualizar el estado.' });
+			return fail(err instanceof BusinessError ? err.status : 400, { error: userMessage(err, 'Error al actualizar el estado.') });
 		}
 
 		return { success: true };

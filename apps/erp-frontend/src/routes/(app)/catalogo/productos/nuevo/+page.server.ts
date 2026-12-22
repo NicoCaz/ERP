@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { BusinessError, catalogService } from '$lib/server/catalog';
 import type { PageServerLoad, Actions } from './$types';
@@ -28,7 +28,7 @@ export const actions: Actions = {
 			if (err instanceof BusinessError && err.code === 'DUPLICATE_SKU') {
 				return fail(err.status, { errors: { sku: [err.message] }, values });
 			}
-			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al crear el producto' });
+			return fail(400, { values, error: userMessage(err, 'Error al crear el producto') });
 		}
 
 		redirect(303, '/catalogo/productos');

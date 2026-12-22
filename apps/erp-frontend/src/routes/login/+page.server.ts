@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { login, InvalidCredentialsError } from '$lib/server/auth';
 import { ADMIN_ROLES } from '$lib/labels';
@@ -36,10 +36,9 @@ export const actions = {
 			role = res.user.role;
 		} catch (err) {
 			reportHandledError(err);
-			const message = err instanceof InvalidCredentialsError ? err.message : 'Credenciales inválidas.';
-			return fail(401, {
+			return fail(err instanceof InvalidCredentialsError ? 401 : 500, {
 				username,
-				error: message
+				error: userMessage(err, 'No pudimos iniciar sesión. Probá de nuevo en un momento.')
 			});
 		}
 

@@ -1,4 +1,4 @@
-import { reportHandledError } from '$lib/server/report-error';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { isIsoDate, todayInArgentina } from '$lib/pos-invoicing';
 import { cashSessionService } from '$lib/server/cash-session';
@@ -45,7 +45,7 @@ export const actions: Actions = {
 			reportHandledError(err);
 			const status = err instanceof BusinessError ? err.status : 400;
 			return fail(status, {
-				employeeError: err instanceof Error ? err.message : 'No se pudo agregar el empleado.',
+				employeeError: userMessage(err, 'No se pudo agregar el empleado.'),
 				createName: name
 			});
 		}
@@ -65,7 +65,7 @@ export const actions: Actions = {
 			reportHandledError(err);
 			const status = err instanceof BusinessError ? err.status : 400;
 			return fail(status, {
-				employeeError: err instanceof Error ? err.message : 'No se pudo renombrar el empleado.',
+				employeeError: userMessage(err, 'No se pudo renombrar el empleado.'),
 				editingId: id,
 				editingName: name
 			});
@@ -95,7 +95,7 @@ export const actions: Actions = {
 			reportHandledError(err);
 			const status = err instanceof BusinessError ? err.status : 400;
 			return fail(status, {
-				employeeError: err instanceof Error ? err.message : 'No se pudo actualizar el empleado.'
+				employeeError: userMessage(err, 'No se pudo actualizar el empleado.')
 			});
 		}
 	}
