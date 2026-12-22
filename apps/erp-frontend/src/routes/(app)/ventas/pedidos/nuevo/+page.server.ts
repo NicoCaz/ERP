@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { orderService } from '$lib/server/orders';
@@ -51,7 +52,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	// "Confirmar pedido" / "Editar presupuesto" on a quote: prefill the form with it.
 	const quoteId = url.searchParams.get('quote');
-	const found = quoteId ? await orderService.findById(quoteId).catch(() => null) : null;
+	const found = quoteId ? await orderService.findById(quoteId).catch((err) => (reportHandledError(err), null)) : null;
 	const quote = found?.status === 'QUOTE'
 		? {
 				id: found.id,
@@ -109,6 +110,7 @@ export const actions: Actions = {
 				locals.user?.id
 			);
 		} catch (err) {
+			reportHandledError(err);
 			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al procesar la orden' });
 		}
 

@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { catalogService } from '$lib/server/catalog';
@@ -41,7 +42,10 @@ const offerSchema = z
 
 export const load: PageServerLoad = async ({ params }) => {
 	const [offer, { data: products }] = await Promise.all([
-		offersService.getOfferById(params.id).catch(() => redirect(303, '/catalogo/ofertas')),
+		offersService.getOfferById(params.id).catch((err) => {
+			reportHandledError(err);
+			redirect(303, '/catalogo/ofertas');
+		}),
 		catalogService.getProducts({ limit: 10_000 })
 	]);
 	return { offer, products };
@@ -116,6 +120,7 @@ export const actions: Actions = {
 				});
 			}
 		} catch (err) {
+			reportHandledError(err);
 			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al guardar la oferta' });
 		}
 

@@ -1,3 +1,4 @@
+import { reportHandledError } from './report-error';
 import { productSearchText, searchByText } from '$lib/product-search';
 import crypto from "node:crypto";
 import { env } from "./env";
@@ -312,7 +313,7 @@ export const catalogService = {
         },
         orderBy: (p, { asc }) => asc(p.name),
       }),
-      offersService.getOffers().catch(() => []),
+      offersService.getOffers().catch((err) => (reportHandledError(err), [])),
       db.query.settings.findFirst(),
     ]);
 

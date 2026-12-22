@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { login } from '$lib/server/auth';
 import { CAJA_ROLES } from '$lib/labels';
@@ -29,6 +30,7 @@ export const actions = {
 			accessToken = res.accessToken;
 			role = res.user.role;
 		} catch (err) {
+			reportHandledError(err);
 			const message = err instanceof Error ? err.message : 'Credenciales inválidas.';
 			return fail(401, {
 				username,

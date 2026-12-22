@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { BusinessError, catalogService } from '$lib/server/catalog';
@@ -71,8 +72,8 @@ export const actions: Actions = {
 		try {
 			await inventoryService.purchaseStock({ reference, items: items.data, receiptImageBase64: image || undefined }, locals.user?.id);
 		} catch (err) {
+			reportHandledError(err);
 			if (err instanceof BusinessError) return fail(err.status, { error: err.message });
-			console.error('Error recording purchase:', err);
 			return fail(500, { error: 'No se pudo guardar la compra. No se cargó nada: probá de nuevo.' });
 		}
 

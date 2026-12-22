@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { streamLlm, resolveLlmConfig, AI_PROVIDER_ERROR, type ChatMessage } from '$lib/server/ai/llm';
 import { TOOL_DEFINITIONS, executeTool } from '$lib/server/ai/tools';
@@ -90,7 +91,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
                 try {
                   const result = await executeTool(tc.function.name, parsed.args);
                   toolResultContent = JSON.stringify(result);
-                } catch {
+                } catch (err) {
+                  reportHandledError(err);
                   // DB/driver messages can carry SQL or row data: the model gets a generic error.
                   toolResultContent = JSON.stringify({ error: 'Error al ejecutar herramienta' });
                 }
@@ -118,6 +120,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         if (!request.signal.aborted) {
           // Only our own clean message (provider failure) is shown; anything else stays generic.
           const known = err instanceof Error && err.message === AI_PROVIDER_ERROR;
+          // Provider failures were already reported in llm.ts.
+          if (!known) reportHandledError(err);
           sendEvent({
             type: 'error',
             error: known ? AI_PROVIDER_ERROR : 'Ocurrió un error inesperado al consultar el modelo de IA.',

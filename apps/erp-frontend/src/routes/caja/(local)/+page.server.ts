@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail } from '@sveltejs/kit';
 import { cashSessionService } from '$lib/server/cash-session';
 import { BusinessError } from '$lib/server/catalog';
@@ -36,14 +37,14 @@ export const load: PageServerLoad = async ({ cookies, url, locals, route }) => {
 			reportSessionError(err, locals.requestId, route.id);
 			return null;
 		}),
-		settingsService.getSettings().catch(() => ({
+		settingsService.getSettings().catch((err) => (reportHandledError(err), {
 			businessName: 'Sede de Bebidas',
 			address: null,
 			phone: null,
 			ticketFooter: null,
 			cardSurchargePercent: 0
 		})),
-		offersService.getOffers(false).catch(() => [])
+		offersService.getOffers(false).catch((err) => (reportHandledError(err), []))
 	]);
 
 	return { session, sessionError, settings, offers, cajaNumber };

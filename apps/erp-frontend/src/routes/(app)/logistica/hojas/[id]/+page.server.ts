@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
@@ -5,7 +6,10 @@ import { clientService } from '$lib/server/clients';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
-	const route = await deliveryRouteService.findById(params.id).catch(() => redirect(303, '/logistica'));
+	const route = await deliveryRouteService.findById(params.id).catch((err) => {
+		reportHandledError(err);
+		redirect(303, '/logistica');
+	});
 	const { data: eligibleOrders } = await orderService.findAll({ toDeliver: true, desc: false, limit: 10_000 });
 
 	return { route, eligibleOrders };
@@ -26,6 +30,7 @@ export const actions: Actions = {
 			await deliveryRouteService.updateStatus(id, status as any);
 			return { success: true };
 		} catch (err: any) {
+			reportHandledError(err);
 			return fail(400, { error: err.message || 'Error al cambiar estado de la ruta.' });
 		}
 	},
@@ -43,6 +48,7 @@ export const actions: Actions = {
 			await deliveryRouteService.assignOrders(id, orderIds);
 			return { success: true };
 		} catch (err: any) {
+			reportHandledError(err);
 			return fail(400, { error: err.message || 'Error al asignar pedidos.' });
 		}
 	},
@@ -55,7 +61,10 @@ export const actions: Actions = {
 		const phone = data.get('phone')?.toString().trim() || undefined;
 		if (!address && !phone) return fail(400, { error: 'Escribí la dirección o el teléfono.' });
 
-		const route = await deliveryRouteService.findById(params.id).catch(() => redirect(303, '/logistica'));
+		const route = await deliveryRouteService.findById(params.id).catch((err) => {
+			reportHandledError(err);
+			redirect(303, '/logistica');
+		});
 		if (!route.orders.some((o) => o.clientId === clientId)) return fail(400, { error: 'El cliente no está en este reparto.' });
 
 		await clientService.update(clientId!, { address, phone });
@@ -76,6 +85,7 @@ export const actions: Actions = {
 			await deliveryRouteService.removeOrder(id, orderId);
 			return { success: true };
 		} catch (err: any) {
+			reportHandledError(err);
 			return fail(400, { error: err.message || 'Error al quitar pedido.' });
 		}
 	}

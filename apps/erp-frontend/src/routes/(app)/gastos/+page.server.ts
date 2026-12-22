@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { expenseService } from '$lib/server/expenses';
@@ -44,6 +45,7 @@ export const actions: Actions = {
 		try {
 			await expenseService.create(parsed.data);
 		} catch (err) {
+			reportHandledError(err);
 			if (err instanceof BusinessError) return fail(err.status, { values, error: err.message });
 			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al registrar el gasto' });
 		}

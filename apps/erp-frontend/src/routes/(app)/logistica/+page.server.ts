@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { driverService, deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
@@ -40,6 +41,7 @@ export const actions: Actions = {
 			await driverService.create({ name, phone });
 			return { success: true };
 		} catch (err: any) {
+			reportHandledError(err);
 			return fail(400, { error: err.message || 'Error al crear repartidor.' });
 		}
 	},
@@ -57,6 +59,7 @@ export const actions: Actions = {
 			await driverService.update(id, { isActive });
 			return { success: true };
 		} catch (err: any) {
+			reportHandledError(err);
 			return fail(400, { error: err.message || 'Error al cambiar estado del repartidor.' });
 		}
 	},
@@ -81,6 +84,7 @@ export const actions: Actions = {
 		try {
 			route = await deliveryRouteService.create({ date, driverId, vehiclePlate, notes }, orderIds);
 		} catch (err: any) {
+			reportHandledError(err);
 			return fail(400, { error: err.message || 'Error al crear hoja de ruta.' });
 		}
 		redirect(303, `/logistica/hojas/${route.id}`);

@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, isRedirect, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { inventoryService } from '$lib/server/inventory';
@@ -49,6 +50,7 @@ export const actions: Actions = {
 				locals.user?.id
 			);
 		} catch (err) {
+			reportHandledError(err);
 			if (isRedirect(err)) throw err;
 			return fail(400, {
 				values,

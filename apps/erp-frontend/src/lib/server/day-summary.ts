@@ -1,3 +1,4 @@
+import { reportHandledError } from './report-error';
 import { error } from '@sveltejs/kit';
 import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import { db, schema } from '$lib/server/db';
@@ -65,7 +66,7 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 	const [sales, settings, sessions, movements, debtPeriodRows] = await run(() =>
 		Promise.all([
 			posService.findSalesByDay(from, to, filters.salesWhere),
-			settingsService.getSettings().catch(() => null),
+			settingsService.getSettings().catch((err) => (reportHandledError(err), null)),
 			db.query.cashSessions.findMany({
 				where: and(
 					filters.sessionWhere,

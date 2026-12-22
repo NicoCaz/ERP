@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { catalogService } from '$lib/server/catalog';
@@ -20,6 +21,7 @@ export const actions: Actions = {
 		try {
 			await catalogService.createCategory(parsed.data);
 		} catch (err) {
+			reportHandledError(err);
 			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al crear la categoría' });
 		}
 
@@ -36,6 +38,7 @@ export const actions: Actions = {
 		try {
 			await catalogService.deleteCategory(id);
 		} catch (err) {
+			reportHandledError(err);
 			return fail(400, { error: err instanceof Error ? err.message : 'Error al eliminar la categoría' });
 		}
 

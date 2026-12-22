@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { BusinessError, catalogService } from '$lib/server/catalog';
 import type { PageServerLoad, Actions } from './$types';
@@ -23,6 +24,7 @@ export const actions: Actions = {
 			});
 			await saveProductPrices(product.id, price, wholesalePrice);
 		} catch (err) {
+			reportHandledError(err);
 			if (err instanceof BusinessError && err.code === 'DUPLICATE_SKU') {
 				return fail(err.status, { errors: { sku: [err.message] }, values });
 			}
