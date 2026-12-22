@@ -75,7 +75,11 @@ const route: Handle = async ({ event, resolve }) => {
 		if (pathname === '/') redirect(303, '/caja');
 		if (!isCajaPath) error(404, 'Not found');
 	} else if (host === ADMIN_HOST) {
-		if (isCajaPath) error(404, 'Not found');
+		if (isCajaPath) {
+			// The backoffice links to the register, which lives on its own subdomain.
+			if (event.request.method === 'GET' && !isCajaApi) redirect(303, `https://${CAJA_HOST}${pathname}`);
+			error(404, 'Not found');
+		}
 	}
 
 	if (isCajaPath) {

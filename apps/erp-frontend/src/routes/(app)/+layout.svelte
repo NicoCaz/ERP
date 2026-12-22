@@ -44,7 +44,7 @@
 	const breadcrumbs = $derived.by((): Crumb[] => {
 		const pathname = page.url.pathname;
 		if (pathname === "/") {
-			return [{ label: "Dashboard", isCurrent: true }];
+			return [{ label: "Inicio", isCurrent: true }];
 		}
 
 		const parts = pathname.split("/").filter(Boolean);

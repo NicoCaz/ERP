@@ -31,7 +31,7 @@
 			label: "Principal",
 			groups: [
 				{
-					title: "Dashboard",
+					title: "Inicio",
 					url: "/",
 					icon: LayoutDashboardIcon
 				},

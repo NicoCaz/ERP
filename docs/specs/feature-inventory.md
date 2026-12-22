@@ -39,7 +39,7 @@ Todo por `load` + form actions del backoffice. **No hay endpoints REST de invent
 ### Sin cargar ≠ sin stock
 
 Un producto sin fila en `Inventory` nunca tuvo stock cargado: su stock es desconocido, no cero.
-Stock Actual, Reposición y el Dashboard lo muestran como "Sin cargar" y no lo cuentan como crítico.
+Stock Actual, Reposición e Inicio lo muestran como "Sin cargar" y no lo cuentan como crítico.
 `/inventario?estado=` filtra por `sin-cargar`, `sin-stock` o `bajo`.
 
 ### Conteo rápido
