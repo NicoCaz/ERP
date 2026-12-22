@@ -51,7 +51,7 @@
 </script>
 
 <PageHeader
-	title="Sugerencias de reposición"
+	title="Qué reponer"
 	description={`Usa las ventas de los últimos ${RESTOCK_WINDOW_DAYS} días para estimar cuánto pedir para los próximos ${RESTOCK_WINDOW_DAYS}.`}
 	back="/inventario"
 >

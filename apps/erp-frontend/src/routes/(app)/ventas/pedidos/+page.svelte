@@ -86,10 +86,10 @@
 	}
 </script>
 
-<PageHeader title="Pedidos" description="Historial de órdenes de venta." class="mb-4">
+<PageHeader title="Ventas y pedidos" description="Todas las ventas de la caja y los pedidos." class="mb-4">
 	<Button variant="outline" href="/ventas/resumen">
 		<FileTextIcon class="mr-2 h-4 w-4" />
-		Resumen por caja
+		Cierre diario
 	</Button>
 	{#if data.user?.role !== 'ADMIN'}
 		<Button href="/ventas/pedidos/nuevo">

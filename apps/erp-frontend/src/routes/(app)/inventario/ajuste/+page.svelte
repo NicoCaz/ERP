@@ -23,7 +23,7 @@
 </script>
 
 <PageHeader
-	title="Ajuste de Stock Manual"
+	title="Roturas y ajustes"
 	description="Registrá roturas, vencidos o faltantes, o corregí un costo mal cargado. Para contar mercadería usá Contar Stock."
 	back="/inventario"
 />

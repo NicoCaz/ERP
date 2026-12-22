@@ -250,7 +250,7 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
 
 <h2>7. Backoffice: Inventario</h2>
 
-<h3>Stock Actual <span class="path">/inventario</span></h3>
+<h3>Stock <span class="path">/inventario</span></h3>
 <p>Vista principal del depósito: producto, SKU, stock actual, costo promedio (WAC) y estado (<em>Óptimo</em> / <em>Stock Bajo</em> / <em>Sin Stock</em>), con el total valorizado al pie. Es la pantalla para decidir reposición.</p>
 
 <h3>Compras <span class="path">/inventario/compras</span></h3>
@@ -260,7 +260,7 @@ Conviene dejar en cada máquina un acceso directo del navegador que apunte <stro
 <strong>Cargar el costo real de cada compra.</strong> Un costo mal cargado deforma el WAC y, con él, todos los márgenes y la ganancia de los reportes. La producción de hielo se ingresa igual: como compra/batch, con su costo por bolsa.
 </div>
 
-<h3>Ajuste Manual <span class="path">/inventario/ajuste</span></h3>
+<h3>Roturas y ajustes <span class="path">/inventario/ajuste</span></h3>
 <p>Sólo para corregir la realidad física: roturas, vencimientos, faltantes, diferencia de conteo. Pide producto, cantidad y un <strong>motivo / referencia obligatorio</strong>. No usar para ventas ni para compras.</p>
 
 <h3>Movimientos <span class="path">/inventario/movimientos</span></h3>
@@ -308,14 +308,14 @@ Los pedidos en estado <strong>Confirmado</strong> son los que quedan disponibles
 <p><span class="path">/logistica</span> — organiza el reparto del día.</p>
 
 <h3>Repartidores</h3>
-<p><strong>Nuevo Repartidor</strong>: nombre completo, contacto y patente del vehículo. Los repartidores no tienen usuario ni login; existen para poder medir el reparto por persona.</p>
+<p><strong>Nuevo Repartidor</strong>: nombre completo y contacto. Los repartidores no tienen usuario ni login; existen para poder medir el reparto por persona.</p>
 
 <h3>Hoja de ruta</h3>
 <ol>
-  <li><strong>Nueva Hoja de Ruta</strong>: repartidor / chofer, patente, <strong>fecha de reparto</strong> y notas o instrucciones.</li>
-  <li><strong>Asignar Pedidos Confirmados</strong>: se eligen los pedidos que van en ese viaje.</li>
-  <li><strong>Guardar Hoja de Ruta</strong>.</li>
-  <li>Al avanzar el día, mover el estado: <em>Pendiente</em> → <em>En Reparto</em> → <em>Completado</em> (o <em>Cancelado</em>).</li>
+  <li>En <strong>Pedidos para entregar</strong>, marcar los que salen juntos y elegir quién los lleva y qué día.</li>
+  <li><strong>Armar reparto</strong> abre la hoja: direcciones, teléfonos, productos, forma de pago y qué cargar en el vehículo. Se puede imprimir.</li>
+  <li><strong>Salió a repartir</strong> cuando arranca. Si un pedido vuelve, <strong>No se entregó</strong> lo devuelve a la lista.</li>
+  <li><strong>Se entregó todo</strong> al terminar (o <strong>Cancelar reparto</strong>).</li>
 </ol>
 <p>Sirve para saber en todo momento qué mercadería está en la calle y con quién.</p>
 
@@ -440,7 +440,7 @@ Sin los gastos cargados, el reporte de ganancia miente: muestra el margen bruto 
   <tr><td>No puedo vender en la caja</td><td>La caja no está abierta. <strong>Abrir Caja</strong> con el efectivo inicial.</td></tr>
   <tr><td>El escáner no encuentra el producto</td><td>El código leído no está ni en el SKU ni en el código de barras del producto. Cargarlo en <span class="path">/catalogo/productos</span>.</td></tr>
   <tr><td>Al entrar me manda a otra pantalla</td><td>El rol del usuario no tiene acceso a esa superficie. Es el control de acceso, no una falla.</td></tr>
-  <tr><td>El stock no coincide con el depósito</td><td>Revisar <span class="path">/inventario/movimientos</span> para ver qué movimiento falta o sobra; recién después hacer el <strong>Ajuste Manual</strong> con motivo.</td></tr>
+  <tr><td>El stock no coincide con el depósito</td><td>Revisar <span class="path">/inventario/movimientos</span> para ver qué movimiento falta o sobra; recién después hacer el <strong>Roturas y ajustes</strong> con motivo.</td></tr>
   <tr><td>El margen del reporte parece irreal</td><td>Compras cargadas sin costo unitario correcto: el WAC quedó deformado. Revisar <span class="path">/inventario/compras</span>.</td></tr>
   <tr><td>La ganancia no coincide con la plata que quedó</td><td>Faltan gastos cargados en <span class="path">/gastos</span>.</td></tr>
   <tr><td>El cierre de caja no cuadra</td><td>Cargar el efectivo real contado. Revisar si hubo un cobro mixto mal cargado o un vuelto mal entregado.</td></tr>

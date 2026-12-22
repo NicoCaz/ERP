@@ -427,7 +427,7 @@
 	<div class="flex flex-wrap flex-col sm:flex-row sm:items-center justify-between gap-4">
 		<div>
 			<h2 class="text-lg font-bold">Todas las cajas juntas</h2>
-			<p class="text-xs text-muted-foreground">Para ver una sola caja: <a href="/ventas/resumen" class="underline">Ventas → Resumen por caja</a>.</p>
+			<p class="text-xs text-muted-foreground">Para ver una sola caja: <a href="/ventas/resumen" class="underline">Cierre diario</a>.</p>
 		</div>
 
 		<form method="GET" class="flex flex-wrap items-end gap-3">

@@ -38,7 +38,7 @@
 	}
 </script>
 
-<PageHeader title="Inventario" description="Consulta el stock disponible y el costo promedio de tu mercadería." class="mb-4">
+<PageHeader title="Stock" description="Consulta el stock disponible y el costo promedio de tu mercadería." class="mb-4">
 	<div class="flex flex-wrap items-center gap-2">
 		<Button href="/inventario/movimientos" variant="outline">
 			<ArrowRightIcon class="mr-2 h-4 w-4" />
@@ -53,7 +53,7 @@
 		</Button>
 		<Button href="/inventario/ajuste" variant="outline">
 			<PackageIcon class="mr-2 h-4 w-4" />
-			Ajuste Manual
+			Roturas y ajustes
 		</Button>
 		<Button href="/inventario/compras/nuevo" variant="default">
 			<PlusIcon class="mr-2 h-4 w-4" />
