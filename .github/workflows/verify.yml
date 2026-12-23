@@ -1,0 +1,41 @@
+# Runs on every branch push. `main` deploys on push and only accepts commits where `verify` passed:
+#   push the branch, wait for this check, then push the same commit to main.
+name: verify
+on:
+  push:
+    branches-ignore: [main]
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: erp
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/erp
+      SEED_ADMIN_PASSWORD: ci-only-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm --filter erp-frontend test
+      - run: pnpm build
+      - name: Create the database from the migrations
+        run: pnpm db:reset && pnpm db:seed
+      - name: Repeated submits are saved once
+        run: pnpm --filter erp-frontend exec node scripts/double-submit-check.mjs
