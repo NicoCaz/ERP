@@ -16,6 +16,7 @@ import {
 import { round2 } from '$lib/utils';
 import { computeMovementCashSnapshot } from '$lib/cash-voucher';
 import { argentineDayRangeUtc } from '$lib/pos-invoicing';
+import { claimSubmitKey } from './submit-key';
 
 export type SalesChannel = (typeof schema.salesChannelEnum.enumValues)[number];
 type CashMovementType = (typeof schema.cashMovementTypeEnum.enumValues)[number];
@@ -199,6 +200,7 @@ export const cashSessionService = {
       payee?: string;
       cajaNumber?: number;
       sessionId?: string;
+      submitKey?: string;
     },
   ) {
     if (!schema.cashMovementTypeEnum.enumValues.includes(data.type)) {
@@ -220,6 +222,7 @@ export const cashSessionService = {
     }
 
     return db.transaction(async (tx: Tx) => {
+      await claimSubmitKey(tx, data.submitKey);
       // FOR UPDATE: concurrent withdrawals on one register serialize, so each voucher's
       // before/after cash is exact. Session row first keeps the lock order of sales and close.
       const session = await lockOpenSession(tx, data.channel, cajaNumber, 'update');

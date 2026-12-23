@@ -5,6 +5,7 @@ import { isUuid } from '$lib/checkout-guards';
 import { isValidCashAmount } from '$lib/cash-session-guards';
 import { round2 } from '$lib/utils';
 import { parseCivilDate } from './date';
+import { claimSubmitKey } from './submit-key';
 
 type ExpenseCategory = (typeof schema.expenseCategoryEnum.enumValues)[number];
 
@@ -17,23 +18,26 @@ const EXPENSE_ORDER: Record<string, AnyColumn> = {
 };
 
 export const expenseService = {
-  async create(data: { category: ExpenseCategory; amount: number; description: string; date?: string }) {
+  async create(data: { category: ExpenseCategory; amount: number; description: string; date?: string }, submitKey?: unknown) {
     if (!isValidCashAmount(data.amount, true)) {
       throw new BusinessError('El monto debe ser mayor a 0, con hasta 2 decimales.', 400, 'INVALID_AMOUNT');
     }
     // Validated before the insert: an invalid calendar date throws a 400.
     const date = data.date ? parseCivilDate(data.date) : new Date();
-    const [expense] = await db
-      .insert(schema.expenses)
-      .values({
-        category: data.category,
-        amount: String(round2(data.amount)),
-        description: data.description,
-        date,
-        status: 'ACTIVE',
-      })
-      .returning();
-    return expense;
+    return db.transaction(async (tx) => {
+      await claimSubmitKey(tx, submitKey);
+      const [expense] = await tx
+        .insert(schema.expenses)
+        .values({
+          category: data.category,
+          amount: String(round2(data.amount)),
+          description: data.description,
+          date,
+          status: 'ACTIVE',
+        })
+        .returning();
+      return expense;
+    });
   },
 
   async findAll(filters: { page?: number; limit?: number; search?: string; order?: string; desc?: boolean } = {}) {

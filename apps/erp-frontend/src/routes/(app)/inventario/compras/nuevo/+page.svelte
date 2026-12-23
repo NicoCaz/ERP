@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { enhance } from "$app/forms";
+	import { SubmitKey } from "$lib/submit-key";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import * as Dialog from "$lib/components/ui/dialog/index.js";
@@ -108,6 +109,7 @@
 	// Saving: one question at a time (cost over the sale price, purchase loaded twice).
 	let formEl = $state<HTMLFormElement | null>(null);
 	let submitting = $state(false);
+	const submitKey = new SubmitKey();
 	let question = $state<"" | "loss" | "repeated">("");
 	let lossAccepted = false;
 	let repeatAccepted = $state(false);
@@ -201,8 +203,10 @@
 			return cancel();
 		}
 		if (repeatAccepted) formData.set("repeat", "yes");
+		submitKey.attach(formData);
 		submitting = true;
 		return async ({ result, update }) => {
+			submitKey.settle(result);
 			if (result.type === "redirect") localStorage.removeItem(PURCHASE_DRAFT_KEY);
 			// Keep the loaded rows and supplier when the server rejects the purchase.
 			await update({ reset: false });

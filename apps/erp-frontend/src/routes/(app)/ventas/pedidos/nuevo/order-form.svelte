@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageProps } from "./$types";
 	import { enhance } from "$app/forms";
+	import { SubmitKey } from "$lib/submit-key";
 	import { onMount, tick, untrack } from "svelte";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
@@ -82,6 +83,7 @@
 	let draftReady = $state(false);
 	// One save at a time: a double click used to create the order twice.
 	let submitting = $state(false);
+	const submitKey = new SubmitKey();
 	// Quote lines whose product is no longer sold: shown so they are not lost silently.
 	let droppedQuoteItems = $state(0);
 
@@ -222,10 +224,12 @@
 		<form
 			method="POST"
 			id="order-form"
-			use:enhance={({ cancel }) => {
+			use:enhance={({ cancel, formData }) => {
 				if (submitting) return cancel();
+				submitKey.attach(formData);
 				submitting = true;
 				return async ({ result, update }) => {
+					submitKey.settle(result);
 					if (result.type === "redirect" && !data.quote) localStorage.removeItem(DRAFT_KEY);
 					await update();
 					submitting = false;

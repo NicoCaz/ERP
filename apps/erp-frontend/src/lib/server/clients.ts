@@ -4,6 +4,7 @@ import { BusinessError } from './catalog';
 import { ledgerService, ClientNotFoundError } from './ledger';
 import { isUuid } from '$lib/checkout-guards';
 import { isPositiveExactCents } from '$lib/ai-guards';
+import { claimSubmitKey } from './submit-key';
 
 export const DuplicateCuitError = () =>
   new BusinessError('Ya existe un cliente registrado con ese CUIT', 409, 'DUPLICATE_CUIT');
@@ -129,11 +130,14 @@ export const clientService = {
     return updated;
   },
 
-  async registerPayment(id: string, amount: number, description?: string) {
+  async registerPayment(id: string, amount: number, description?: string, submitKey?: unknown) {
     if (!isUuid(id)) throw ClientNotFoundError();
     if (!isPositiveExactCents(amount)) {
       throw new BusinessError('El importe debe ser mayor a 0, con hasta 2 decimales.', 400, 'INVALID_AMOUNT');
     }
-    return db.transaction((tx) => ledgerService.payment(tx, id, amount, description));
+    return db.transaction(async (tx) => {
+      await claimSubmitKey(tx, submitKey);
+      return ledgerService.payment(tx, id, amount, description);
+    });
   },
 };

@@ -6,6 +6,7 @@ import { clientService } from '$lib/server/clients';
 import { catalogService } from '$lib/server/catalog';
 import { offersService } from '$lib/server/offers';
 import { round2 } from '$lib/utils';
+import { isUuid } from '$lib/checkout-guards';
 import type { PageServerLoad, Actions } from './$types';
 
 const createOrderSchema = z.object({
@@ -99,6 +100,7 @@ export const actions: Actions = {
 					status: form.status,
 					emitInvoice: form.emitInvoice === 'on',
 					fromQuoteId: form.quoteId,
+					clientRequestId: isUuid(values.submitKey) ? values.submitKey : undefined,
 					surchargePct: form.surchargePct,
 					payments: [
 						{

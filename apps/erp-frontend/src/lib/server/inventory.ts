@@ -8,6 +8,7 @@ import { aggregateStockItems, computeAvailableDeduction } from '$lib/stock-deduc
 import { isUuid } from '$lib/checkout-guards';
 import { isSamePurchase } from '$lib/purchase';
 import { argentineDayRangeUtc } from '$lib/pos-invoicing';
+import { claimSubmitKey } from './submit-key';
 
 /** Supplier typed in a purchase. The invoice reader once saved its own example text: not a supplier. */
 const supplierName = (reference: string | null) => {
@@ -457,13 +458,14 @@ export const inventoryService = {
    * Manual adjustments may leave stock negative on purpose (unlike decrementStock).
    */
   async adjustStock(
-    data: { productId: string; reference: string; avgCost?: number } & (
+    data: { productId: string; reference: string; avgCost?: number; submitKey?: unknown } & (
       | { quantity: number }
       | { targetQuantity: number; expectedStock?: number; allowNoChange?: boolean }
     ),
     userId?: string,
   ) {
     return db.transaction(async (tx) => {
+      await claimSubmitKey(tx, data.submitKey);
       const inv = await lockInventory(tx, data.productId, true);
       let delta: number;
       if ('targetQuantity' in data) {
@@ -582,10 +584,12 @@ export const inventoryService = {
       items: Array<{ productId: string; quantity: number; unitCost: number }>;
       reference?: string;
       receiptImageBase64?: string;
+      submitKey?: unknown;
     },
     userId?: string,
   ) {
     return db.transaction(async (tx) => {
+      await claimSubmitKey(tx, data.submitKey);
       let receiptId: string | undefined = undefined;
       if (data.receiptImageBase64) {
         const [insertedReceipt] = await tx

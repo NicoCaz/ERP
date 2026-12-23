@@ -45,7 +45,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			await clientService.registerPayment(params.id, amount, description);
+			await clientService.registerPayment(params.id, amount, description, data.get('submitKey'));
 			return { success: true };
 		} catch (err) {
 			reportHandledError(err);

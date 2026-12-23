@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from "$app/forms";
+	import { SubmitKey } from "$lib/submit-key";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import * as Card from "$lib/components/ui/card/index.js";
@@ -12,10 +13,14 @@
 	let { data, form } = $props();
 
 	let submitting = $state(false);
-	const submit: SubmitFunction = ({ cancel }) => {
+	const submitKey = new SubmitKey();
+	const submit: SubmitFunction = ({ action, cancel, formData }) => {
 		if (submitting) return cancel();
+		const isPayment = action.search === '?/registerPayment';
+		if (isPayment) submitKey.attach(formData);
 		submitting = true;
-		return async ({ update }) => {
+		return async ({ result, update }) => {
+			if (isPayment) submitKey.settle(result);
 			try {
 				await update();
 			} finally {

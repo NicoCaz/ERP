@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from "$app/forms";
+	import { SubmitKey } from "$lib/submit-key";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Label } from "$lib/components/ui/label/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
@@ -20,6 +21,7 @@
 	let avgCost = $derived(originalAvgCost);
 	let direction = $derived(form?.values?.direction ?? "OUT");
 	let submitting = $state(false);
+	const submitKey = new SubmitKey();
 </script>
 
 <PageHeader
@@ -31,9 +33,12 @@
 <div class="max-w-xl">
 	<form
 		method="POST"
-		use:enhance={() => {
+		use:enhance={({ cancel, formData }) => {
+			if (submitting) return cancel();
+			submitKey.attach(formData);
 			submitting = true;
-			return async ({ update }) => {
+			return async ({ result, update }) => {
+				submitKey.settle(result);
 				await update();
 				submitting = false;
 			};

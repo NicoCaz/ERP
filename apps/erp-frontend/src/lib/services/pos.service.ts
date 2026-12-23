@@ -162,6 +162,7 @@ export const posService = {
 		description?: string;
 		payee?: string;
 		cajaNumber?: number;
+		submitKey?: string;
 	}) => cajaApi<CreatedCashMovement>('/cash-sessions/movements', data),
 
 	cancelCashMovement: (id: string) => cajaApi<CashMovement>(`/cash-sessions/movements/${id}/cancel`, {}),

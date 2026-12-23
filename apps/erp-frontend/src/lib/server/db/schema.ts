@@ -397,6 +397,12 @@ export const cashSessions = pgTable("CashSession", {
   ...timestamps,
 });
 
+/** Accepted form submits; see `$lib/server/submit-key`. */
+export const submitKeys = pgTable("SubmitKey", {
+  key: uuid("key").primaryKey(),
+  createdAt: timestamp("createdAt", { precision: 3 }).notNull().defaultNow(),
+});
+
 export const cashEmployees = pgTable("CashEmployee", {
   id: uuidPk(),
   name: text("name").notNull(),

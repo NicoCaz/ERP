@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ConfirmDialog, { FormConfirmation } from "$lib/components/confirm-dialog.svelte";
 	import { enhance } from "$app/forms";
+	import { SubmitKey } from "$lib/submit-key";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Label } from "$lib/components/ui/label/index.js";
@@ -29,6 +30,7 @@
 	};
 
 	let submitting = $state(false);
+	const submitKey = new SubmitKey();
 
 	const confirmation = new FormConfirmation();
 </script>
@@ -93,9 +95,12 @@
 		<form
 			method="POST"
 			action="?/create"
-			use:enhance={() => {
+			use:enhance={({ cancel, formData }) => {
+				if (submitting) return cancel();
+				submitKey.attach(formData);
 				submitting = true;
-				return async ({ update }) => {
+				return async ({ result, update }) => {
+					submitKey.settle(result);
 					await update();
 					submitting = false;
 				};

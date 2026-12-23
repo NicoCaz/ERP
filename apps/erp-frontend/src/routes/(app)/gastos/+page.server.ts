@@ -43,7 +43,7 @@ export const actions: Actions = {
 		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 
 		try {
-			await expenseService.create(parsed.data);
+			await expenseService.create(parsed.data, values.submitKey);
 		} catch (err) {
 			reportHandledError(err);
 			if (err instanceof BusinessError) return fail(err.status, { values, error: err.message });

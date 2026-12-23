@@ -70,7 +70,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			await inventoryService.purchaseStock({ reference, items: items.data, receiptImageBase64: image || undefined }, locals.user?.id);
+			await inventoryService.purchaseStock({ reference, items: items.data, receiptImageBase64: image || undefined, submitKey: data.get('submitKey') }, locals.user?.id);
 		} catch (err) {
 			reportHandledError(err);
 			if (err instanceof BusinessError) return fail(err.status, { error: err.message });

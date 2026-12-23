@@ -2,7 +2,7 @@ import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, isRedirect, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { inventoryService } from '$lib/server/inventory';
-import { catalogService } from '$lib/server/catalog';
+import { BusinessError, catalogService } from '$lib/server/catalog';
 import type { PageServerLoad, Actions } from './$types';
 
 const adjustStockSchema = z.object({
@@ -46,13 +46,13 @@ export const actions: Actions = {
 			}
 			// Stock change and avg cost correction run in one transaction.
 			await inventoryService.adjustStock(
-				{ ...rest, quantity: direction === 'OUT' ? -quantity : quantity },
+				{ ...rest, submitKey: values.submitKey, quantity: direction === 'OUT' ? -quantity : quantity },
 				locals.user?.id
 			);
 		} catch (err) {
 			reportHandledError(err);
 			if (isRedirect(err)) throw err;
-			return fail(400, {
+			return fail(err instanceof BusinessError ? err.status : 400, {
 				values,
 				error: userMessage(err, 'Error al ajustar el stock. Verifique la concurrencia o límites.')
 			});

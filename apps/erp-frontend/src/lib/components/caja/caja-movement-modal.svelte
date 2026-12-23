@@ -5,6 +5,7 @@
 	import type { MovementVoucher } from '$lib/cash-voucher';
 	import { formatMoney } from '$lib/format-price';
 	import { MOVEMENT_LABELS } from '$lib/labels';
+	import { ALREADY_SAVED, SubmitKey } from '$lib/submit-key';
 	import MoneyInput from './money-input.svelte';
 
 	// El padre lo monta con {#if}: cada apertura arranca limpia y carga los movimientos.
@@ -52,6 +53,7 @@
 	let movementPerson = $state('');
 	let movementError = $state('');
 	let isSavingMovement = $state(false);
+	const submitKey = new SubmitKey();
 	let isLoadingSummary = $state(true);
 	let pinnedSessionId = $state<string>();
 	let summaryError = $state(false);
@@ -107,7 +109,7 @@
 		isSavingMovement = true;
 		movementError = '';
 		try {
-			const created = await posService.createCashMovement({
+			const movement = {
 				sessionId: pinnedSessionId,
 				channel,
 				type: movementType,
@@ -115,7 +117,9 @@
 				description: movementDescription,
 				payee: movementType === 'SALARY' ? movementPayee : person || undefined,
 				cajaNumber
-			});
+			};
+			const created = await posService.createCashMovement({ ...movement, submitKey: submitKey.keyFor(movement) });
+			submitKey.release();
 			movementAmount = '';
 			movementDescription = '';
 			movementPerson = '';
@@ -140,6 +144,8 @@
 			await load();
 		} catch (err) {
 			movementError = err instanceof Error ? err.message : 'Error al registrar el movimiento.';
+			// The user was told it is saved: sending the same data again is on purpose.
+			if (movementError === ALREADY_SAVED) submitKey.release();
 			await load();
 		} finally {
 			isSavingMovement = false;
