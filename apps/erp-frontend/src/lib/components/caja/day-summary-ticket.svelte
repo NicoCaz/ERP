@@ -54,6 +54,7 @@
 		}
 		editingSessionId = c.id;
 		reconcileError = null;
+		reconcileBusy = false;
 		if (c.reconciliationAmount !== null) {
 			reconcileAmount = String(c.reconciliationAmount);
 			reconcileNote = c.reconciliationNote ?? '';
@@ -291,6 +292,7 @@
 								{#if canReconcile && c.rawDiff !== null}
 									<button
 										type="button"
+										aria-expanded={editingSessionId === c.id}
 										onclick={() => openReconcile(c)}
 										class="shrink-0 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-blue-700 hover:bg-blue-50 print:hidden"
 									>
@@ -333,10 +335,19 @@
 											method="POST"
 											action="?/reconcile"
 											use:enhance={() => {
+												const submittedSessionId = c.id;
 												reconcileBusy = true;
 												reconcileError = null;
 												return async ({ result, update }) => {
+													if (editingSessionId !== submittedSessionId) {
+														if (result.type === 'redirect' || result.type === 'success') await update();
+														return;
+													}
 													reconcileBusy = false;
+													if (result.type === 'redirect') {
+														await update();
+														return;
+													}
 													if (result.type === 'success') {
 														await update();
 														closeReconcile();
@@ -415,10 +426,19 @@
 												method="POST"
 												action="?/clearReconciliation"
 												use:enhance={() => {
+													const submittedSessionId = c.id;
 													reconcileBusy = true;
 													reconcileError = null;
 													return async ({ result, update }) => {
+														if (editingSessionId !== submittedSessionId) {
+															if (result.type === 'redirect' || result.type === 'success') await update();
+															return;
+														}
 														reconcileBusy = false;
+														if (result.type === 'redirect') {
+															await update();
+															return;
+														}
 														if (result.type === 'success') {
 															await update();
 															closeReconcile();

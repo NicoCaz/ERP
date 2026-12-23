@@ -499,6 +499,15 @@ export function summarizeCajas(sales, sessions = []) {
     const difference = rawDifference !== null
       ? snapZero(round2(rawDifference + reconciliationAmount))
       : null;
+    const openedDates = hasSession
+      ? cajaSessions
+          .map((s) => (s.openedAt ? new Date(s.openedAt) : null))
+          .filter((d) => d !== null && !Number.isNaN(d.getTime()))
+          .map((d) => /** @type {Date} */ (d).toLocaleDateString('sv-SE', { timeZone: AR_TZ }))
+          .sort()
+      : [];
+    const openedDateFrom = openedDates[0] ?? null;
+    const openedDateTo = openedDates[openedDates.length - 1] ?? null;
 
     const products = Array.from(productsMap.values())
       .map((p) => {
@@ -557,6 +566,8 @@ export function summarizeCajas(sales, sessions = []) {
             rawDifference,
             reconciliationAmount,
             reconciliations,
+            openedDateFrom,
+            openedDateTo,
             difference,
           }
         : null,

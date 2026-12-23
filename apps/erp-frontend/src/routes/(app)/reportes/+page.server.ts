@@ -80,6 +80,8 @@ export const load: PageServerLoad = async ({ url }) => {
 							reconciledAt: rec.reconciledAt ?? null,
 							reconciledBy: rec.reconciledBy ?? null,
 						})),
+						openedDateFrom: typeof c.session.openedDateFrom === 'string' ? c.session.openedDateFrom : null,
+						openedDateTo: typeof c.session.openedDateTo === 'string' ? c.session.openedDateTo : null,
 						difference: c.session.difference != null ? Number(c.session.difference) : null,
 					}
 				: null,

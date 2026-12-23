@@ -22,21 +22,24 @@ export function isValidCashAmount(value: unknown, positive = false): value is nu
 	);
 }
 
+const RECONCILIATION_AMOUNT_RE = /^[+-]?(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
+
 /** Finite signed reconciliation adjustment in whole cents (positive, negative, or 0) within numeric(12,2). */
 export function isValidReconciliationAmount(value: unknown): value is number {
 	return (
 		typeof value === 'number' &&
-		hasExactCents(value) &&
-		Math.abs(value) <= MAX_CASH_AMOUNT
+		Number.isFinite(value) &&
+		Math.abs(value) <= MAX_CASH_AMOUNT &&
+		Number(value.toFixed(2)) === value
 	);
 }
 
-/** Parse a reconciliation form amount string without turning blank input into 0. */
+/** Parse a reconciliation form amount string without turning blank or sub-cent input into 0. */
 export function parseReconciliationAmount(raw: unknown): number | null {
 	if (typeof raw === 'number') return isValidReconciliationAmount(raw) ? (raw === 0 ? 0 : raw) : null;
 	if (typeof raw !== 'string') return null;
 	const trimmed = raw.trim();
-	if (trimmed === '') return null;
+	if (!RECONCILIATION_AMOUNT_RE.test(trimmed)) return null;
 	const parsed = Number(trimmed);
 	return isValidReconciliationAmount(parsed) ? (parsed === 0 ? 0 : parsed) : null;
 }

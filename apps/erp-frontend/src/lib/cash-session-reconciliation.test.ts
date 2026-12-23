@@ -17,13 +17,19 @@ describe('reconciliation amount guards', () => {
 		assert.equal(Object.is(parseReconciliationAmount(-0), 0), true);
 	});
 
-	it('rejects blank strings, null, non-numbers, >2 decimals, and overflow', () => {
+	it('rejects blank strings, null, sub-cent fractions, non-numbers, >2 decimals, and overflow', () => {
 		assert.equal(parseReconciliationAmount(null), null);
 		assert.equal(parseReconciliationAmount(undefined), null);
 		assert.equal(parseReconciliationAmount(''), null);
 		assert.equal(parseReconciliationAmount('   '), null);
 		assert.equal(parseReconciliationAmount('abc'), null);
 		assert.equal(parseReconciliationAmount('10.123'), null);
+		assert.equal(parseReconciliationAmount('0.0000001'), null);
+		assert.equal(parseReconciliationAmount('1e-7'), null);
+		assert.equal(parseReconciliationAmount(0.0000001), null);
+		assert.equal(parseReconciliationAmount(10.0000001), null);
+		assert.equal(isValidReconciliationAmount(0.0000001), false);
+		assert.equal(isValidReconciliationAmount(10.0000001), false);
 		assert.equal(parseReconciliationAmount('10000000000'), null);
 		assert.equal(isValidReconciliationAmount(Number.NaN), false);
 		assert.equal(isValidReconciliationAmount(Number.POSITIVE_INFINITY), false);
@@ -208,5 +214,29 @@ describe('summarizeCajas with reconciliation', () => {
 		assert.equal(caja2.session?.reconciliationAmount, 0);
 		assert.equal(caja2.session?.difference, -10000);
 		assert.deepEqual(caja2.session?.reconciliations, []);
+		assert.equal(caja2.session?.openedDateFrom, null);
+		assert.equal(caja2.session?.openedDateTo, null);
+	});
+
+	it('exposes Argentine opening date bounds for overnight shifts (including cross-year)', () => {
+		const summary = summarizeCajas([], [
+			{
+				...baseSession,
+				id: 's-overnight',
+				// 2026-12-31 23:00 ART = 2027-01-01 02:00 UTC
+				openedAt: '2027-01-01T02:00:00.000Z',
+				closedAt: '2027-01-01T05:00:00.000Z'
+			},
+			{
+				...baseSession,
+				id: 's-next-day',
+				// 2027-01-01 10:00 ART = 2027-01-01 13:00 UTC
+				openedAt: '2027-01-01T13:00:00.000Z',
+				closedAt: '2027-01-01T21:00:00.000Z'
+			}
+		]);
+		const caja2 = summary.cajas.find((c) => c.key === 'CAJA_2')!;
+		assert.equal(caja2.session?.openedDateFrom, '2026-12-31');
+		assert.equal(caja2.session?.openedDateTo, '2027-01-01');
 	});
 });

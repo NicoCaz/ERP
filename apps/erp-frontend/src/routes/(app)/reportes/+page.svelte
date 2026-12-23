@@ -331,7 +331,9 @@
 									<span>Control de Arqueo de Efectivo</span>
 									<a href="/ventas/resumen?caja={caja.key}&from={data.dailyBreakdown.date.slice(0, 8)}01&to={data.dailyBreakdown.date}" class="font-normal underline">Ver historial de cierres</a>
 									{#if caja.session.status === 'CLOSED'}
-										<a href="/ventas/resumen?caja={caja.key}&from={data.dailyBreakdown.date}&to={data.dailyBreakdown.date}" class="font-normal text-blue-700 underline">
+										{@const recFrom = caja.session.openedDateFrom ?? data.dailyBreakdown.date}
+										{@const recTo = caja.session.openedDateTo ?? recFrom}
+										<a href="/ventas/resumen?caja={caja.key}&from={recFrom}&to={recTo}" class="font-normal text-blue-700 underline">
 											{caja.session.reconciliations.length ? 'Editar conciliación' : 'Conciliar cierre'}
 										</a>
 									{/if}
