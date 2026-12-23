@@ -87,7 +87,7 @@ try {
 
 	let requests = 0;
 	for (const { path, method, endpoint } of routes) {
-		if (path === '/mayorista') continue; // checked below: it has its own key
+		if (path === '/mayorista' || path.endsWith('/logout')) continue; // the first is checked below: it has its own key
 		const isApi = Boolean(endpoint) && /^(\/caja)?\/api\//.test(path);
 		const allowed = allowedRoles(path);
 		const id = path.includes('movements') ? movement.id : randomUUID();
@@ -100,12 +100,13 @@ try {
 		for (const role of EVERYONE) {
 			for (const url of new Set([plain, ...encoded])) {
 				if (allowed.includes(role)) {
-					// A cancelled movement cannot be cancelled again, and logging out would end the test.
-					if (PUBLIC.includes(path) || url !== plain || (role !== 'PROPIETARIO' && path.includes('cancel'))) continue;
+					// A cancelled movement cannot be cancelled again.
+					if (url !== plain || (role !== 'PROPIETARIO' && path.includes('cancel'))) continue;
 					const res = await request(url, method, cookies[role]);
 					// An unknown id goes back to its list: only the login page means "kept out".
 					const keptOut = [401, 403].includes(res.status) || /login|no_access/.test(res.headers.get('location') ?? '');
-					check(!keptOut && res.status < 500, `${role} should enter ${method} ${path}: ${res.status}`);
+					const missing = res.status === 405 || (res.status === 404 && !path.includes('[id]'));
+					check(!keptOut && !missing && res.status < 500, `${role} should enter ${method} ${path}: ${res.status}`);
 				} else {
 					const res = await request(url, method, cookies[role]);
 					check(isDenied(res, isApi), `${role} should NOT enter ${method} ${url.replace(/[0-9a-f-]{36}/, '[id]')}: ${res.status} ${res.headers.get('location') ?? ''}`);
@@ -113,6 +114,9 @@ try {
 				requests++;
 			}
 		}
+	}
+	for (const path of ['/logout', '/caja/logout']) {
+		check(/\/login$/.test((await request(path, 'GET', '')).headers.get('location') ?? ''), `${path} should end at the login page`);
 	}
 	for (const role of EVERYONE) {
 		const { status } = await request('/mayorista', 'GET', cookies[role]);
