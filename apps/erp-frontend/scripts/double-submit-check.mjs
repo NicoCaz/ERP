@@ -1,42 +1,13 @@
 // Sends every money or stock write several times at once and checks that it is saved once.
 //   pnpm build && DATABASE_URL=<local, migrated and seeded> SEED_ADMIN_PASSWORD=... node scripts/double-submit-check.mjs
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import postgres from 'postgres';
+import { sql, startApp } from './local-app.mjs';
 
-const { DATABASE_URL, SEED_ADMIN_PASSWORD: password } = process.env;
-// It writes test data: never point it at a real database.
-assert.ok(['localhost', '127.0.0.1'].includes(new URL(DATABASE_URL).hostname), 'local database only');
-
-const PORT = '55300';
-const base = `http://127.0.0.1:${PORT}`;
-const sql = postgres(DATABASE_URL, { max: 1 });
-const app = spawn('node', ['build/index.js'], {
-	env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT, ORIGIN: base, JWT_SECRET: 'double-submit-check-secret' },
-	stdio: ['ignore', 'ignore', 'inherit']
-});
-
-const form = (path, fields, cookie = '') =>
-	fetch(base + path, {
-		method: 'POST',
-		headers: { origin: base, cookie, accept: 'application/json', 'x-sveltekit-action': 'true' },
-		body: new URLSearchParams(fields)
-	});
-const login = async (path, username) => {
-	const res = await form(path, { username, password });
-	const cookie = res.headers.get('set-cookie')?.split(';')[0];
-	assert.ok(cookie, `login ${username}`);
-	return cookie;
-};
+const { base, form, login, stop } = await startApp(55300);
 const count = async (query) => Number((await query)[0].n);
 
 try {
-	for (let i = 0; ; i++) {
-		if (await fetch(`${base}/login`).then((r) => r.ok, () => false)) break;
-		assert.ok(i < 100, 'the app did not start');
-		await new Promise((r) => setTimeout(r, 100));
-	}
 	const admin = await login('/login', 'marisol');
 	const cashier = await login('/caja/login', 'cajero1');
 
@@ -96,6 +67,5 @@ try {
 	}
 	assert.deepEqual(failed, []);
 } finally {
-	app.kill();
-	await sql.end();
+	await stop();
 }

@@ -39,3 +39,5 @@ jobs:
         run: pnpm db:reset && pnpm db:seed
       - name: Repeated submits are saved once
         run: pnpm --filter erp-frontend exec node scripts/double-submit-check.mjs
+      - name: Every route lets in only the right roles
+        run: pnpm --filter erp-frontend exec node scripts/access-check.mjs

@@ -65,7 +65,8 @@ const route: Handle = async ({ event, resolve }) => {
 	if (token && !event.locals.user) event.cookies.delete('jwt', { path: '/' });
 
 	const host = event.request.headers.get('x-forwarded-host') ?? event.url.hostname;
-	const pathname = event.url.pathname;
+	// Decoded like the router does: `/caja/%64istribuidora` is the same page, so it gets the same checks.
+	const pathname = event.url.pathname.split('%25').map(decodeURI).join('%25');
 	const isCajaApi = pathname.startsWith('/caja/api/');
 	const isCajaPath = pathname === '/caja' || pathname.startsWith('/caja/');
 
@@ -82,15 +83,16 @@ const route: Handle = async ({ event, resolve }) => {
 		}
 	}
 
+	// Una respuesta directa del hook no pasa por resolve: enviamos la baja de
+	// cookie explícitamente, además de bloquear el acceso con JSON.
+	// Some screens read `error` and others `message`.
+	const authError = (status: number, message: string) => json({ message, error: message }, {
+		status,
+		headers: { 'set-cookie': event.cookies.serialize('jwt', '', { path: '/', maxAge: 0 }) }
+	});
+
 	if (isCajaPath) {
 		const isPublic = pathname === '/caja/login' || pathname === '/caja/logout';
-		// Una respuesta directa del hook no pasa por resolve: enviamos la baja de
-		// cookie explícitamente, además de bloquear el acceso con JSON.
-		const authError = (status: number, message: string) => json({ message }, {
-			status,
-			headers: { 'set-cookie': event.cookies.serialize('jwt', '', { path: '/', maxAge: 0 }) }
-		});
-
 		if (!event.locals.user && !isPublic) {
 			if (isCajaApi) return authError(401, 'Tu sesión venció. Iniciá sesión en otra pestaña y volvé a confirmar la venta.');
 			redirect(303, '/caja/login');
@@ -126,13 +128,17 @@ const route: Handle = async ({ event, resolve }) => {
 
 	const publicRoutes = ['/login', '/logout', '/mayorista', '/api/public'];
 	const isPublic = publicRoutes.some((route) => pathname.startsWith(route));
+	// Never redirect an API call: fetch follows it and takes the login page for a successful answer.
+	const isApi = pathname.startsWith('/api/');
 
 	if (!event.locals.user && !isPublic) {
+		if (isApi) return authError(401, 'Tu sesión venció. Iniciá sesión en otra pestaña y volvé a intentar.');
 		redirect(303, '/login');
 	}
 
 	// Los cajeros no pueden ver el backoffice — redirigir al login con mensaje
 	if (event.locals.user && !isPublic && !ADMIN_ROLES.includes(event.locals.user.role)) {
+		if (isApi) return authError(403, 'Esta acción es solo para administradores.');
 		event.cookies.delete('jwt', { path: '/' });
 		redirect(303, '/login?error=no_access');
 	}
