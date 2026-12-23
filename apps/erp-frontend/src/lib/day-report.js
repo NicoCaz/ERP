@@ -217,12 +217,19 @@ export function summarizeDay(sales) {
   };
 }
 
+/** @param {number} n */
+const snapZero = (n) => (Math.abs(n) < 0.01 ? 0 : n);
+
 /**
  * Cierres de caja, uno por sesion, con la misma cuenta que el modal de cierre:
  * esperado = apertura + efectivo cobrado en la sesion + cobros de deuda en efectivo - movimientos activos.
  * Faltantes y sobrantes van por separado: un neto esconde los faltantes.
+ * Si un cierre tiene conciliación de admin, `rawDiff` conserva la diferencia original del cajero
+ * y `diff` refleja el saldo final (`rawDiff + reconciliationAmount`).
  * @param {Array<{ id: string; status: string; openingCash: string | number; closingCash: string | number | null;
  *   closedAt: Date | string | null; user?: { username?: string | null } | null;
+ *   reconciliationAmount?: string | number | null; reconciliationNote?: string | null;
+ *   reconciledAt?: Date | string | null; reconciledBy?: { username?: string | null } | null;
  *   movements: Array<{ amount: string | number; status: string }> }>} sessions
  * @param {Record<string, number>} cashBySession efectivo de ventas por id de sesion
  * @param {Record<string, number>} [debtBySession] cobros de deuda en efectivo por id de sesion
@@ -235,9 +242,29 @@ export function summarizeClosings(sessions, cashBySession, debtBySession = {}) {
     );
     const closed = s.status === 'CLOSED' && s.closingCash != null;
     const counted = closed ? round2(Number(s.closingCash)) : null;
-    let diff = counted === null ? null : round2(counted - expected);
-    if (diff !== null && Math.abs(diff) < 0.01) diff = 0;
-    return { closedAt: s.closedAt, cashier: s.user?.username ?? null, expected, counted, diff };
+    const rawDiff = counted === null ? null : snapZero(round2(counted - expected));
+    const hasReconciliation =
+      closed && s.reconciliationAmount != null && Number.isFinite(Number(s.reconciliationAmount));
+    const reconciliationAmount = hasReconciliation ? snapZero(round2(Number(s.reconciliationAmount))) : null;
+    const diff =
+      rawDiff === null
+        ? null
+        : hasReconciliation
+          ? snapZero(round2(rawDiff + (reconciliationAmount ?? 0)))
+          : rawDiff;
+    return {
+      id: s.id,
+      closedAt: s.closedAt,
+      cashier: s.user?.username ?? null,
+      expected,
+      counted,
+      rawDiff,
+      diff,
+      reconciliationAmount,
+      reconciliationNote: hasReconciliation ? (s.reconciliationNote ?? null) : null,
+      reconciledAt: hasReconciliation ? (s.reconciledAt ?? null) : null,
+      reconciledBy: hasReconciliation ? (s.reconciledBy?.username ?? null) : null,
+    };
   });
   // Abiertas al final.
   rows.sort((a, b) => (a.closedAt ? new Date(a.closedAt).getTime() : Infinity) - (b.closedAt ? new Date(b.closedAt).getTime() : Infinity));
@@ -452,8 +479,25 @@ export function summarizeCajas(sales, sessions = []) {
     const expectedCash = hasSession
       ? round2(openingCash + cashRevenue + totalDebtCollected - totalWithdrawn)
       : null;
-    const difference = (hasSession && allClosed && closingCash !== null && expectedCash !== null)
-      ? round2(closingCash - expectedCash)
+    const rawDifference = (hasSession && allClosed && closingCash !== null && expectedCash !== null)
+      ? snapZero(round2(closingCash - expectedCash))
+      : null;
+    const reconciliations = hasSession
+      ? cajaSessions
+          .filter((s) => s.status === 'CLOSED' && s.reconciliationAmount != null && Number.isFinite(Number(s.reconciliationAmount)))
+          .map((s) => ({
+            sessionId: s.id,
+            amount: snapZero(round2(Number(s.reconciliationAmount))),
+            note: s.reconciliationNote ?? '',
+            reconciledAt: s.reconciledAt ?? null,
+            reconciledBy: s.reconciledBy?.username ?? null,
+          }))
+      : [];
+    const reconciliationAmount = reconciliations.length
+      ? snapZero(round2(reconciliations.reduce((acc, r) => acc + r.amount, 0)))
+      : 0;
+    const difference = rawDifference !== null
+      ? snapZero(round2(rawDifference + reconciliationAmount))
       : null;
 
     const products = Array.from(productsMap.values())
@@ -510,6 +554,9 @@ export function summarizeCajas(sales, sessions = []) {
             totalDebtQr: round2(lifetimeDebtQr),
             totalWithdrawn: round2(totalWithdrawn),
             expectedCash,
+            rawDifference,
+            reconciliationAmount,
+            reconciliations,
             difference,
           }
         : null,

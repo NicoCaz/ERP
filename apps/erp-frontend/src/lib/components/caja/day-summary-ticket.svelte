@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { formatDate, formatMoney } from '$lib/format-price';
+	import { parseReconciliationAmount } from '$lib/cash-session-guards';
 	import { MOVEMENT_LABELS, PAYMENT_LABELS } from '$lib/labels';
 	import type { summarizeClosings, summarizeDay } from '$lib/day-report';
 	import { todayInArgentina } from '$lib/pos-invoicing';
+	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
 
@@ -31,9 +33,55 @@
 		back: string;
 		/** Selector de caja (solo backoffice); las cajas fijan la suya. */
 		sources?: { value: string; label: string }[];
+		/** Habilita conciliación de cierres (solo backoffice admin). */
+		canReconcile?: boolean;
 	};
 
-	let { data, label, back, sources }: Props = $props();
+	let { data, label, back, sources, canReconcile = false }: Props = $props();
+
+	let editingSessionId = $state<string | null>(null);
+	let reconcileAmount = $state<string | number | null>('');
+	let reconcileNote = $state('');
+	let reconcileError = $state<string | null>(null);
+	let reconcileBusy = $state(false);
+
+	type ClosingRow = ReturnType<typeof summarizeClosings>['rows'][number];
+
+	function openReconcile(c: ClosingRow) {
+		if (editingSessionId === c.id) {
+			closeReconcile();
+			return;
+		}
+		editingSessionId = c.id;
+		reconcileError = null;
+		if (c.reconciliationAmount !== null) {
+			reconcileAmount = String(c.reconciliationAmount);
+			reconcileNote = c.reconciliationNote ?? '';
+		} else {
+			const suggested = c.rawDiff ? -c.rawDiff : 0;
+			reconcileAmount = String(suggested === 0 ? 0 : suggested);
+			reconcileNote = '';
+		}
+	}
+
+	function closeReconcile() {
+		editingSessionId = null;
+		reconcileError = null;
+		reconcileBusy = false;
+	}
+
+	function formatSignedMoney(amount: number): string {
+		if (Math.abs(amount) < 0.01) return formatMoney(0);
+		return amount > 0 ? `+${formatMoney(amount)}` : `-${formatMoney(-amount)}`;
+	}
+
+	function previewResult(rawDiff: number, rawInput: string | number | null): string | null {
+		const parsed = parseReconciliationAmount(rawInput);
+		if (parsed === null) return null;
+		const next = Math.round((rawDiff + parsed) * 100) / 100;
+		if (Math.abs(next) < 0.01) return 'Resuelto ($0)';
+		return next < 0 ? `Queda faltante ${formatMoney(-next)}` : `Queda sobrante ${formatMoney(next)}`;
+	}
 
 	// "Solo totales" includes sales and collections. The detail stays on screen.
 	let totalsOnly = $state(false);
@@ -236,18 +284,167 @@
 			{#if data.closings.rows.length}
 				<div class="mt-3 border-t border-dashed pt-3 text-xs">
 					<p class="mb-1 font-bold">Cierres de caja</p>
-					{#each data.closings.rows as c, i (i)}
-						<div class="mt-1 text-[11px]">
-							<p>{c.closedAt ? closedLabel(c.closedAt) : 'Caja abierta'}{c.cashier ? ` · ${c.cashier}` : ''}</p>
-							{#if c.diff === null}
+					{#each data.closings.rows as c (c.id)}
+						<div class="mt-2 text-[11px]">
+							<div class="flex items-center justify-between gap-2">
+								<p>{c.closedAt ? closedLabel(c.closedAt) : 'Caja abierta'}{c.cashier ? ` · ${c.cashier}` : ''}</p>
+								{#if canReconcile && c.rawDiff !== null}
+									<button
+										type="button"
+										onclick={() => openReconcile(c)}
+										class="shrink-0 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-blue-700 hover:bg-blue-50 print:hidden"
+									>
+										{editingSessionId === c.id ? 'Cerrar' : c.reconciliationAmount !== null ? 'Editar' : 'Conciliar'}
+									</button>
+								{/if}
+							</div>
+							{#if c.rawDiff === null}
 								<p class="text-gray-600">Abierta, sin contar</p>
 							{:else}
 								<p class="text-gray-600">
 									Esperado {formatMoney(c.expected)} · Contó {formatMoney(c.counted ?? 0)} ·
 									<span class="font-bold">
-										{c.diff < 0 ? `Faltó ${formatMoney(-c.diff)}` : c.diff > 0 ? `Sobró ${formatMoney(c.diff)}` : 'Justo'}
+										{c.rawDiff < 0 ? `Faltó ${formatMoney(-c.rawDiff)}` : c.rawDiff > 0 ? `Sobró ${formatMoney(c.rawDiff)}` : 'Justo'}
 									</span>
 								</p>
+								{#if c.reconciliationAmount !== null}
+									<div class="mt-0.5 rounded bg-emerald-50/70 px-1.5 py-1 text-[10px] text-gray-700 print:bg-transparent print:px-0">
+										<p class="font-semibold text-emerald-800 print:text-black">
+											Conciliado {formatSignedMoney(c.reconciliationAmount)} →
+											{#if c.diff === 0}
+												Resuelto ($0)
+											{:else if (c.diff ?? 0) < 0}
+												Queda faltante {formatMoney(-(c.diff ?? 0))}
+											{:else}
+												Queda sobrante {formatMoney(c.diff ?? 0)}
+											{/if}
+										</p>
+										{#if c.reconciliationNote}
+											<p class="break-words text-gray-600">
+												{c.reconciliationNote}{c.reconciledBy ? ` · ${c.reconciledBy}` : ''}
+											</p>
+										{/if}
+									</div>
+								{/if}
+								{#if canReconcile && editingSessionId === c.id}
+									{@const livePreview = previewResult(c.rawDiff, reconcileAmount)}
+									<div class="mt-1.5 rounded-lg border border-blue-200 bg-blue-50/50 p-2.5 print:hidden">
+										<form
+											method="POST"
+											action="?/reconcile"
+											use:enhance={() => {
+												reconcileBusy = true;
+												reconcileError = null;
+												return async ({ result, update }) => {
+													reconcileBusy = false;
+													if (result.type === 'success') {
+														await update();
+														closeReconcile();
+														return;
+													}
+													if (result.type === 'failure') {
+														reconcileError = (result.data as { error?: string } | undefined)?.error ?? 'No se pudo guardar la conciliación.';
+														return;
+													}
+													reconcileError = 'No se pudo guardar la conciliación. Reintentá.';
+												};
+											}}
+											class="space-y-2"
+										>
+											<input type="hidden" name="sessionId" value={c.id} />
+											<div>
+												<label for="reconcile-amount-{c.id}" class="mb-0.5 block text-[11px] font-medium text-gray-700">
+													Ajuste ($)
+												</label>
+												<input
+													id="reconcile-amount-{c.id}"
+													type="number"
+													name="amount"
+													step="0.01"
+													required
+													bind:value={reconcileAmount}
+													class="w-full rounded border bg-white px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
+												/>
+												<p class="mt-0.5 text-[10px] text-gray-500">
+													Positivo (+) si apareció efectivo faltante · Negativo (-) si sobraba · 0 si es solo nota.
+												</p>
+												{#if livePreview}
+													<p class="mt-0.5 text-[10px] font-semibold text-blue-800">
+														Resultado: {livePreview}
+													</p>
+												{/if}
+											</div>
+											<div>
+												<label for="reconcile-note-{c.id}" class="mb-0.5 block text-[11px] font-medium text-gray-700">
+													Motivo / dónde estaba
+												</label>
+												<textarea
+													id="reconcile-note-{c.id}"
+													name="note"
+													rows="2"
+													required
+													minlength="3"
+													maxlength="500"
+													bind:value={reconcileNote}
+													placeholder="Ej: Apareció en fajo de $60.000 que tenía $70.000 en caja fuerte"
+													class="w-full rounded border bg-white px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
+												></textarea>
+											</div>
+											{#if reconcileError}
+												<p role="alert" class="text-[11px] font-medium text-red-700">{reconcileError}</p>
+											{/if}
+											<div class="flex items-center gap-1.5">
+												<button
+													type="submit"
+													disabled={reconcileBusy}
+													class="rounded bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+												>
+													{reconcileBusy ? 'Guardando...' : 'Guardar'}
+												</button>
+												<button
+													type="button"
+													onclick={closeReconcile}
+													class="rounded border bg-white px-2 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
+												>
+													Cancelar
+												</button>
+											</div>
+										</form>
+										{#if c.reconciliationAmount !== null}
+											<form
+												method="POST"
+												action="?/clearReconciliation"
+												use:enhance={() => {
+													reconcileBusy = true;
+													reconcileError = null;
+													return async ({ result, update }) => {
+														reconcileBusy = false;
+														if (result.type === 'success') {
+															await update();
+															closeReconcile();
+															return;
+														}
+														if (result.type === 'failure') {
+															reconcileError = (result.data as { error?: string } | undefined)?.error ?? 'No se pudo quitar la conciliación.';
+															return;
+														}
+														reconcileError = 'No se pudo quitar la conciliación. Reintentá.';
+													};
+												}}
+												class="mt-2 border-t border-blue-200/80 pt-1.5"
+											>
+												<input type="hidden" name="sessionId" value={c.id} />
+												<button
+													type="submit"
+													disabled={reconcileBusy}
+													class="text-[10px] font-medium text-red-700 underline hover:text-red-800 disabled:opacity-50"
+												>
+													Quitar conciliación
+												</button>
+											</form>
+										{/if}
+									</div>
+								{/if}
 							{/if}
 						</div>
 					{/each}

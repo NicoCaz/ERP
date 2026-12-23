@@ -14,4 +14,4 @@
 	];
 </script>
 
-<DaySummaryTicket {data} label={data.label} back="/ventas/pedidos" {sources} />
+<DaySummaryTicket {data} label={data.label} back="/ventas/pedidos" {sources} canReconcile />

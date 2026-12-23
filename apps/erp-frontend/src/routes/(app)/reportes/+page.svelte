@@ -87,9 +87,12 @@
 		rows.push('');
 
 		rows.push('--- RESUMEN DEL DÍA POR CAJA ---');
-		rows.push('Caja,Total Facturado,Operaciones,Ticket Promedio,Margen %,Margen $,Minorista $,Mayorista $,Efectivo $,Tarjeta $,QR $,Transferencia $,Cta Cte $,Cobros de deuda en efectivo del turno $,Cobros de deuda con QR del turno $,Diferencia Arqueo $');
+		rows.push('Caja,Total Facturado,Operaciones,Ticket Promedio,Margen %,Margen $,Minorista $,Mayorista $,Efectivo $,Tarjeta $,QR $,Transferencia $,Cta Cte $,Cobros de deuda en efectivo del turno $,Cobros de deuda con QR del turno $,Diferencia Arqueo $,Ajuste Conciliacion $,Nota Conciliacion');
 		for (const c of data.dailyBreakdown.cajas) {
 			const diff = c.session?.difference != null ? c.session.difference : '';
+			const recAmount = c.session?.reconciliations?.length ? c.session.reconciliationAmount : '';
+			const recNotes = (c.session?.reconciliations ?? []).map((r) => r.note).filter(Boolean).join(' | ');
+			const safeRecNotes = /^[=+\-@\t\r]/.test(recNotes) ? `'${recNotes}` : recNotes;
 			rows.push([
 				`"${c.label}"`,
 				c.totalRevenue,
@@ -106,7 +109,9 @@
 				c.byMethod.ACCOUNT?.total ?? 0,
 				c.session?.totalDebtCollected ?? 0,
 				c.session?.totalDebtQr ?? 0,
-				diff
+				diff,
+				recAmount,
+				`"${safeRecNotes.replace(/"/g, '""')}"`
 			].join(','));
 		}
 		rows.push('');
@@ -325,11 +330,16 @@
 									<BanknoteIcon class="size-4 text-amber-600" />
 									<span>Control de Arqueo de Efectivo</span>
 									<a href="/ventas/resumen?caja={caja.key}&from={data.dailyBreakdown.date.slice(0, 8)}01&to={data.dailyBreakdown.date}" class="font-normal underline">Ver historial de cierres</a>
+									{#if caja.session.status === 'CLOSED'}
+										<a href="/ventas/resumen?caja={caja.key}&from={data.dailyBreakdown.date}&to={data.dailyBreakdown.date}" class="font-normal text-blue-700 underline">
+											{caja.session.reconciliations.length ? 'Editar conciliación' : 'Conciliar cierre'}
+										</a>
+									{/if}
 								</div>
 								{#if caja.session.difference !== null}
 									{#if Math.abs(caja.session.difference) < 0.01}
 										<span class="inline-flex items-center gap-1 text-emerald-700 bg-emerald-100 font-bold px-2.5 py-0.5 rounded-full">
-											<CircleCheckBigIcon class="size-3.5" /> Caja Cuadrada
+											<CircleCheckBigIcon class="size-3.5" /> {caja.session.reconciliations.length ? 'Caja Cuadrada (conciliada)' : 'Caja Cuadrada'}
 										</span>
 									{:else if caja.session.difference < 0}
 										<span class="inline-flex items-center gap-1 text-rose-700 bg-rose-100 font-bold px-2.5 py-0.5 rounded-full">
@@ -358,6 +368,40 @@
 									<div>Declarado al Cierre: <span class="font-bold text-foreground">{formatMoney(caja.session.closingCash)}</span></div>
 								{/if}
 							</div>
+							{#if caja.session.reconciliations.length > 0}
+								<div class="mt-2 pt-2 border-t border-border/40 space-y-1 text-xs">
+									<div class="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+										{#if caja.session.rawDifference !== null}
+											<div>
+												Diferencia al cierre (cajero):
+												<span class="font-semibold text-foreground">
+													{caja.session.rawDifference < 0
+														? `-${formatMoney(-caja.session.rawDifference)}`
+														: caja.session.rawDifference > 0
+															? `+${formatMoney(caja.session.rawDifference)}`
+															: formatMoney(0)}
+												</span>
+											</div>
+										{/if}
+										<div>
+											Ajuste conciliado:
+											<span class="font-semibold text-emerald-700">
+												{caja.session.reconciliationAmount > 0
+													? `+${formatMoney(caja.session.reconciliationAmount)}`
+													: caja.session.reconciliationAmount < 0
+														? `-${formatMoney(-caja.session.reconciliationAmount)}`
+														: formatMoney(0)}
+											</span>
+										</div>
+									</div>
+									{#each caja.session.reconciliations as rec (rec.sessionId)}
+										<p class="text-muted-foreground">
+											<span class="font-medium text-foreground">Conciliación:</span>
+											{rec.note}{#if rec.reconciledBy} · <span class="italic">{rec.reconciledBy}</span>{/if}
+										</p>
+									{/each}
+								</div>
+							{/if}
 						</div>
 					{/if}
 

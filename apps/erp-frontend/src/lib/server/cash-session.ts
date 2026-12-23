@@ -5,7 +5,13 @@ import { DebtIdempotencyConflictError, ledgerService } from './ledger';
 import { buildSalaryDescription, normalizeCashEmployeeName } from '$lib/cash-employees';
 import { cashEmployeeService } from './cash-employees';
 import { isUuid } from '$lib/checkout-guards';
-import { hasExpectedCashChanged, isUniqueConstraintViolation, isValidCashAmount, parseCajaNumber } from '$lib/cash-session-guards';
+import {
+  hasExpectedCashChanged,
+  isUniqueConstraintViolation,
+  isValidCashAmount,
+  isValidReconciliationAmount,
+  parseCajaNumber,
+} from '$lib/cash-session-guards';
 import {
   computeSessionExpectedCash,
   matchesDebtCollectionReplay,
@@ -405,6 +411,84 @@ export const cashSessionService = {
         .update(schema.cashMovements)
         .set({ status: 'CANCELLED', updatedAt: new Date() })
         .where(eq(schema.cashMovements.id, movement.id))
+        .returning();
+      return updated;
+    });
+  },
+
+  /**
+   * Records or updates an admin reconciliation adjustment on a closed cash session
+   * without mutating cashier closingCash or cash movements.
+   */
+  async reconcile(userId: string, data: { sessionId: string; amount: number; note: string }) {
+    if (!isUuid(data.sessionId)) {
+      throw new BusinessError('Sesión de caja no encontrada.', 404, 'CASH_SESSION_NOT_FOUND');
+    }
+    if (!isValidReconciliationAmount(data.amount)) {
+      throw new BusinessError('Ingresá un monto de ajuste válido (hasta 2 decimales).', 400, 'INVALID_RECONCILIATION_AMOUNT');
+    }
+    const note = data.note.trim();
+    if (note.length < 3 || note.length > 500) {
+      throw new BusinessError('Indicá el motivo de la conciliación (entre 3 y 500 caracteres).', 400, 'INVALID_RECONCILIATION_NOTE');
+    }
+
+    const normalizedAmount = round2(data.amount);
+    const amountStr = String(normalizedAmount === 0 ? 0 : normalizedAmount);
+
+    return db.transaction(async (tx: Tx) => {
+      const [session] = await tx
+        .select({ id: schema.cashSessions.id, status: schema.cashSessions.status })
+        .from(schema.cashSessions)
+        .where(eq(schema.cashSessions.id, data.sessionId))
+        .for('update');
+      if (!session) throw new BusinessError('Sesión de caja no encontrada.', 404, 'CASH_SESSION_NOT_FOUND');
+      if (session.status !== 'CLOSED') {
+        throw new BusinessError('Solo se pueden conciliar cierres de caja ya cerrados.', 409, 'CASH_SESSION_NOT_CLOSED');
+      }
+
+      const now = new Date();
+      const [updated] = await tx
+        .update(schema.cashSessions)
+        .set({
+          reconciliationAmount: amountStr,
+          reconciliationNote: note,
+          reconciledAt: now,
+          reconciledByUserId: userId,
+          updatedAt: now,
+        })
+        .where(eq(schema.cashSessions.id, session.id))
+        .returning();
+      return updated;
+    });
+  },
+
+  /** Clears a previously recorded admin reconciliation from a closed cash session. */
+  async clearReconciliation(sessionId: string) {
+    if (!isUuid(sessionId)) {
+      throw new BusinessError('Sesión de caja no encontrada.', 404, 'CASH_SESSION_NOT_FOUND');
+    }
+
+    return db.transaction(async (tx: Tx) => {
+      const [session] = await tx
+        .select({ id: schema.cashSessions.id, status: schema.cashSessions.status })
+        .from(schema.cashSessions)
+        .where(eq(schema.cashSessions.id, sessionId))
+        .for('update');
+      if (!session) throw new BusinessError('Sesión de caja no encontrada.', 404, 'CASH_SESSION_NOT_FOUND');
+      if (session.status !== 'CLOSED') {
+        throw new BusinessError('Solo se pueden conciliar cierres de caja ya cerrados.', 409, 'CASH_SESSION_NOT_CLOSED');
+      }
+
+      const [updated] = await tx
+        .update(schema.cashSessions)
+        .set({
+          reconciliationAmount: null,
+          reconciliationNote: null,
+          reconciledAt: null,
+          reconciledByUserId: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.cashSessions.id, session.id))
         .returning();
       return updated;
     });

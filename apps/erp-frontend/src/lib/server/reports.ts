@@ -12,6 +12,26 @@ const SEGMENTS = ['GOBIERNO', 'MAYORISTA', 'EFECTIVO', 'POSNET'] as const;
 const SOLD_STATUSES = ['CONFIRMED', 'DELIVERED'] as const;
 export type DailySalesSegment = (typeof SEGMENTS)[number];
 
+const CASH_SESSION_REPORT_COLUMNS = {
+  id: true,
+  cajaNumber: true,
+  channel: true,
+  status: true,
+  openingCash: true,
+  closingCash: true,
+  openedAt: true,
+  closedAt: true,
+  reconciliationAmount: true,
+  reconciliationNote: true,
+  reconciledAt: true,
+} as const;
+
+const CASH_SESSION_REPORT_WITH = {
+  user: { columns: { username: true } },
+  reconciledBy: { columns: { username: true } },
+  movements: true,
+} as const;
+
 export const reportsService = {
   async getSalesSummary(from: string, to: string) {
     const inRange = and(
@@ -107,20 +127,8 @@ export const reportsService = {
         with: {
           priceTier: { columns: { name: true, isDefault: true } },
           cashSession: {
-            columns: {
-              id: true,
-              cajaNumber: true,
-              channel: true,
-              status: true,
-              openingCash: true,
-              closingCash: true,
-              openedAt: true,
-              closedAt: true,
-            },
-            with: {
-              user: { columns: { username: true } },
-              movements: true,
-            },
+            columns: CASH_SESSION_REPORT_COLUMNS,
+            with: CASH_SESSION_REPORT_WITH,
           },
           items: {
             columns: {
@@ -142,10 +150,8 @@ export const reportsService = {
           gte(schema.cashSessions.openedAt, from),
           lt(schema.cashSessions.openedAt, to),
         ),
-        with: {
-          user: { columns: { username: true } },
-          movements: true,
-        },
+        columns: CASH_SESSION_REPORT_COLUMNS,
+        with: CASH_SESSION_REPORT_WITH,
       }),
       db.query.accountTransactions.findMany({
         where: and(
@@ -157,20 +163,8 @@ export const reportsService = {
         columns: { amount: true, cashSessionId: true, paymentMethod: true },
         with: {
           cashSession: {
-            columns: {
-              id: true,
-              cajaNumber: true,
-              channel: true,
-              status: true,
-              openingCash: true,
-              closingCash: true,
-              openedAt: true,
-              closedAt: true,
-            },
-            with: {
-              user: { columns: { username: true } },
-              movements: true,
-            },
+            columns: CASH_SESSION_REPORT_COLUMNS,
+            with: CASH_SESSION_REPORT_WITH,
           },
         },
       }),

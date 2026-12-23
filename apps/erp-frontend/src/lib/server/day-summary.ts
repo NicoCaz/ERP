@@ -73,9 +73,21 @@ export async function loadDaySummary(url: URL, source: string, label?: string) {
 					gte(schema.cashSessions.openedAt, argentineDayRangeUtc(from).from),
 					lt(schema.cashSessions.openedAt, argentineDayRangeUtc(to).to)
 				),
-				columns: { id: true, channel: true, cajaNumber: true, status: true, openingCash: true, closingCash: true, closedAt: true },
+				columns: {
+					id: true,
+					channel: true,
+					cajaNumber: true,
+					status: true,
+					openingCash: true,
+					closingCash: true,
+					closedAt: true,
+					reconciliationAmount: true,
+					reconciliationNote: true,
+					reconciledAt: true,
+				},
 				with: {
 					user: { columns: { username: true } },
+					reconciledBy: { columns: { username: true } },
 					movements: { columns: { amount: true, status: true } },
 				},
 			}),

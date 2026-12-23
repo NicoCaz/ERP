@@ -65,6 +65,21 @@ export const load: PageServerLoad = async ({ url }) => {
 						totalDebtQr: Number(c.session.totalDebtQr),
 						totalWithdrawn: Number(c.session.totalWithdrawn),
 						expectedCash: c.session.expectedCash != null ? Number(c.session.expectedCash) : null,
+						rawDifference: c.session.rawDifference != null ? Number(c.session.rawDifference) : null,
+						reconciliationAmount: Number(c.session.reconciliationAmount ?? 0),
+						reconciliations: ((c.session.reconciliations ?? []) as Array<{
+							sessionId: string;
+							amount: number;
+							note: string;
+							reconciledAt: Date | string | null;
+							reconciledBy: string | null;
+						}>).map((rec) => ({
+							sessionId: String(rec.sessionId),
+							amount: Number(rec.amount),
+							note: String(rec.note ?? ''),
+							reconciledAt: rec.reconciledAt ?? null,
+							reconciledBy: rec.reconciledBy ?? null,
+						})),
 						difference: c.session.difference != null ? Number(c.session.difference) : null,
 					}
 				: null,

@@ -394,6 +394,10 @@ export const cashSessions = pgTable("CashSession", {
   closingCash: numeric("closingCash", { precision: 12, scale: 2 }),
   openedAt: timestamp("openedAt", { withTimezone: false }).notNull().defaultNow(),
   closedAt: timestamp("closedAt", { withTimezone: false }),
+  reconciliationAmount: numeric("reconciliationAmount", { precision: 12, scale: 2 }),
+  reconciliationNote: text("reconciliationNote"),
+  reconciledAt: timestamp("reconciledAt", { withTimezone: false }),
+  reconciledByUserId: uuid("reconciledByUserId").references(() => users.id, { onDelete: "set null" }),
   ...timestamps,
 });
 
@@ -589,12 +593,22 @@ export const deliveryRoutesRelations = relations(deliveryRoutes, ({ one, many })
 }));
 
 export const usersRelations = relations(users, ({ many }) => ({
-  cashSessions: many(cashSessions),
+  cashSessions: many(cashSessions, { relationName: "cashSessionUser" }),
+  reconciledCashSessions: many(cashSessions, { relationName: "cashSessionReconciledBy" }),
   stockMovements: many(stockMovements),
 }));
 
 export const cashSessionsRelations = relations(cashSessions, ({ one, many }) => ({
-  user: one(users, { fields: [cashSessions.userId], references: [users.id] }),
+  user: one(users, {
+    fields: [cashSessions.userId],
+    references: [users.id],
+    relationName: "cashSessionUser",
+  }),
+  reconciledBy: one(users, {
+    fields: [cashSessions.reconciledByUserId],
+    references: [users.id],
+    relationName: "cashSessionReconciledBy",
+  }),
   orders: many(orders),
   movements: many(cashMovements),
   accountTransactions: many(accountTransactions),

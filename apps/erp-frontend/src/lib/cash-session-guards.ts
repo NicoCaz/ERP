@@ -22,6 +22,25 @@ export function isValidCashAmount(value: unknown, positive = false): value is nu
 	);
 }
 
+/** Finite signed reconciliation adjustment in whole cents (positive, negative, or 0) within numeric(12,2). */
+export function isValidReconciliationAmount(value: unknown): value is number {
+	return (
+		typeof value === 'number' &&
+		hasExactCents(value) &&
+		Math.abs(value) <= MAX_CASH_AMOUNT
+	);
+}
+
+/** Parse a reconciliation form amount string without turning blank input into 0. */
+export function parseReconciliationAmount(raw: unknown): number | null {
+	if (typeof raw === 'number') return isValidReconciliationAmount(raw) ? (raw === 0 ? 0 : raw) : null;
+	if (typeof raw !== 'string') return null;
+	const trimmed = raw.trim();
+	if (trimmed === '') return null;
+	const parsed = Number(trimmed);
+	return isValidReconciliationAmount(parsed) ? (parsed === 0 ? 0 : parsed) : null;
+}
+
 /** True when the expected cash the client confirmed differs from the server's by at least one cent. */
 export function hasExpectedCashChanged(serverExpected: number, clientExpected: number): boolean {
 	return Math.abs(toCents(serverExpected) - toCents(clientExpected)) >= 1;
