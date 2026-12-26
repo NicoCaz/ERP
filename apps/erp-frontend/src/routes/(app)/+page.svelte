@@ -25,7 +25,7 @@
 	};
 	const lp = $derived(listParams(page.url));
 	const pendingOrders = $derived(sortRows(
-		data.pendingOrders.filter((o) => matchesQuery(lp.q, o.orderNumber, o.client.businessName, o.client.name, statusLabel(o))),
+		data.pendingOrders.filter((o) => matchesQuery(lp.q, o.orderNumber, o.quoteName, o.client.businessName, o.client.name, statusLabel(o))),
 		SORTS[lp.order], lp.sort
 	));
 	const weekday = $derived(new Date(data.date).toLocaleDateString('es-AR', { weekday: 'long', timeZone: 'UTC' }));
@@ -95,7 +95,7 @@
 				<Table.Body>
 					{#each pendingOrders as order (order.id)}
 						<Table.Row>
-							<Table.Cell class="max-sm:whitespace-normal"><a href="/ventas/pedidos/{order.id}" class="font-medium underline-offset-4 hover:underline">#{order.orderNumber} · {order.client.businessName || order.client.name}</a></Table.Cell>
+							<Table.Cell class="max-sm:whitespace-normal"><a href="/ventas/pedidos/{order.id}" class="font-medium underline-offset-4 hover:underline">#{order.orderNumber} · {order.quoteName || order.client.businessName || order.client.name}</a></Table.Cell>
 							<Table.Cell><Badge variant={order.status === 'QUOTE' ? 'secondary' : 'default'}>{statusLabel(order)}</Badge></Table.Cell>
 							<Table.Cell class="whitespace-nowrap text-muted-foreground max-sm:hidden">{dateTime(order.createdAt)}</Table.Cell>
 							<Table.Cell class="text-right tabular-nums">{formatMoney(order.total)}</Table.Cell>

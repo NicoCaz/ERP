@@ -299,6 +299,8 @@ export const orders = pgTable("Order", {
   /** Only on a QUOTE: how the client will pay and the delivery surcharge its prices include. */
   quotePaymentMethod: paymentMethodEnum("quotePaymentMethod"),
   quoteSurchargePct: numeric("quoteSurchargePct", { precision: 4, scale: 2 }),
+  /** A walk-in's label, not a legal name or a customer record. */
+  quoteName: text("quoteName"),
   version: integer("version").notNull().default(0),
   ...timestamps,
 });

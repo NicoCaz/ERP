@@ -19,7 +19,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				id: found.id,
 				// Editing keeps it a quote; otherwise the form opens ready to confirm.
 				edit: url.searchParams.get('edit') === '1',
-				clientId: found.clientId,
+				clientId: found.quoteName ? '' : found.clientId,
+				quoteName: found.quoteName ?? '',
 				notes: found.notes ?? '',
 				orderNumber: found.orderNumber,
 				total: Number(found.total),

@@ -14,7 +14,7 @@
 	import PageHeader from "$lib/components/page-header.svelte";
 	import { formatDate, formatMoney } from "$lib/format-price";
 	import { PAYMENT_LABELS } from "$lib/labels";
-	import { mapsUrl, paymentTotals, vehicleLoad } from "$lib/delivery";
+	import { isWalkIn, mapsUrl, paymentTotals, vehicleLoad } from "$lib/delivery";
 	import { ROUTE_STATUS } from "../../route-status";
 	import OrderPicker from "../../order-picker.svelte";
 
@@ -23,7 +23,7 @@
 	const status = $derived(ROUTE_STATUS[route.status] ?? ROUTE_STATUS.CANCELLED);
 
 	type RouteOrder = (typeof data.route.orders)[number];
-	const clientName = (o: RouteOrder) => o.client?.businessName || o.client?.name;
+	const clientName = (o: RouteOrder) => o.quoteName || o.client?.businessName || o.client?.name;
 	const isOpen = $derived(route.status === 'PENDING' || route.status === 'IN_PROGRESS');
 	const pending = $derived(route.orders.filter((o) => o.status !== 'DELIVERED').length);
 	const load = $derived(vehicleLoad(route.orders));
@@ -162,7 +162,7 @@
 										{#if order.client.phone}
 											<p><a href="tel:{order.client.phone.replace(/[^+\d]/g, '')}" class="underline">{order.client.phone}</a></p>
 										{/if}
-										{#if !order.client.address || !order.client.phone}
+										{#if !isWalkIn(order) && (!order.client.address || !order.client.phone)}
 											{@const missing = order.client.address ? 'el teléfono' : order.client.phone ? 'la dirección' : 'la dirección y el teléfono'}
 											<details class="text-sm print:hidden">
 												<summary class="cursor-pointer text-amber-700">Falta {missing}. Cargar</summary>

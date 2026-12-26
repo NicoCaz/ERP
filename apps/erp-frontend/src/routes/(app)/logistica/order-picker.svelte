@@ -4,6 +4,7 @@
 	type Order = {
 		id: string;
 		orderNumber: number;
+		quoteName: string | null;
 		createdAt: Date;
 		total: string;
 		client: { name: string; businessName: string | null; address: string | null };
@@ -18,7 +19,7 @@
 			<input type="checkbox" name="orderIds" value={order.id} bind:group={selected} class="mt-0.5 size-5 shrink-0" />
 			<span class="min-w-0 flex-1">
 				<span class="flex justify-between gap-3 font-semibold">
-					<span>{order.client.businessName || order.client.name}</span>
+					<span>{order.quoteName || order.client.businessName || order.client.name}</span>
 					<span class="shrink-0 tabular-nums">{formatMoney(order.total)}</span>
 				</span>
 				<span class="block text-xs text-muted-foreground">

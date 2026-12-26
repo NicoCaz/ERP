@@ -4,6 +4,7 @@ import { driverService, deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
 import { listParams } from '$lib/list-params';
 import { isIsoDate } from '$lib/pos-invoicing';
+import { forDelivery } from '$lib/delivery';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -23,7 +24,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		total,
 		limit,
 		drivers,
-		unassignedOrders: orders
+		unassignedOrders: orders.map(forDelivery)
 	};
 };
 

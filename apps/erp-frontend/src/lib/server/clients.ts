@@ -5,6 +5,7 @@ import { ledgerService, ClientNotFoundError } from './ledger';
 import { isUuid } from '$lib/checkout-guards';
 import { isPositiveExactCents } from '$lib/ai-guards';
 import { claimSubmitKey } from './submit-key';
+import { CONSUMIDOR_FINAL_CUIT } from '$lib/pos-debt';
 
 export const DuplicateCuitError = () =>
   new BusinessError('Ya existe un cliente registrado con ese CUIT', 409, 'DUPLICATE_CUIT');
@@ -20,6 +21,15 @@ const CLIENT_ORDER: Record<string, AnyColumn | SQL> = {
 };
 
 export const clientService = {
+  async finalConsumerId() {
+    const client = await db.query.clients.findFirst({
+      columns: { id: true },
+      where: and(eq(schema.clients.cuit, CONSUMIDOR_FINAL_CUIT), eq(schema.clients.isActive, true)),
+    });
+    if (!client) throw new BusinessError('No se encontró un Consumidor Final activo.', 400, 'CONSUMIDOR_FINAL_NOT_FOUND');
+    return client.id;
+  },
+
   /** `withBalance: false` skips the ledger lookup for pickers that never show it (balance is then 0). */
   async findAll(
     filters: { search?: string; active?: boolean; page?: number; limit?: number; order?: string; desc?: boolean; withBalance?: boolean } = {},

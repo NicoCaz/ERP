@@ -3,6 +3,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
 import { clientService } from '$lib/server/clients';
+import { forDelivery, isWalkIn } from '$lib/delivery';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -12,7 +13,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	});
 	const { data: eligibleOrders } = await orderService.findAll({ toDeliver: true, desc: false, limit: 10_000 });
 
-	return { route, eligibleOrders };
+	return { route: { ...route, orders: route.orders.map(forDelivery) }, eligibleOrders: eligibleOrders.map(forDelivery) };
 };
 
 export const actions: Actions = {
@@ -65,9 +66,11 @@ export const actions: Actions = {
 			reportHandledError(err);
 			redirect(303, '/logistica');
 		});
-		if (!route.orders.some((o) => o.clientId === clientId)) return fail(400, { error: 'El cliente no está en este reparto.' });
+		const order = route.orders.find((o) => o.clientId === clientId);
+		if (!order) return fail(400, { error: 'El cliente no está en este reparto.' });
+		if (isWalkIn(order)) return fail(400, { error: 'No se pueden guardar datos de contacto en Consumidor Final.' });
 
-		await clientService.update(clientId!, { address, phone });
+		await clientService.update(order.clientId, { address, phone });
 		return { success: true };
 	},
 

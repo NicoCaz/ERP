@@ -9,6 +9,7 @@ import { round2 } from '$lib/utils';
 import { hasExactCents, sameSale, toCents, type SaleShape } from '$lib/checkout-guards';
 import { cancelBlockReason, canTransition, chargesOnCreate } from '$lib/order-status';
 import { lockOpenSession, NoCashSessionOpenError } from './cash-session';
+import { CONSUMIDOR_FINAL_CUIT, isEligibleDebtClient } from '$lib/pos-debt';
 
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
 
@@ -40,6 +41,7 @@ interface CreateOrderPayment {
 
 interface CreateOrderInput {
   clientId: string;
+  quoteName?: string;
   items: CreateOrderItem[];
   payments: CreateOrderPayment[];
   priceTierId?: string;
@@ -190,6 +192,7 @@ export const orderService = {
     // A replay returns the first order, once it is proven to be the same sale, and waits for
     // its invoice (the PENDING reservation) instead of emitting a second one.
     const replay = async (existing: NonNullable<Awaited<ReturnType<typeof findOrderByRequestId>>>) => {
+      if (existing.quoteName !== (input.quoteName ?? null)) throw IdempotencyConflictError();
       assertSameSale(persistedSaleShape(existing, { price: 'unitPrice', client: true }), {
         channel: input.channel ?? 'DISTRIBUIDORA',
         clientId: input.clientId,
@@ -232,6 +235,12 @@ export const orderService = {
         where: and(eq(schema.clients.id, input.clientId), eq(schema.clients.isActive, true)),
       });
       if (!client) throw new BusinessError('El pedido requiere un cliente válido y activo', 400, 'ORDER_REQUIRES_CLIENT');
+      if (input.quoteName && client.cuit !== CONSUMIDOR_FINAL_CUIT) {
+        throw new BusinessError('El nombre ocasional requiere Consumidor Final.', 400, 'INVALID_QUOTE_CLIENT');
+      }
+      if (!isEligibleDebtClient(client) && input.payments.some((p) => p.method === 'ACCOUNT')) {
+        throw new BusinessError('Para usar cuenta corriente seleccioná un cliente registrado.', 400, 'ACCOUNT_REQUIRES_CLIENT');
+      }
 
       // B2B siempre usa tier "Mayorista"
       const mayoristaTier = await tx.query.priceTiers.findFirst({
@@ -325,6 +334,7 @@ export const orderService = {
           channel: input.channel,
           cashSessionId: input.cashSessionId,
           notes: input.notes,
+          quoteName: input.quoteName,
           clientRequestId: input.clientRequestId,
           ...(status === 'QUOTE' && {
             quotePaymentMethod: input.payments[0]?.method,
@@ -562,12 +572,13 @@ export const orderService = {
     }
 
     if (search) {
-      // Client name (subselect), order number ("123" or "#123") or a piece of the order id.
+      // Quote label, client name, order number ("123" or "#123") or part of the order id.
       const digits = /^#?(\d+)$/.exec(search)?.[1];
       const n = digits ? Number(digits) : 0;
       const orderNumber = n >= 1 && n <= INT4_MAX ? n : undefined;
       conditions.push(
         or(
+          ilike(schema.orders.quoteName, `%${search}%`),
           inArray(
             schema.orders.clientId,
             db
@@ -597,7 +608,7 @@ export const orderService = {
           source: sql`case when ${o.channel} = 'LOCAL' then 'Caja ' || coalesce((select s."cajaNumber" from "CashSession" s where s."id" = ${o.cashSessionId}), 1)
             when ${o.channel} = 'DISTRIBUIDORA' and ${o.cashSessionId} is not null then 'Caja Distribuidora' else 'Backoffice' end`,
           tier: sql`(select case when t."name" = 'Mayorista' or not t."isDefault" then 'Mayorista' else 'Minorista' end from "PriceTier" t where t."id" = ${o.priceTierId})`,
-          client: sql`(select coalesce(nullif(c."businessName", ''), c."name") from "Client" c where c."id" = ${o.clientId})`,
+          client: sql`coalesce(${o.quoteName}, (select coalesce(nullif(c."businessName", ''), c."name") from "Client" c where c."id" = ${o.clientId}))`,
           total: o.total,
           status: o.status,
         };
@@ -624,7 +635,7 @@ export const orderService = {
       ),
       orderBy: [asc(orders.createdAt), asc(orders.id)],
       columns: {
-        id: true, orderNumber: true, total: true, status: true, createdAt: true,
+        id: true, orderNumber: true, quoteName: true, total: true, status: true, createdAt: true,
         channel: true, cashSessionId: true, deliveryRouteId: true,
       },
       with: { client: { columns: { name: true, businessName: true } } },

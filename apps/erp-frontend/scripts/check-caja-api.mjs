@@ -13,7 +13,7 @@ const vite = await createServer({
     name: 'mock-caja-auth',
     enforce: 'pre',
     resolveId(id) {
-      if (['clients', 'catalog', 'offers', 'orders', 'report-error'].some(name =>
+      if (['clients', 'catalog', 'offers', 'orders', 'report-error', 'logistics'].some(name =>
         id === '$lib/server/' + name || id === root + 'src/lib/server/' + name)) return '\0mock-orders';
       if (id === '$lib/server/observability' || id === `${root}src/lib/server/observability`) return '\0mock-telemetry';
       if (id === '$lib/server/auth' || id === `${root}src/lib/server/auth`) return '\0mock-caja-auth';
@@ -21,11 +21,26 @@ const vite = await createServer({
     load(id) {
       if (id === '\0mock-orders') return `
         export const calls = [];
-        export const orderService = { createOrder: async (...args) => {
-          calls.push(args);
-          return { id: 'order-id', orderNumber: 42, items: [{ unitCost: 50 }] };
-        }};
-        export const clientService = { findAll: async () => ({ data: [{ id: 'c', name: 'Client', balance: 100, address: 'private' }] }) };
+        export const contacts = [];
+        export const deliveryRouteService = { findById: async () => ({ orders: [
+          { clientId: 'shared', quoteName: 'Juan', client: { cuit: '00000000000', phone: 'private', address: 'private' } },
+          { clientId: 'shared', quoteName: 'Ana', client: { cuit: '00000000000', phone: 'private', address: 'private' } },
+          { clientId: 'legacy', client: { cuit: '00000000000' } },
+          { clientId: 'regular', client: { cuit: null, name: 'Maria', phone: '123' } }
+        ] }) };
+        export const orderService = {
+          findAll: async () => ({ data: [] }),
+          createOrder: async (...args) => {
+            calls.push(args);
+            return { id: 'order-id', orderNumber: 42, items: [{ unitCost: 50 }] };
+          },
+          findById: async id => ({ ...calls.at(-1)[0], id, orderNumber: 42, total: '60' })
+        };
+        export const clientService = {
+          update: async (...args) => contacts.push(args),
+          findAll: async () => ({ data: [{ id: 'c', name: 'Client', balance: 100, address: 'private' }] }),
+          finalConsumerId: async () => 'final-consumer'
+        };
         export const catalogService = { getProducts: async () => ({ data: [{
           id: 'p', name: 'Item', inventory: { avgCost: 1 },
           prices: [{ price: '30', priceTier: { name: 'Mayorista', isDefault: false } }]
@@ -141,6 +156,61 @@ try {
   assert.equal(orders[1][0].status, 'CONFIRMED');
   assert.equal(orders[1][0].fromQuoteId, fields.quoteId);
   assert.equal(orders[1][0].emitInvoice, true);
+
+  const guest = { ...fields, quoteName: '  Juan del kiosco  ', submitKey: crypto.randomUUID(), paymentMethod: 'CASH' };
+  delete guest.clientId;
+  delete guest.emitInvoice;
+  const saveGuest = (values) => quotes.actions.default({ locals, request: post(values) });
+  assert.deepEqual(await saveGuest(guest), { savedNumber: 42 });
+  assert.equal(orders[2][0].clientId, 'final-consumer');
+  assert.equal(orders[2][0].quoteName, 'Juan del kiosco');
+  assert.equal(orders[2][0].status, 'QUOTE');
+  assert.equal(orders[2][0].fromQuoteId, undefined);
+  assert.equal(orders[2][0].notes, 'Delivery');
+  for (const edit of ['0', '1']) {
+    const { quote } = await admin.load({
+      locals: { user: { role: 'PROPIETARIO' } },
+      url: new URL('https://example.test/?quote=' + guest.quoteId + '&edit=' + edit)
+    });
+    assert.equal(quote.edit, edit === '1');
+    assert.equal(quote.clientId, '');
+    assert.equal(quote.quoteName, 'Juan del kiosco');
+    assert.deepEqual(quote.items, [item]);
+  }
+  for (const invalid of [{ quoteName: '   ' }, { quoteName: 'x'.repeat(121) }, { clientId: fields.clientId }]) {
+    assert.equal((await saveGuest({ ...guest, ...invalid })).status, 400);
+  }
+  const ownerPost = values => admin.actions.default({
+    locals: { user: { role: 'PROPIETARIO', id: 'owner' } },
+    request: post({ ...values, submitKey: crypto.randomUUID() })
+  });
+  assert.equal((await ownerPost({ ...guest, paymentMethod: 'ACCOUNT' })).status, 400);
+  assert.equal(orders.length, 3);
+  await assert.rejects(() => ownerPost({ ...guest, status: 'QUOTE' }), err => err.location === '/ventas/pedidos/order-id');
+  assert.equal(orders[3][0].quoteName, 'Juan del kiosco');
+  assert.equal(orders[3][0].fromQuoteId, guest.quoteId);
+  await assert.rejects(() => ownerPost(guest), err => err.location === '/ventas/pedidos');
+  assert.equal(orders[4][0].clientId, 'final-consumer');
+  assert.equal(orders[4][0].status, 'CONFIRMED');
+  assert.deepEqual(orders[4][0].payments, [{ method: 'CASH', amount: 60 }]);
+  await assert.rejects(() => ownerPost({ ...fields, paymentMethod: 'ACCOUNT' }), err => err.location === '/ventas/pedidos');
+  assert.equal(orders[5][0].clientId, fields.clientId);
+  assert.equal(orders[5][0].payments[0].method, 'ACCOUNT');
+
+  const sheet = await vite.ssrLoadModule('/src/routes/(app)/logistica/hojas/[id]/+page.server.ts');
+  const { contacts } = await vite.ssrLoadModule('$lib/server/clients');
+  const params = { id: 'sheet' };
+  const saveContact = clientId => sheet.actions.saveContact({ params, request: post({ clientId, address: 'Street 1', phone: '456' }) });
+  for (const id of ['shared', 'legacy', 'unassigned']) assert.equal((await saveContact(id)).status, 400);
+  assert.deepEqual(contacts, []);
+  const { route } = await sheet.load({ params });
+  for (const order of route.orders.slice(0, 2)) {
+    assert.equal(order.client.phone, null);
+    assert.equal(order.client.address, null);
+  }
+  assert.equal(route.orders[3].client.phone, '123');
+  assert.deepEqual(await saveContact('regular'), { success: true });
+  assert.deepEqual(contacts, [['regular', { address: 'Street 1', phone: '456' }]]);
 
   let calls = 0;
   globalThis.fetch = async (path, init) => {

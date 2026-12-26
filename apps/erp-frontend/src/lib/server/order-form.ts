@@ -9,7 +9,8 @@ import { round2 } from '$lib/utils';
 import { isUuid } from '$lib/checkout-guards';
 
 const createOrderSchema = z.object({
-	clientId: z.string({ required_error: 'Debes seleccionar un cliente' }).uuid('Debes seleccionar un cliente'),
+	clientId: z.string().uuid('Debes seleccionar un cliente').optional(),
+	quoteName: z.string().trim().min(1, 'Ingresá un nombre para el presupuesto.').max(120, 'El nombre admite hasta 120 caracteres.').optional(),
 	cartJson: z.string().min(10, 'El carrito no puede estar vacío'),
 	notes: z.string().optional().transform((v) => v || undefined),
 	paymentMethod: z.enum(['CASH', 'CARD', 'QR', 'TRANSFER', 'ACCOUNT'], { errorMap: () => ({ message: 'Elegí cómo paga el cliente' }) }),
@@ -72,6 +73,12 @@ export async function submitOrder(request: Request, userId: string | undefined, 
 	const parsed = createOrderSchema.safeParse(values);
 	if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 	const form = parsed.data;
+	if (!!form.clientId === !!form.quoteName) {
+		return fail(400, { values, error: 'Seleccioná un cliente registrado o escribí el nombre del cliente ocasional.' });
+	}
+	if (form.quoteName && form.paymentMethod === 'ACCOUNT') {
+		return fail(400, { values, error: 'Para usar cuenta corriente seleccioná un cliente registrado.' });
+	}
 
 	const cart = parseCart(form.cartJson);
 	if (!cart.success) {
@@ -86,7 +93,8 @@ export async function submitOrder(request: Request, userId: string | undefined, 
 
 		order = await orderService.createOrder(
 			{
-				clientId: form.clientId,
+				clientId: form.clientId ?? await clientService.finalConsumerId(),
+				...(form.quoteName && { quoteName: form.quoteName }),
 				items,
 				notes: form.notes,
 				status: form.status,

@@ -1,3 +1,20 @@
+import { CONSUMIDOR_FINAL_CUIT } from './pos-debt.ts';
+
+type DeliveryRecipient = {
+	quoteName: string | null;
+	client: { cuit: string | null; address: string | null; phone: string | null };
+};
+
+export function isWalkIn(order: DeliveryRecipient) {
+	return !!order.quoteName || order.client.cuit === CONSUMIDOR_FINAL_CUIT;
+}
+
+/** Never put a shared client's contact details on individual deliveries. */
+export function forDelivery<T extends DeliveryRecipient>(order: T) {
+	if (!isWalkIn(order)) return order;
+	return { ...order, client: { ...order.client, address: null, phone: null } };
+}
+
 type LoadItem = { productId: string; quantity: number; product?: { name: string } | null; description?: string | null };
 type RouteOrder = { items: LoadItem[]; payments: { method: string; amount: string | number }[] };
 

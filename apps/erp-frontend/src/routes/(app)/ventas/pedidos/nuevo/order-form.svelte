@@ -15,6 +15,7 @@
 	import FieldError, { invalid } from "$lib/components/field-error.svelte";
 	import { formatMoney } from "$lib/format-price";
 	import { invoiceMode } from "$lib/pos-invoicing";
+	import { CONSUMIDOR_FINAL_CUIT } from "$lib/pos-debt";
 	import { agreedPrice, priceOrderCart, surcharge, type OrderCartItem } from "$lib/order-cart";
 	import ItemListTools from "$lib/components/item-list-tools.svelte";
 	import { viewItems, type ItemSort } from "$lib/table-sort";
@@ -82,6 +83,10 @@
 	const DRAFT_KEY = untrack(() => quoteOnly ? `erp:caja-quote:${data.user?.id}` : "erp:order-draft");
 	// Initial values only: after mount the draft/quote logic owns these fields.
 	let clientId = $state(untrack(() => form?.values?.clientId ?? ""));
+	let quoteName = $state(untrack(() => form?.values?.quoteName ?? data.quote?.quoteName ?? ""));
+	let occasional = $state(untrack(() => form?.values ? "quoteName" in form.values : !!quoteName));
+	const finalConsumer = $derived(occasional || data.clients.some(c => c.id === clientId && c.cuit === CONSUMIDOR_FINAL_CUIT));
+	const needsAccount = $derived(finalConsumer && paymentMethod === "ACCOUNT");
 	let status = $state(untrack(() => quoteOnly ? "QUOTE" : form?.values?.status ?? (data.quote && !data.quote.edit ? "CONFIRMED" : "QUOTE")));
 	let notes = $state(untrack(() => form?.values?.notes ?? ""));
 	let draftReady = $state(false);
@@ -111,6 +116,8 @@
 			const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
 			if (d && !form) {
 				clientId = d.clientId ?? "";
+				quoteName = d.quoteName ?? "";
+				occasional = !!d.occasional;
 				paymentMethod = d.paymentMethod ?? "CASH";
 				// Drafts from before quotes may carry PENDING, which the form no longer offers.
 				status = !quoteOnly && ["QUOTE", "CONFIRMED", "DELIVERED"].includes(d.status) ? d.status : "QUOTE";
@@ -130,12 +137,12 @@
 
 	$effect(() => {
 		const draft = {
-			clientId, paymentMethod, status, notes, surchargeOn, surchargeInput,
+			clientId, occasional, quoteName, paymentMethod, status, notes, surchargeOn, surchargeInput,
 			cart: cart.map((i) => ({ productId: i.product.id, quantity: i.quantity, unitPrice: i.unitPrice, listPrice: i.listPrice, noPromo: i.noPromo }))
 		};
 		// A quote being confirmed is not a local draft: leaving keeps the quote as it was.
 		if (!draftReady || data.quote) return;
-		if (draft.cart.length || draft.clientId || draft.notes) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+		if (draft.cart.length || draft.clientId || draft.quoteName || draft.notes) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
 		else localStorage.removeItem(DRAFT_KEY);
 	});
 
@@ -145,6 +152,8 @@
 		confirmingClear = false;
 		cart = [];
 		clientId = "";
+		quoteName = "";
+		occasional = false;
 		notes = "";
 		surchargeOn = false;
 		selectedNoPromo = false;
@@ -266,23 +275,40 @@
 				</p>
 			{/if}
 
+			<fieldset class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+				<legend class="sr-only">Tipo de cliente</legend>
+				<label class="flex items-center gap-1.5">
+					<input type="radio" name="clientType" bind:group={occasional} value={false} /> Cliente registrado
+				</label>
+				<label class="flex items-center gap-1.5">
+					<input type="radio" name="clientType" bind:group={occasional} value={true} /> Cliente ocasional
+				</label>
+			</fieldset>
+
 			<div class="grid grid-cols-12 items-start gap-2">
 				<div class="col-span-12 space-y-1 md:col-span-5">
-					<Label for="clientId" class="text-xs">Cliente *</Label>
-					<!-- Remount once after the draft restores: the combobox reads its label only on mount. -->
-					{#key draftReady}
-					<EntityCombobox
-						id="clientId"
-						name="clientId"
-						bind:value={clientId}
-						items={clientItems}
-						placeholder="Nombre o CUIT..."
-						emptyText="No se encontró el cliente."
-						required
-						{...invalid(form?.errors, "clientId")}
-					/>
-					{/key}
-					<FieldError errors={form?.errors} name="clientId" />
+					{#if occasional}
+						<Label for="quoteName" class="text-xs">Nombre de referencia *</Label>
+						<Input id="quoteName" name="quoteName" bind:value={quoteName} required maxlength={120}
+							placeholder="Ej.: Juan del kiosco" class="h-8" {...invalid(form?.errors, "quoteName")} />
+						<FieldError errors={form?.errors} name="quoteName" />
+						<p class="text-xs text-muted-foreground">Venta como Consumidor Final. Si hay reparto, anotá la dirección y el teléfono en las notas del pedido.</p>
+					{:else}
+						<Label for="clientId" class="text-xs">Cliente *</Label>
+						{#key draftReady}
+							<EntityCombobox
+								id="clientId"
+								name="clientId"
+								bind:value={clientId}
+								items={clientItems}
+								placeholder="Nombre o CUIT..."
+								emptyText="No se encontró el cliente."
+								required
+								{...invalid(form?.errors, "clientId")}
+							/>
+						{/key}
+						<FieldError errors={form?.errors} name="clientId" />
+					{/if}
 				</div>
 
 				<div class="col-span-6 space-y-1 md:col-span-3">
@@ -300,9 +326,12 @@
 						<option value="TRANSFER">Transferencia</option>
 						<option value="CARD">Tarjeta débito/crédito</option>
 						<option value="QR">QR</option>
-						<option value="ACCOUNT">Cuenta corriente</option>
+						<option value="ACCOUNT" disabled={finalConsumer}>Cuenta corriente</option>
 					</select>
 					<FieldError errors={form?.errors} name="paymentMethod" />
+					{#if finalConsumer}
+						<p class="text-xs" class:text-destructive={needsAccount}>Cuenta corriente requiere un cliente registrado.</p>
+					{/if}
 				</div>
 
 				{#if !quoteOnly}
@@ -502,7 +531,7 @@
 		{/if}
 
 		<!-- Submit button is tied to the form through the form attribute -->
-		<Button type="submit" form="order-form" class="h-11 w-full text-base" disabled={cart.length === 0 || submitting}>
+		<Button type="submit" form="order-form" class="h-11 w-full text-base" disabled={cart.length === 0 || submitting || needsAccount}>
 			{#if submitting}
 				Guardando...
 			{:else if status === 'QUOTE'}
@@ -516,7 +545,9 @@
 			{/if}
 		</Button>
 		<p class="text-center text-xs text-muted-foreground">
-			{#if status === 'QUOTE'}
+			{#if needsAccount}
+				Elegí otro medio de pago o un cliente registrado.
+			{:else if status === 'QUOTE'}
 				No registra pago, deuda ni factura hasta confirmarlo.
 			{:else if paymentMethod === 'ACCOUNT'}
 				El monto se imputará a la cuenta del cliente.
@@ -526,7 +557,7 @@
 				Pago al contado: {paymentLabels[paymentMethod]}.
 			{/if}
 		</p>
-		{#if !data.quote && (cart.length || clientId || notes)}
+		{#if !data.quote && (cart.length || clientId || quoteName || notes)}
 			<p class="text-center text-xs text-muted-foreground">
 				El pedido queda guardado si salís de esta pantalla.
 				{#if confirmingClear}

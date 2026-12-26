@@ -52,11 +52,13 @@
 		settings?.businessName?.replace(/\s+OS$/i, '').trim() || 'Sede de Bebidas'
 	);
 	const businessAddress = $derived(settings?.address?.trim() || 'Berutti 6306 · Mar del Plata');
-	const clientDisplayName = $derived(order.client.businessName || order.client.name);
+	const clientDisplayName = $derived(
+		order.status === 'QUOTE' && order.quoteName ? order.quoteName : order.client.businessName || order.client.name
+	);
 	const repeatOrderUrl = $derived(buildRepeatOrderWhatsAppUrl(docMeta.orderCode));
 	const quoteWhatsAppUrl = $derived(
 		buildQuoteWhatsAppUrl({
-			phone: order.client.phone,
+			phone: order.quoteName ? null : order.client.phone,
 			clientName: clientDisplayName,
 			orderCode: docMeta.orderCode,
 			total: order.total,
@@ -273,10 +275,12 @@
 			<div>
 				<p class="text-[10px] font-bold uppercase tracking-widest text-neutral-500">Cliente</p>
 				<p class="mt-1 text-base font-bold leading-snug text-[#0D0D0F]">{clientDisplayName}</p>
-				{#if order.client.businessName && order.client.name && order.client.name !== order.client.businessName}
+				{#if order.quoteName && order.status !== 'QUOTE'}
+					<p class="mt-0.5 text-xs text-neutral-600">Referencia: {order.quoteName}</p>
+				{:else if !order.quoteName && order.client.businessName && order.client.name && order.client.name !== order.client.businessName}
 					<p class="mt-0.5 text-xs text-neutral-600">Contacto: {order.client.name}</p>
 				{/if}
-				{#if order.client.cuit}
+				{#if !order.quoteName && order.client.cuit}
 					<p class="mt-0.5 text-xs font-mono text-neutral-600">CUIT: {order.client.cuit}</p>
 				{/if}
 			</div>

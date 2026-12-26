@@ -193,7 +193,7 @@
 						</span>
 					</Table.Cell>
 					<Table.Cell>
-						{order.client.businessName || order.client.name}
+						{order.quoteName || order.client.businessName || order.client.name}
 					</Table.Cell>
 					<Table.Cell class="text-muted-foreground">{formatDateTime(order.createdAt)}</Table.Cell>
 					<Table.Cell class="text-right font-bold">
