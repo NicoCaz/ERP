@@ -33,6 +33,7 @@ const PUBLIC = ['/login', '/logout', '/caja/login', '/caja/logout', '/api/public
 function allowedRoles(path) {
 	if (PUBLIC.includes(path)) return EVERYONE;
 	if (path === '/ventas/pedidos/nuevo') return ['PROPIETARIO'];
+	if (path === '/caja/presupuestos') return CAJA;
 	if (path.startsWith('/caja/api/')) {
 		const roles = CAJA_API[path.slice('/caja/api/'.length)];
 		assert.ok(roles, `${path} is new: add it to CAJA_API in access-check.mjs`);

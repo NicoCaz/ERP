@@ -8,7 +8,7 @@
 	function switchCaja(e: Event) {
 		const target = e.target as HTMLSelectElement;
 		const caja = target.value;
-		window.location.href = `/caja?caja=${caja}`;
+		window.location.href = caja === 'presupuestos' ? '/caja/presupuestos' : `/caja?caja=${caja}`;
 	}
 </script>
 
@@ -29,6 +29,7 @@
 					<option value="2">Caja 2</option>
 					<option value="3">Caja 3</option>
 					<option value="4">Caja 4</option>
+					<option value="presupuestos">Presupuestos</option>
 				</select>
 			</div>
 			<span class="hidden rounded bg-amber-500 px-2 py-0.5 text-xs font-bold text-white group-has-[[data-wholesale]]:inline">MAYORISTA</span>

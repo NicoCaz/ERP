@@ -111,7 +111,7 @@ const route: Handle = async ({ event, resolve }) => {
 			if (role === 'CAJERO_LOCAL' && isDistribuidora) {
 				redirect(303, '/caja');
 			}
-			if (role === 'CAJERO_DISTRIBUIDORA' && !isDistribuidora && !isCajaApi) {
+			if (role === 'CAJERO_DISTRIBUIDORA' && !isDistribuidora && !isCajaApi && pathname !== '/caja/presupuestos') {
 				redirect(303, '/caja/distribuidora');
 			}
 		}

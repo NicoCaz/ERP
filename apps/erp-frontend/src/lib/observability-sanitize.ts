@@ -96,6 +96,7 @@ export const ALLOWED_ROUTE_PATTERNS: ReadonlySet<string> = new Set([
 	'/caja/distribuidora',
 	'/caja/distribuidora/resumen',
 	'/caja/login',
+	'/caja/presupuestos',
 	'/caja/logout',
 	'/login',
 	'/logout',

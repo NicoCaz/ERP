@@ -19,7 +19,11 @@
 	import ItemListTools from "$lib/components/item-list-tools.svelte";
 	import { viewItems, type ItemSort } from "$lib/table-sort";
 
-	let { data, form }: Pick<PageProps, "data" | "form"> = $props();
+	let { data, form, quoteOnly = false }: {
+		data: Pick<PageProps["data"], "clients" | "products" | "offers" | "quote" | "user">;
+		form: PageProps["form"];
+		quoteOnly?: boolean;
+	} = $props();
 
 	const clientItems = $derived(toClientItems(data.clients));
 	const productItems = $derived(toProductItems(data.products));
@@ -75,10 +79,10 @@
 	const cartJson = $derived(JSON.stringify(priced.lines));
 
 	// Draft survives leaving the page (e.g. to check promos) until the sale is registered.
-	const DRAFT_KEY = "erp:order-draft";
+	const DRAFT_KEY = untrack(() => quoteOnly ? `erp:caja-quote:${data.user?.id}` : "erp:order-draft");
 	// Initial values only: after mount the draft/quote logic owns these fields.
 	let clientId = $state(untrack(() => form?.values?.clientId ?? ""));
-	let status = $state(untrack(() => form?.values?.status ?? (data.quote && !data.quote.edit ? "CONFIRMED" : "QUOTE")));
+	let status = $state(untrack(() => quoteOnly ? "QUOTE" : form?.values?.status ?? (data.quote && !data.quote.edit ? "CONFIRMED" : "QUOTE")));
 	let notes = $state(untrack(() => form?.values?.notes ?? ""));
 	let draftReady = $state(false);
 	// One save at a time: a double click used to create the order twice.
@@ -109,7 +113,7 @@
 				clientId = d.clientId ?? "";
 				paymentMethod = d.paymentMethod ?? "CASH";
 				// Drafts from before quotes may carry PENDING, which the form no longer offers.
-				status = ["QUOTE", "CONFIRMED", "DELIVERED"].includes(d.status) ? d.status : "QUOTE";
+				status = !quoteOnly && ["QUOTE", "CONFIRMED", "DELIVERED"].includes(d.status) ? d.status : "QUOTE";
 				notes = d.notes ?? "";
 				surchargeOn = !!d.surchargeOn;
 				surchargeInput = d.surchargeInput ?? 5;
@@ -213,11 +217,13 @@
 	}
 </script>
 
-<PageHeader
-	title={data.quote ? `${data.quote.edit ? "Editar" : "Confirmar"} presupuesto #${data.quote.orderNumber}` : "Nueva venta"}
-	description="Cargá cliente, productos y cobro."
-	back={data.quote ? `/ventas/pedidos/${data.quote.id}` : "/ventas/pedidos"}
-/>
+{#if !quoteOnly}
+	<PageHeader
+		title={data.quote ? `${data.quote.edit ? "Editar" : "Confirmar"} presupuesto #${data.quote.orderNumber}` : "Nueva venta"}
+		description="Cargá cliente, productos y cobro."
+		back={data.quote ? `/ventas/pedidos/${data.quote.id}` : "/ventas/pedidos"}
+	/>
+{/if}
 
 <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
 	<div class="space-y-3 lg:col-span-2">
@@ -230,8 +236,10 @@
 				submitting = true;
 				return async ({ result, update }) => {
 					submitKey.settle(result);
-					if (result.type === "redirect" && !data.quote) localStorage.removeItem(DRAFT_KEY);
-					await update();
+					const saved = quoteOnly ? result.type === "success" : result.type === "redirect";
+					if (saved && !data.quote) localStorage.removeItem(DRAFT_KEY);
+					// Caja replaces the form on success. Resetting it first would persist the old cart again.
+					await update({ reset: !quoteOnly, invalidateAll: !quoteOnly });
 					submitting = false;
 				};
 			}} class="space-y-2 rounded-md border bg-card p-3">
@@ -278,7 +286,7 @@
 				</div>
 
 				<div class="col-span-6 space-y-1 md:col-span-3">
-					<Label for="paymentMethod" class="text-xs">Medio de pago *</Label>
+					<Label for="paymentMethod" class="text-xs">{quoteOnly ? "Pago previsto" : "Medio de pago"} *</Label>
 					<select
 						id="paymentMethod"
 						name="paymentMethod"
@@ -297,36 +305,38 @@
 					<FieldError errors={form?.errors} name="paymentMethod" />
 				</div>
 
-				<div class="col-span-6 space-y-1 md:col-span-2">
-					<Label for="status" class="text-xs">Estado *</Label>
-					<select
-						id="status"
-						name="status"
-						class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-						bind:value={status}
-						{...invalid(form?.errors, "status")}
-					>
-						<option value="QUOTE">Presupuesto</option>
-						<option value="CONFIRMED">Confirmado</option>
-						<option value="DELIVERED">Entregado</option>
-					</select>
-					<FieldError errors={form?.errors} name="status" />
-				</div>
+				{#if !quoteOnly}
+					<div class="col-span-6 space-y-1 md:col-span-2">
+						<Label for="status" class="text-xs">Estado *</Label>
+						<select
+							id="status"
+							name="status"
+							class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+							bind:value={status}
+							{...invalid(form?.errors, "status")}
+						>
+							<option value="QUOTE">Presupuesto</option>
+							<option value="CONFIRMED">Confirmado</option>
+							<option value="DELIVERED">Entregado</option>
+						</select>
+						<FieldError errors={form?.errors} name="status" />
+					</div>
 
-				<div class="col-span-12 pt-5 text-xs md:col-span-2">
-					{#if !paymentMethod}
-						<span class="text-muted-foreground">Falta la forma de pago</span>
-					{:else if invoice === 'optional'}
-						<label class="flex items-center gap-2 text-sm">
-							<input type="checkbox" name="emitInvoice" class="h-4 w-4 rounded border-input" checked={form?.values?.emitInvoice === 'on'} />
-							Factura C
-						</label>
-					{:else if invoice === 'always'}
-						<span class="text-muted-foreground">Se factura (C)</span>
-					{:else}
-						<span class="text-muted-foreground">No se factura</span>
-					{/if}
-				</div>
+					<div class="col-span-12 pt-5 text-xs md:col-span-2">
+						{#if !paymentMethod}
+							<span class="text-muted-foreground">Falta la forma de pago</span>
+						{:else if invoice === 'optional'}
+							<label class="flex items-center gap-2 text-sm">
+								<input type="checkbox" name="emitInvoice" class="h-4 w-4 rounded border-input" checked={form?.values?.emitInvoice === 'on'} />
+								Factura C
+							</label>
+						{:else if invoice === 'always'}
+							<span class="text-muted-foreground">Se factura (C)</span>
+						{:else}
+							<span class="text-muted-foreground">No se factura</span>
+						{/if}
+					</div>
+				{/if}
 			</div>
 
 			<div class="space-y-1">

@@ -13,10 +13,27 @@ const vite = await createServer({
     name: 'mock-caja-auth',
     enforce: 'pre',
     resolveId(id) {
+      if (['clients', 'catalog', 'offers', 'orders', 'report-error'].some(name =>
+        id === '$lib/server/' + name || id === root + 'src/lib/server/' + name)) return '\0mock-orders';
       if (id === '$lib/server/observability' || id === `${root}src/lib/server/observability`) return '\0mock-telemetry';
       if (id === '$lib/server/auth' || id === `${root}src/lib/server/auth`) return '\0mock-caja-auth';
     },
     load(id) {
+      if (id === '\0mock-orders') return `
+        export const calls = [];
+        export const orderService = { createOrder: async (...args) => {
+          calls.push(args);
+          return { id: 'order-id', orderNumber: 42, items: [{ unitCost: 50 }] };
+        }};
+        export const clientService = { findAll: async () => ({ data: [{ id: 'c', name: 'Client', balance: 100, address: 'private' }] }) };
+        export const catalogService = { getProducts: async () => ({ data: [{
+          id: 'p', name: 'Item', inventory: { avgCost: 1 },
+          prices: [{ price: '30', priceTier: { name: 'Mayorista', isDefault: false } }]
+        }] }) };
+        export const offersService = { getOffers: async () => [] };
+        export function reportHandledError(err) { throw err; }
+        export function userMessage() {}
+      `;
       if (id === '\0mock-telemetry') return 'export function reportEvent() {}';
       if (id === '\0mock-caja-auth') return `export function signToken(user, persistent) {
         if (!persistent) throw new Error('Caja debe usar sesión persistente');
@@ -70,7 +87,13 @@ try {
   const renewCount = renewed.length;
   await handle({ event: event('/', 'ADMIN', 'admin.sededebebidas.com.ar'), resolve });
   assert.equal(renewed.length, renewCount, 'backoffice no renueva como sesión persistente');
+  for (const role of ['CAJERO_LOCAL', 'CAJERO_DISTRIBUIDORA', 'ADMIN', 'PROPIETARIO']) {
+    const res = await handle({ event: event('/caja/presupuestos', role), resolve });
+    assert.equal(res.status, 200);
+  }
   for (const [path, token, location] of [
+    ['/caja/presupuestos', undefined, '/caja/login'],
+    ['/caja/presupuestos', 'DENIED', '/caja/login'],
     ['/caja', undefined, '/caja/login'],
     ['/caja', 'CAJERO_DISTRIBUIDORA', '/caja/distribuidora'],
     ['/caja/distribuidora', 'CAJERO_LOCAL', '/caja']
@@ -78,6 +101,46 @@ try {
     await assert.rejects(() => handle({ event: event(path, token), resolve }),
       (err) => err.status === 303 && err.location === location);
   }
+
+  const quotes = await vite.ssrLoadModule('/src/routes/caja/presupuestos/+page.server.ts');
+  for (const role of ['CAJERO_LOCAL', 'CAJERO_DISTRIBUIDORA']) {
+    await assert.rejects(
+      () => handle({ event: event('/ventas/pedidos/nuevo', role, 'admin.sededebebidas.com.ar'), resolve }),
+      err => err.status === 303 && err.location === '/login?error=no_access'
+    );
+  }
+  const admin = await vite.ssrLoadModule('/src/routes/(app)/ventas/pedidos/nuevo/+page.server.ts');
+  const { calls: orders } = await vite.ssrLoadModule('$lib/server/orders');
+  const locals = { user: { id: 'staff', role: 'CAJERO_LOCAL' } };
+  const options = await quotes.load({ locals, url: new URL('https://example.test/?quote=other') });
+  assert.equal(options.quote, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(options.clients)), [{ id: 'c', name: 'Client' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(options.products)), [{
+    id: 'p', name: 'Item', prices: [{ price: '30', priceTier: { name: 'Mayorista', isDefault: false } }]
+  }]);
+  const item = { productId: crypto.randomUUID(), quantity: 2, unitPrice: 30 };
+  const fields = {
+    clientId: crypto.randomUUID(), cartJson: JSON.stringify([item]), submitKey: crypto.randomUUID(),
+    paymentMethod: 'CARD', notes: 'Delivery', surchargePct: '5', status: 'CONFIRMED',
+    emitInvoice: 'on', quoteId: crypto.randomUUID(), cashSessionId: crypto.randomUUID()
+  };
+  const post = (values) => new Request('https://example.test/', { method: 'POST', body: new URLSearchParams(values) });
+  assert.equal((await quotes.actions.default({ locals, request: post({ ...fields, cartJson: '[]' }) })).status, 400);
+  assert.equal(orders.length, 0);
+  const result = await quotes.actions.default({ locals, request: post(fields) });
+  assert.deepEqual(result, { savedNumber: 42 });
+  assert.deepEqual(orders, [[{
+    clientId: fields.clientId, items: [item], notes: 'Delivery', status: 'QUOTE', emitInvoice: false,
+    fromQuoteId: undefined, clientRequestId: fields.submitKey, surchargePct: 5,
+    payments: [{ method: 'CARD', amount: 60 }]
+  }, 'staff']]);
+  const adminPost = role => admin.actions.default({ locals: { user: { role, id: 'owner' } }, request: post(fields) });
+  await assert.rejects(() => adminPost('ADMIN'), err => err.location === '/ventas/pedidos?error=no_access');
+  assert.equal(orders.length, 1);
+  await assert.rejects(() => adminPost('PROPIETARIO'), err => err.location === '/ventas/pedidos');
+  assert.equal(orders[1][0].status, 'CONFIRMED');
+  assert.equal(orders[1][0].fromQuoteId, fields.quoteId);
+  assert.equal(orders[1][0].emitInvoice, true);
 
   let calls = 0;
   globalThis.fetch = async (path, init) => {
