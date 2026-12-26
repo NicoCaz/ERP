@@ -30,6 +30,7 @@ const vite = await createServer({
         ] }) };
         export const orderService = {
           findAll: async () => ({ data: [] }),
+          findQuotes: async filters => filters,
           createOrder: async (...args) => {
             calls.push(args);
             return { id: 'order-id', orderNumber: 42, items: [{ unitCost: 50 }] };
@@ -127,7 +128,10 @@ try {
   const admin = await vite.ssrLoadModule('/src/routes/(app)/ventas/pedidos/nuevo/+page.server.ts');
   const { calls: orders } = await vite.ssrLoadModule('$lib/server/orders');
   const locals = { user: { id: 'staff', role: 'CAJERO_LOCAL' } };
-  const options = await quotes.load({ locals, url: new URL('https://example.test/?quote=other') });
+  const { options } = await quotes.load({ locals, url: new URL('https://example.test/?quote=other') });
+  const past = await quotes.load({ locals, url: new URL('https://example.test/?ver=anteriores&q=juan&page=2') });
+  assert.equal(past.options, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(past.history)), { search: 'juan', page: 2 });
   assert.equal(options.quote, null);
   assert.deepEqual(JSON.parse(JSON.stringify(options.clients)), [{ id: 'c', name: 'Client' }]);
   assert.deepEqual(JSON.parse(JSON.stringify(options.products)), [{

@@ -195,6 +195,8 @@ Sin precio especial por cliente: se descartó.
 - `Order.quotePaymentMethod` y `Order.quoteSurchargePct` guardan la forma de pago y el recargo de
   reparto que ya está dentro de los precios. En un presupuesto anterior a esas columnas son null, y el
   formulario obliga a elegir la forma de pago en vez de suponer efectivo.
+- La caja ve los presupuestos guardados en `/caja/presupuestos?ver=anteriores` (solo lectura, todos los
+  operadores). Uno confirmado o eliminado ya no existe, así que no aparece.
 
 ### Hojas de Ruta
 9. Una hoja en `COMPLETED` o `CANCELLED` no se modifica → `RouteNotModifiableError`.

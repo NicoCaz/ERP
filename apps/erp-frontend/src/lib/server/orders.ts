@@ -625,6 +625,34 @@ export const orderService = {
     return { data, total, page, limit };
   },
 
+  /** Saved quotes for the register, newest first. Only what staff need to read: no contact data or costs. */
+  async findQuotes({ search, page }: { search?: string; page: number }) {
+    const { data, total, limit } = await this.findAll({ status: 'QUOTE', search, page, limit: 20 });
+    const items = data.length
+      ? await db.query.orderItems.findMany({
+          where: inArray(schema.orderItems.orderId, data.map((o) => o.id)),
+          columns: { id: true, orderId: true, quantity: true, unitPrice: true, subtotal: true },
+          with: { product: { columns: { name: true } } },
+        })
+      : [];
+    return {
+      total,
+      limit,
+      quotes: data.map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        createdAt: o.createdAt,
+        clientName: o.quoteName ?? (o.client.businessName || o.client.name),
+        paymentMethod: o.quotePaymentMethod,
+        notes: o.notes,
+        total: o.total,
+        items: items
+          .filter((i) => i.orderId === o.id)
+          .map((i) => ({ id: i.id, name: i.product.name, quantity: i.quantity, unitPrice: i.unitPrice, subtotal: i.subtotal })),
+      })),
+    };
+  },
+
   /** Quotes, orders to confirm and orders to deliver, oldest first. A register sale is CONFIRMED but already handed over. */
   async findWaiting() {
     const { orders } = schema;
