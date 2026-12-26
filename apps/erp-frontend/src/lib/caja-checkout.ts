@@ -11,7 +11,7 @@ export type CartItem = Omit<PosSaleItem, 'productId'> & {
 	tenPercent?: boolean;
 };
 
-export const portions = { 'QUESO-SUELTO': 'Queso', 'SALAME-SUELTO': 'Salame' } as const;
+export const portions = { 'QUESO-SUELTO': 'Queso', 'SALAME-SUELTO': 'Salame', ENVASE: 'Envase' } as const;
 
 export function saleItem({ product, variableSku, unitPrice, tenPercent: _tenPercent, ...line }: CartItem): PosSaleItem {
 	if (variableSku) return { variableSku, quantity: 1, unitPrice };

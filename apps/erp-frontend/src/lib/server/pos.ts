@@ -17,7 +17,7 @@ import { isVariableSku, posLineError } from '$lib/pos-sale-lines';
 
 interface PosSaleItem {
   productId?: string;
-  /** Portion sold by entered amount (QUESO-SUELTO / SALAME-SUELTO), quantity 1. */
+  /** Portion sold by entered amount (VARIABLE_SKUS), quantity 1. */
   variableSku?: string;
   quantity: number;
   description?: string;

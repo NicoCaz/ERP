@@ -997,7 +997,7 @@
 											{#if item.product && item.product.stock > 0 && item.quantity > item.product.stock}
 												<span class="shrink-0 rounded bg-amber-100 px-1 text-xs font-semibold text-amber-900">Stock: {item.product.stock}</span>
 											{/if}
-											{#if !item.product}<span class="shrink-0 text-xs text-amber-700">{item.variableSku ? 'Porción' : '(temporal)'}</span>{/if}
+											{#if !item.product}<span class="shrink-0 text-xs text-amber-700">{item.variableSku === 'ENVASE' ? '' : item.variableSku ? 'Porción' : '(temporal)'}</span>{/if}
 											{#if item.product}
 												<button
 													type="button"
@@ -1148,9 +1148,9 @@
 	{#if portion}
 		<Dialog.Root open onOpenChange={(open) => { if (!open) portion = null; }}>
 			<Dialog.Content class="block p-6" onCloseAutoFocus={refocusSearch}>
-				<Dialog.Title class="mb-4 text-lg font-bold">{portions[portion]} por porción</Dialog.Title>
+				<Dialog.Title class="mb-4 text-lg font-bold">{portions[portion]}{portion === 'ENVASE' ? '' : ' por porción'}</Dialog.Title>
 				<form onsubmit={(e) => { e.preventDefault(); addPortion(); }}>
-					<label for="portion" class="mb-1 block text-xs font-medium text-gray-600">Importe de esta porción</label>
+					<label for="portion" class="mb-1 block text-xs font-medium text-gray-600">{portion === 'ENVASE' ? 'Importe del envase' : 'Importe de esta porción'}</label>
 					<MoneyInput id="portion" min="0.01" required bind:value={portionAmount} />
 					<button type="submit" disabled={!isValidCashAmount(Number(portionAmount), true)}
 						class="mt-4 w-full rounded-lg bg-blue-700 py-3 font-semibold text-white disabled:opacity-40">Agregar al ticket</button>
