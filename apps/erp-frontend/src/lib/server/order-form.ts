@@ -62,13 +62,34 @@ export async function loadOrderOptions() {
 	};
 }
 
+/** An open quote, or null when it does not exist or is no longer a quote. */
+export async function findQuote(id: string) {
+	if (!isUuid(id)) return null;
+	const order = await orderService.findById(id).catch((err) => (reportHandledError(err), null));
+	return order?.status === 'QUOTE' ? order : null;
+}
+
+/** A saved quote as the order form reads it. */
+export const quoteFormValues = (quote: NonNullable<Awaited<ReturnType<typeof findQuote>>>, edit: boolean) => ({
+	id: quote.id,
+	edit,
+	clientId: quote.quoteName ? '' : quote.clientId,
+	quoteName: quote.quoteName ?? '',
+	notes: quote.notes ?? '',
+	orderNumber: quote.orderNumber,
+	total: Number(quote.total),
+	// Null on quotes saved before the terms were kept: the form asks instead of assuming cash.
+	paymentMethod: quote.quotePaymentMethod,
+	surchargePct: Number(quote.quoteSurchargePct ?? 0),
+	items: quote.items.map((i) => ({ productId: i.productId, quantity: i.quantity, unitPrice: Number(i.unitPrice) }))
+});
+
 export async function submitOrder(request: Request, userId: string | undefined, mode: 'backoffice' | 'quote-only') {
 	const values = Object.fromEntries(await request.formData()) as Record<string, string>;
-	// Caja can only create a new quote, never charge or replace an existing order.
+	// Caja only saves quotes: it never charges. `quoteId` replaces another open quote (createOrder checks it is one).
 	if (mode === 'quote-only') {
 		values.status = 'QUOTE';
 		delete values.emitInvoice;
-		delete values.quoteId;
 	}
 	const parsed = createOrderSchema.safeParse(values);
 	if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
@@ -118,7 +139,7 @@ export async function submitOrder(request: Request, userId: string | undefined, 
 
 	if (mode === 'quote-only') {
 		if (!order) return fail(500, { values, error: 'No se pudo verificar el presupuesto.' });
-		return { savedNumber: order.orderNumber };
+		redirect(303, `/caja/presupuestos?ver=${order.id}`);
 	}
 
 	// A saved quote opens so it can be printed and sent to the client.

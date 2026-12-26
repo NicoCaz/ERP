@@ -245,10 +245,9 @@
 				submitting = true;
 				return async ({ result, update }) => {
 					submitKey.settle(result);
-					const saved = quoteOnly ? result.type === "success" : result.type === "redirect";
-					if (saved && !data.quote) localStorage.removeItem(DRAFT_KEY);
-					// Caja replaces the form on success. Resetting it first would persist the old cart again.
-					await update({ reset: !quoteOnly, invalidateAll: !quoteOnly });
+					// An expired session also redirects, but to the login: nothing was saved, so the draft stays.
+					if (result.type === "redirect" && !/\/login\b/.test(result.location) && !data.quote) localStorage.removeItem(DRAFT_KEY);
+					await update();
 					submitting = false;
 				};
 			}} class="space-y-2 rounded-md border bg-card p-3">

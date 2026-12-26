@@ -65,6 +65,16 @@ try {
 		if (!ok) failed.push(name);
 		console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: 6 repeated submits saved ${once}, a new one makes ${twice}`);
 	}
+	// Editing a quote replaces it: every parallel retry must end in the same new quote, none in an error.
+	const saveQuote = async (fields) => (await form('/caja/presupuestos', {
+		clientId: client.id, cartJson: JSON.stringify([{ ...line, unitPrice: 100 }]), paymentMethod: 'CASH', ...fields
+	}, cashier)).json();
+	const { location } = await saveQuote({ submitKey: randomUUID() });
+	const edit = { submitKey: randomUUID(), quoteId: location.split('=')[1] };
+	const edits = await Promise.all(Array.from({ length: 5 }, () => saveQuote(edit)));
+	const quotes = await count(sql`SELECT count(*) n FROM "Order" WHERE "clientId" = ${client.id} AND status = 'QUOTE'`);
+	console.log(`quote edit: 5 parallel submits, ${quotes} quote left, answers ${edits.map((r) => r.type)}`);
+	if (quotes !== 1 || new Set(edits.map((r) => r.location)).size !== 1 || edits[0].type !== 'redirect') failed.push('quote edit');
 	assert.deepEqual(failed, []);
 } finally {
 	await stop();

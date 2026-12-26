@@ -13,7 +13,7 @@ const vite = await createServer({
     name: 'mock-caja-auth',
     enforce: 'pre',
     resolveId(id) {
-      if (['clients', 'catalog', 'offers', 'orders', 'report-error', 'logistics'].some(name =>
+      if (['clients', 'catalog', 'offers', 'orders', 'report-error', 'logistics', 'settings'].some(name =>
         id === '$lib/server/' + name || id === root + 'src/lib/server/' + name)) return '\0mock-orders';
       if (id === '$lib/server/observability' || id === `${root}src/lib/server/observability`) return '\0mock-telemetry';
       if (id === '$lib/server/auth' || id === `${root}src/lib/server/auth`) return '\0mock-caja-auth';
@@ -35,7 +35,13 @@ const vite = await createServer({
             calls.push(args);
             return { id: 'order-id', orderNumber: 42, items: [{ unitCost: 50 }] };
           },
-          findById: async id => ({ ...calls.at(-1)[0], id, orderNumber: 42, total: '60' })
+          findById: async id => {
+            const order = calls.at(-1)[0];
+            return {
+              ...order, id, orderNumber: 42, total: '60', client: { name: 'Client' },
+              items: order.items.map(i => ({ ...i, unitCost: '50', product: { name: 'Item', avgCost: '50' } }))
+            };
+          }
         };
         export const clientService = {
           update: async (...args) => contacts.push(args),
@@ -46,6 +52,7 @@ const vite = await createServer({
           id: 'p', name: 'Item', inventory: { avgCost: 1 },
           prices: [{ price: '30', priceTier: { name: 'Mayorista', isDefault: false } }]
         }] }) };
+        export const settingsService = { getSettings: async () => ({ businessName: 'Sede' }) };
         export const offersService = { getOffers: async () => [] };
         export function reportHandledError(err) { throw err; }
         export function userMessage() {}
@@ -146,11 +153,11 @@ try {
   const post = (values) => new Request('https://example.test/', { method: 'POST', body: new URLSearchParams(values) });
   assert.equal((await quotes.actions.default({ locals, request: post({ ...fields, cartJson: '[]' }) })).status, 400);
   assert.equal(orders.length, 0);
-  const result = await quotes.actions.default({ locals, request: post(fields) });
-  assert.deepEqual(result, { savedNumber: 42 });
+  const saved = (err) => err.status === 303 && err.location === '/caja/presupuestos?ver=order-id';
+  await assert.rejects(() => quotes.actions.default({ locals, request: post(fields) }), saved);
   assert.deepEqual(orders, [[{
     clientId: fields.clientId, items: [item], notes: 'Delivery', status: 'QUOTE', emitInvoice: false,
-    fromQuoteId: undefined, clientRequestId: fields.submitKey, surchargePct: 5,
+    fromQuoteId: fields.quoteId, clientRequestId: fields.submitKey, surchargePct: 5,
     payments: [{ method: 'CARD', amount: 60 }]
   }, 'staff']]);
   const adminPost = role => admin.actions.default({ locals: { user: { role, id: 'owner' } }, request: post(fields) });
@@ -165,11 +172,16 @@ try {
   delete guest.clientId;
   delete guest.emitInvoice;
   const saveGuest = (values) => quotes.actions.default({ locals, request: post(values) });
-  assert.deepEqual(await saveGuest(guest), { savedNumber: 42 });
+  await assert.rejects(() => saveGuest(guest), saved);
+  const view = async (query) => quotes.load({ locals, url: new URL('https://example.test/?' + query) });
+  const { detail } = await view('ver=' + guest.quoteId);
+  assert.equal(detail.order.quoteName, 'Juan del kiosco');
+  assert.doesNotMatch(JSON.stringify(detail), /unitCost/);
+  assert.equal((await view('editar=' + guest.quoteId)).options.quote.edit, true);
   assert.equal(orders[2][0].clientId, 'final-consumer');
   assert.equal(orders[2][0].quoteName, 'Juan del kiosco');
   assert.equal(orders[2][0].status, 'QUOTE');
-  assert.equal(orders[2][0].fromQuoteId, undefined);
+  assert.equal(orders[2][0].fromQuoteId, guest.quoteId);
   assert.equal(orders[2][0].notes, 'Delivery');
   for (const edit of ['0', '1']) {
     const { quote } = await admin.load({

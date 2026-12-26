@@ -389,7 +389,9 @@ export const orderService = {
         with: { items: { with: { product: true } }, payments: true },
       });
     }).catch(async (err) => {
-      if (input.clientRequestId && isClientRequestIdConflict(err)) {
+      // A parallel retry waits for the quote and finds it already replaced by the first one.
+      const quoteGone = err instanceof BusinessError && err.code === 'QUOTE_NOT_FOUND';
+      if (input.clientRequestId && (quoteGone || isClientRequestIdConflict(err))) {
         const existing = await findOrderByRequestId(input.clientRequestId);
         if (existing) {
           replayed = true;
