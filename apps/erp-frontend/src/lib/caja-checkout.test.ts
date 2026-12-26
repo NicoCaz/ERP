@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkoutPayments, priceCart, saleItem, splitRemainder, unitIncrease, type CartItem } from './caja-checkout.ts';
+import { checkoutPayments, priceCart, saleItem, setLinePrice, splitRemainder, unitIncrease, type CartItem } from './caja-checkout.ts';
 import { requestKeyFor } from './checkout-guards.ts';
 import type { PosProduct } from './services/pos.service';
 
@@ -20,6 +20,22 @@ test('catalog price survives a cash offer, a per-unit increase, a payment change
 	assert.equal(unitIncrease(80, 79), 0);
 	assert.equal(unitIncrease(80, 80.005), 0);
 	assert.equal(priceCart([{ ...item, unitSurcharge: undefined }], offers, 'CASH').total, 240);
+});
+
+test('+10% raises only its own line, follows its price and toggles off', () => {
+	const line = (id: string, unitPrice: number): CartItem => ({ product: { id } as PosProduct, description: id, quantity: 2, unitPrice });
+	const cashOnly = line('a', 4990);
+	const normal = line('b', 1000);
+	setLinePrice(cashOnly, 4990, true);
+	assert.deepEqual(priceCart([cashOnly, normal], [], 'QR').rows.map((r) => r.total), [10978, 2000]);
+	setLinePrice(cashOnly, 4988.05);
+	assert.equal(cashOnly.unitSurcharge, 498.81);
+	assert.ok(saleItem(cashOnly).surchargeReason);
+	setLinePrice(cashOnly, 4990, false);
+	assert.equal(priceCart([cashOnly, normal], [], 'QR').total, 11980);
+	const manual: CartItem = { ...line('c', 100), unitSurcharge: 5, surchargeReason: 'Entrega' };
+	setLinePrice(manual, 200);
+	assert.equal(manual.unitSurcharge, 5);
 });
 
 test('each portion sends only its SKU, single quantity and entered price', () => {

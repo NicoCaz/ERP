@@ -21,6 +21,20 @@ export function unitIncrease(base: number, price: number) {
 	return Math.max(0, toCents(price) - toCents(base)) / 100;
 }
 
+/** Marks a line raised with the +10% button, so its increase follows the line price. */
+export const TEN_PERCENT_REASON = 'Aumento 10%';
+
+/** Sets a line's catalog price; a +10% line gets its increase recalculated from the new price. */
+export function setLinePrice(item: CartItem, unitPrice: number, tenPercent = item.surchargeReason === TEN_PERCENT_REASON) {
+	item.unitPrice = unitPrice;
+	if (tenPercent) {
+		item.unitSurcharge = Math.round(toCents(unitPrice) / 10) / 100 || undefined;
+		item.surchargeReason = item.unitSurcharge ? TEN_PERCENT_REASON : undefined;
+	} else if (item.surchargeReason === TEN_PERCENT_REASON) {
+		item.unitSurcharge = item.surchargeReason = undefined;
+	}
+}
+
 export function checkoutPayments(total: number, payments: PosPayment[], clientId?: string) {
 	if (!payments.every((p) => isValidCashAmount(p.amount))) return null;
 	if (payments.reduce((sum, p) => sum + toCents(p.amount), 0) !== toCents(total)) return null;
