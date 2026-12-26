@@ -2,7 +2,7 @@
 	import { requestKeyFor, type RequestKey } from '$lib/checkout-guards';
 	import { isValidCashAmount } from '$lib/cash-session-guards';
 	import { isVariableSku, VARIABLE_SKUS, type VariableSku } from '$lib/pos-sale-lines';
-	import { checkoutPayments, portions, priceCart, saleItem, setLinePrice, splitRemainder, TEN_PERCENT_REASON, unitIncrease, type CartItem } from '$lib/caja-checkout';
+	import { checkoutPayments, portions, priceCart, saleItem, setLinePrice, splitRemainder, unitIncrease, type CartItem } from '$lib/caja-checkout';
 	import type { PageData } from './$types';
 	import {
 		posService,
@@ -403,7 +403,7 @@
 		editing = index;
 		const item = cart.items[index];
 		newPrice = String(roundCent(priceBase + (item.unitSurcharge ?? 0)));
-		reason = item.surchargeReason ?? '';
+		reason = item.tenPercent ? '' : (item.surchargeReason ?? '');
 	}
 
 	function savePrice(reset = false) {
@@ -411,6 +411,7 @@
 		const item = cart.items[editing];
 		item.unitSurcharge = reset ? undefined : increase;
 		item.surchargeReason = reset ? undefined : reason.trim();
+		item.tenPercent = false;
 		editing = null;
 	}
 
@@ -1015,12 +1016,13 @@
 												<button class="shrink-0 text-blue-700 hover:underline" onclick={() => editPrice(i)}>Modificar precio</button>
 												<button
 													type="button"
-													class="shrink-0 rounded border px-1 font-semibold leading-4 {item.surchargeReason === TEN_PERCENT_REASON ? 'border-amber-600 bg-amber-100 text-amber-900' : 'text-blue-700 hover:bg-blue-50'}"
+													class="shrink-0 rounded border px-1 font-semibold leading-4 disabled:opacity-40 {item.tenPercent ? 'border-amber-600 bg-amber-100 text-amber-900' : 'text-blue-700 hover:bg-blue-50'}"
 													aria-label={`Subir 10% ${item.description}`}
-													aria-pressed={item.surchargeReason === TEN_PERCENT_REASON}
+													aria-pressed={!!item.tenPercent}
+													disabled={!!item.unitSurcharge && !item.tenPercent}
 													title="Sube 10% el precio de lista de este producto. Tocá de nuevo para quitarlo."
 													onmousedown={(e) => e.preventDefault()}
-													onclick={() => { setLinePrice(item, item.unitPrice, item.surchargeReason !== TEN_PERCENT_REASON); focusSearch(); }}
+													onclick={() => { setLinePrice(item, item.unitPrice, !item.tenPercent); focusSearch(); }}
 												>+10%</button>
 												{#if item.unitSurcharge}
 													<span class="truncate text-amber-800" title={item.surchargeReason}>+{formatMoney(item.unitSurcharge)}/u · {item.surchargeReason}</span>

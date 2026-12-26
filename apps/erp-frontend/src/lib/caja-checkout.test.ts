@@ -31,9 +31,10 @@ test('+10% raises only its own line, follows its price and toggles off', () => {
 	setLinePrice(cashOnly, 4988.05);
 	assert.equal(cashOnly.unitSurcharge, 498.81);
 	assert.ok(saleItem(cashOnly).surchargeReason);
+	assert.ok(!('tenPercent' in saleItem(cashOnly)));
 	setLinePrice(cashOnly, 4990, false);
 	assert.equal(priceCart([cashOnly, normal], [], 'QR').total, 11980);
-	const manual: CartItem = { ...line('c', 100), unitSurcharge: 5, surchargeReason: 'Entrega' };
+	const manual: CartItem = { ...line('c', 100), unitSurcharge: 5, surchargeReason: 'Aumento 10%' };
 	setLinePrice(manual, 200);
 	assert.equal(manual.unitSurcharge, 5);
 });

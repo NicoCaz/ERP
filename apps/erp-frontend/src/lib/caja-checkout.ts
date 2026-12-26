@@ -7,11 +7,13 @@ export type CartItem = Omit<PosSaleItem, 'productId'> & {
 	product: PosProduct | null;
 	description: string;
 	unitPrice: number;
+	/** The increase came from the +10% button, not from a manual edit. */
+	tenPercent?: boolean;
 };
 
 export const portions = { 'QUESO-SUELTO': 'Queso', 'SALAME-SUELTO': 'Salame' } as const;
 
-export function saleItem({ product, variableSku, unitPrice, ...line }: CartItem): PosSaleItem {
+export function saleItem({ product, variableSku, unitPrice, tenPercent: _tenPercent, ...line }: CartItem): PosSaleItem {
 	if (variableSku) return { variableSku, quantity: 1, unitPrice };
 	return { productId: product?.id, unitPrice, ...line };
 }
@@ -21,18 +23,14 @@ export function unitIncrease(base: number, price: number) {
 	return Math.max(0, toCents(price) - toCents(base)) / 100;
 }
 
-/** Marks a line raised with the +10% button, so its increase follows the line price. */
-export const TEN_PERCENT_REASON = 'Aumento 10%';
-
 /** Sets a line's catalog price; a +10% line gets its increase recalculated from the new price. */
-export function setLinePrice(item: CartItem, unitPrice: number, tenPercent = item.surchargeReason === TEN_PERCENT_REASON) {
+export function setLinePrice(item: CartItem, unitPrice: number, tenPercent = !!item.tenPercent) {
 	item.unitPrice = unitPrice;
-	if (tenPercent) {
-		item.unitSurcharge = Math.round(toCents(unitPrice) / 10) / 100 || undefined;
-		item.surchargeReason = item.unitSurcharge ? TEN_PERCENT_REASON : undefined;
-	} else if (item.surchargeReason === TEN_PERCENT_REASON) {
-		item.unitSurcharge = item.surchargeReason = undefined;
-	}
+	if (!tenPercent && !item.tenPercent) return; // a manual increase stays as the cashier set it
+	const increase = tenPercent ? Math.round(toCents(unitPrice) / 10) / 100 : 0;
+	item.tenPercent = increase > 0;
+	item.unitSurcharge = increase || undefined;
+	item.surchargeReason = increase ? 'Aumento 10%' : undefined;
 }
 
 export function checkoutPayments(total: number, payments: PosPayment[], clientId?: string) {
