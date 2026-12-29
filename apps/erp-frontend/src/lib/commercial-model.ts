@@ -442,17 +442,15 @@ export function mineCombos(baskets: Basket[], products: CatalogProduct[], comboO
 
 function timeLifts(orders: ModelOrder[], inWindow: (o: ModelOrder) => boolean): ProductTimeLift[] {
 	const windowOrders = orders.filter(inWindow);
-	const stats = new Map<string, { name: string; all: number; inside: number; minutes: number }>();
+	const stats = new Map<string, { name: string; all: number; inside: number; minutesAll: number }>();
 	for (const o of orders) {
 		const inside = inWindow(o);
 		const items = new Map(o.items.filter((i) => i.categoryName !== 'Sistema').map((i) => [i.productId, i.name]));
 		for (const [id, name] of items) {
-			const s = stats.get(id) ?? { name, all: 0, inside: 0, minutes: 0 };
+			const s = stats.get(id) ?? { name, all: 0, inside: 0, minutesAll: 0 };
 			s.all++;
-			if (inside) {
-				s.inside++;
-				s.minutes += o.hour * 60 + o.minute;
-			}
+			s.minutesAll += o.hour * 60 + o.minute;
+			if (inside) s.inside++;
 			stats.set(id, s);
 		}
 	}
@@ -465,7 +463,7 @@ function timeLifts(orders: ModelOrder[], inWindow: (o: ModelOrder) => boolean): 
 			const share = s.inside / s.all;
 			const lift = share / baseline;
 			if (lift < 1.2) return [];
-			const avg = Math.round(s.minutes / s.inside);
+			const avg = Math.round(s.minutesAll / s.all);
 			const avgHour = `${String(Math.floor(avg / 60)).padStart(2, '0')}:${String(avg % 60).padStart(2, '0')}`;
 			return [{ productId, name: s.name, sharePct: round1(share * 100), baselinePct: round1(baseline * 100), lift: round1(lift), orders: s.inside, avgHour }];
 		})
@@ -498,7 +496,7 @@ function buildMatrix(days: TrainingDay[], hourly: HourlyWeather) {
 	return { matrix, tempBuckets: labels.map((label) => ({ label, ...toRow(temps.get(label)) })) };
 }
 
-function buildAlerts(week: DayProjection[]): OperationalAlert[] {
+function buildAlerts(week: DayProjection[], shift: DrinkShiftItem[]): OperationalAlert[] {
 	const alerts: OperationalAlert[] = [];
 	const specials = week.filter((d) => d.specialLabel);
 	if (specials.length)
@@ -511,7 +509,9 @@ function buildAlerts(week: DayProjection[]): OperationalAlert[] {
 			ctaLabel: 'Ver reposición',
 			ctaHref: '/inventario/reposicion'
 		});
-	const heat = week.find((d) => d.tmax !== null && d.tmax >= 28 && d.windMax !== null && d.windMax < 22);
+	const findDay = (pred: (d: DayProjection) => boolean) =>
+		week.find((d) => !d.specialLabel && pred(d)) ?? week.find(pred);
+	const heat = findDay((d) => d.tmax !== null && d.tmax >= 28 && d.windMax !== null && d.windMax < 22);
 	if (heat)
 		alerts.push({
 			date: heat.date,
@@ -522,14 +522,25 @@ function buildAlerts(week: DayProjection[]): OperationalAlert[] {
 			ctaLabel: 'Ver inventario',
 			ctaHref: '/inventario'
 		});
-	const storm = week.find((d) => (d.windMax ?? 0) >= 25 || (d.rainMm ?? 0) >= 8);
+	const storm = findDay((d) => (d.windMax ?? 0) >= 25 || (d.rainMm ?? 0) >= 8);
 	if (storm) {
 		const rainy = (storm.rainMm ?? 0) >= 8;
+		let rainDetail = 'puede cambiar el mix de bebidas y conviene no producir hielo de más.';
+		if (rainy) {
+			const rainShifts = shift.filter((s) => s.condition === 'lluvia' && s.days >= 3 && Math.abs(s.deltaPct) >= 10);
+			const topUp = [...rainShifts].filter((s) => s.deltaPct > 0).sort((a, b) => b.deltaPct - a.deltaPct)[0];
+			const topDown = [...rainShifts].filter((s) => s.deltaPct < 0).sort((a, b) => a.deltaPct - b.deltaPct)[0];
+			if (topUp && topDown) {
+				rainDetail = `en días previos subió ${topUp.category.toLowerCase()} (+${Math.round(topUp.deltaPct)}%) y bajó ${topDown.category.toLowerCase()} (${Math.round(topDown.deltaPct)}%).`;
+			} else if (topUp) {
+				rainDetail = `en días previos subió ${topUp.category.toLowerCase()} (+${Math.round(topUp.deltaPct)}%).`;
+			}
+		}
 		alerts.push({
 			date: storm.date,
 			title: rainy ? 'Lluvia fuerte: cambia la mezcla' : 'Viento fuerte: cambia la demanda',
 			reason: rainy
-				? `${Math.round(storm.rainMm!)} mm el ${DOW_NAMES[storm.dow]}: suele subir el vino tinto y bajar la cerveza.`
+				? `${Math.round(storm.rainMm!)} mm el ${DOW_NAMES[storm.dow]}: ${rainDetail}`
 				: `Viento de hasta ${Math.round(storm.windMax!)} km/h el ${DOW_NAMES[storm.dow]}.`,
 			confidence: storm.confidence,
 			kind: 'clima',
@@ -625,7 +636,7 @@ export function buildCommercialInsights(input: InsightsInput): CommercialInsight
 			dowOnlyMae: test.dowOnlyMae,
 			weatherMae: test.weatherMae
 		},
-		alerts: buildAlerts(week),
+		alerts: buildAlerts(week, shift),
 		week,
 		combos: mineCombos(input.baskets, input.products, input.comboOffers),
 		patterns: {
