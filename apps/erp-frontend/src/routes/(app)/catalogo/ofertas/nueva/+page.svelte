@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from "svelte";
 	import type { SubmitFunction } from "@sveltejs/kit";
 	import { enhance } from "$app/forms";
 	import * as Table from "$lib/components/ui/table/index.js";
@@ -35,8 +36,11 @@
 	] as const;
 	const PRESETS = [[3, 2], [2, 1], [4, 3], [6, 5]] as const;
 
-	let mode = $state<(typeof MODES)[number]["id"]>("PROMO_PAY_X");
-	let name = $state("");
+	// Initial values only (?combo=...&nombre=...): the user reviews, sets the price and submits.
+	const prefill = untrack(() => data.prefill);
+
+	let mode = $state<(typeof MODES)[number]["id"]>(prefill?.mode ?? "PROMO_PAY_X");
+	let name = $state(prefill?.name ?? "");
 
 	// --- Estado Promo 3x2 ---
 	let promoProductId = $state("");
@@ -65,7 +69,12 @@
 	}
 
 	// --- Estado Combo ---
-	let comboItems = $state<ComboRow[]>([]);
+	let comboItems = $state<ComboRow[]>(
+		(prefill?.items ?? []).flatMap(({ productId, quantity }) => {
+			const product = findProduct(productId);
+			return product ? [{ product, quantity }] : [];
+		})
+	);
 	let comboPriceMode = $state<"FIXED" | "PERCENTAGE">("FIXED");
 	let comboDiscountPercent = $state(10);
 	let comboTotalPrice = $state(0);
@@ -195,6 +204,14 @@
 />
 
 <div class="max-w-3xl space-y-6">
+	{#if prefill && prefill.missingCount > 0}
+		<p role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+			{prefill.missingCount === 1
+				? "1 producto sugerido no se pudo cargar"
+				: `${prefill.missingCount} productos sugeridos no se pudieron cargar`} (inactivo, inexistente o con cantidad inválida). Revisá el combo antes de crearlo.
+		</p>
+	{/if}
+
 	<!-- Selector de modalidad -->
 	<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
 		{#each MODES as m (m.id)}

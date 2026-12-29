@@ -35,6 +35,7 @@
 		"empleados": "Pagos a Empleados",
 		"usuarios": "Usuarios",
 		"reportes": "Reportes",
+		"inteligencia": "Inteligencia Comercial",
 		"configuracion": "Configuración",
 		"asistente": "Asistente IA"
 	};

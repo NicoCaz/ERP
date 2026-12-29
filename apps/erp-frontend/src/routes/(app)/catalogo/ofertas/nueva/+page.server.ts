@@ -5,6 +5,7 @@ import { offersService } from '$lib/server/offers';
 import { round2 } from '$lib/utils';
 import { listPrice } from '../list-price';
 import { isPositivePrice, promoAutoName } from '$lib/offer-form';
+import { parseComboPrefill } from '$lib/combo-prefill';
 import type { PageServerLoad, Actions } from './$types';
 
 type QtyScaleInput = { productId: string; quantity: number; totalPrice: number };
@@ -40,9 +41,9 @@ const offerSchema = z
 		}
 	});
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = async ({ url }) => {
 	const { data: products } = await catalogService.getProducts({ limit: 10_000 });
-	return { products };
+	return { products, prefill: parseComboPrefill(url.searchParams, products) };
 };
 
 function offerName(base: string, productName: string, qty: number, multiple: boolean): string {

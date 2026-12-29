@@ -128,7 +128,11 @@
 				{
 					title: "Reportes",
 					url: "/reportes",
-					icon: ChartColumnIcon
+					icon: ChartColumnIcon,
+					items: [
+						{ title: "Ventas y Cajas", url: "/reportes" },
+						{ title: "Inteligencia Comercial", url: "/reportes/inteligencia" }
+					]
 				},
 				{
 					title: "Usuarios",
