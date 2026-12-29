@@ -168,6 +168,10 @@ async function load(segment: Segment, todayIso: string): Promise<CommercialInsig
 
 const cache = new Map<Segment, { day: string; at: number; ttlMs: number; value: Promise<CommercialInsights> }>();
 
+export function clearCommercialInsightsCache(): void {
+	cache.clear();
+}
+
 export function getCommercialInsights(segment: Segment = 'minorista'): Promise<CommercialInsights> {
 	const day = todayInArgentina();
 	const hit = cache.get(segment);

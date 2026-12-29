@@ -5,7 +5,7 @@ import { BusinessError, catalogService } from '$lib/server/catalog';
 import { inventoryService } from '$lib/server/inventory';
 import type { PageServerLoad, Actions } from './$types';
 
-import { productSchema, productTiers, saveProductPrices } from '../product-form';
+import { productSchema, productTiers, saveProductPrices, shouldUpdateCost } from '../product-form';
 
 const stockSchema = z.object({
 	quantity: z.coerce.number().int('Debe ser un número entero'),
@@ -20,19 +20,20 @@ export const load: PageServerLoad = async ({ params }) => {
 		reportHandledError(err);
 		redirect(303, '/catalogo/productos');
 	});
-	const [categories, tiers, currentStock] = await Promise.all([
+	const [categories, tiers, inv] = await Promise.all([
 		catalogService.getCategories(),
 		productTiers(),
-		inventoryService.getStock(id)
+		inventoryService.getByProductId(id)
 	]);
 
 	const retail = product.prices.find((p) => p.priceTierId === tiers.retail?.id);
 	const wholesale = product.prices.find((p) => p.priceTierId === tiers.wholesale?.id);
+	const currentCost = Number(inv?.avgCost ?? 0);
 
 	return {
 		product,
 		categories,
-		currentStock,
+		currentStock: inv?.quantity ?? 0,
 		values: {
 			sku: product.sku,
 			name: product.name,
@@ -40,6 +41,7 @@ export const load: PageServerLoad = async ({ params }) => {
 			unitLabel: product.unitLabel,
 			price: retail ? Number(retail.price) : 0,
 			wholesalePrice: wholesale ? Number(wholesale.price) : undefined,
+			costPrice: currentCost > 0 ? currentCost : undefined,
 			imageUrl: product.imageUrl ?? '',
 			minStock: product.minStock ?? 0
 		},
@@ -48,15 +50,23 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions: Actions = {
-	save: async ({ params, request }) => {
+	save: async ({ params, request, locals }) => {
 		const values = Object.fromEntries(await request.formData()) as Record<string, string>;
 		const parsed = productSchema.safeParse(values);
 		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 
-		const { price, wholesalePrice, imageUrl, ...productData } = parsed.data;
+		const { price, wholesalePrice, costPrice, imageUrl, ...productData } = parsed.data;
 		try {
 			await catalogService.updateProduct(params.id, { ...productData, imageUrl: imageUrl || undefined });
 			await saveProductPrices(params.id, price, wholesalePrice);
+			const currentCost = Number((await inventoryService.getByProductId(params.id))?.avgCost ?? 0);
+			if (shouldUpdateCost(costPrice, currentCost)) {
+				await inventoryService.setAvgCost(
+					params.id,
+					{ avgCost: costPrice!, reason: 'Actualización de costo desde catálogo' },
+					locals.user?.id
+				);
+			}
 		} catch (err) {
 			reportHandledError(err);
 			if (err instanceof BusinessError && err.code === 'DUPLICATE_SKU') {

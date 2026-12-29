@@ -13,7 +13,7 @@ registerHooks({
 		return next(specifier, context);
 	}
 });
-const { productSchema } = await import('./product-form.ts');
+const { productSchema, shouldUpdateCost } = await import('./product-form.ts');
 
 const base = { name: 'Fernet 750', categoryId: 'ed7ebf9c-6aff-4188-ae2f-7a631b6aebe7', unitLabel: 'unidad', minStock: '0' };
 
@@ -40,5 +40,29 @@ describe('productSchema price', () => {
 		const r = productSchema.safeParse({ ...base, price: '1500', wholesalePrice: '' });
 		assert.equal(r.success, true);
 		assert.equal(r.data?.wholesalePrice, undefined);
+	});
+});
+
+describe('productSchema costPrice', () => {
+	it('leaves a blank costPrice untouched (undefined, never $0)', () => {
+		const r = productSchema.safeParse({ ...base, price: '2000', costPrice: '' });
+		assert.equal(r.success, true);
+		assert.equal(r.data?.costPrice, undefined);
+		assert.equal(shouldUpdateCost(r.data?.costPrice, 0), false);
+	});
+
+	it('rejects a negative costPrice', () => {
+		const r = productSchema.safeParse({ ...base, price: '2000', costPrice: '-50' });
+		assert.equal(r.success, false);
+		assert.deepEqual(r.error?.flatten().fieldErrors.costPrice, ['El costo no puede ser negativo']);
+	});
+
+	it('accepts a positive costPrice and only triggers update when it changes', () => {
+		const r = productSchema.safeParse({ ...base, price: '2000', costPrice: '650.5' });
+		assert.equal(r.success, true);
+		assert.equal(r.data?.costPrice, 650.5);
+		assert.equal(shouldUpdateCost(r.data?.costPrice, 0), true);
+		assert.equal(shouldUpdateCost(r.data?.costPrice, 650.5), false);
+		assert.equal(shouldUpdateCost(0, 0), false);
 	});
 });

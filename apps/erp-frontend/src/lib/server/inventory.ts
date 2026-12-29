@@ -9,6 +9,7 @@ import { isUuid } from '$lib/checkout-guards';
 import { isSamePurchase } from '$lib/purchase';
 import { argentineDayRangeUtc } from '$lib/pos-invoicing';
 import { claimSubmitKey } from './submit-key';
+import { clearCommercialInsightsCache } from './commercial-insights';
 
 /** Supplier typed in a purchase. The invoice reader once saved its own example text: not a supplier. */
 const supplierName = (reference: string | null) => {
@@ -57,10 +58,14 @@ async function getEstimatedCost(tx: Tx, productId: string): Promise<number | nul
   return row?.cost ? Number(row.cost) : null;
 }
 
-/** Sets avgCost and logs a COST_CORRECTION movement. Run inside db.transaction. */
+/** Sets avgCost and logs a COST_CORRECTION movement. Creates Inventory at qty 0 if missing. Run inside db.transaction. */
 async function applyAvgCost(tx: Tx, productId: string, data: { avgCost: number; reason: string }, userId?: string) {
-  const inv = await get(tx, productId);
-  if (!inv) throw ProductNotInInventoryError(productId);
+  const product = await tx.query.products.findFirst({
+    where: eq(schema.products.id, productId),
+    columns: { id: true },
+  });
+  if (!product) throw ProductNotInInventoryError(productId);
+  const inv = await lockInventory(tx, productId, true);
 
   const updated = await tx
     .update(schema.inventory)
@@ -172,7 +177,9 @@ export const inventoryService = {
   },
 
   async setAvgCost(productId: string, data: { avgCost: number; reason: string }, userId?: string) {
-    return db.transaction((tx) => applyAvgCost(tx, productId, data, userId));
+    const updated = await db.transaction((tx) => applyAvgCost(tx, productId, data, userId));
+    clearCommercialInsightsCache();
+    return updated;
   },
 
   /** Receipt photo for the on-demand viewer; undefined for an unknown or malformed id. */
@@ -464,7 +471,8 @@ export const inventoryService = {
     ),
     userId?: string,
   ) {
-    return db.transaction(async (tx) => {
+    let costUpdated = false;
+    const movement = await db.transaction(async (tx) => {
       await claimSubmitKey(tx, data.submitKey);
       const inv = await lockInventory(tx, data.productId, true);
       let delta: number;
@@ -481,7 +489,7 @@ export const inventoryService = {
         .set({ quantity: inv.quantity + delta, version: inv.version + 1, updatedAt: new Date() })
         .where(eq(schema.inventory.productId, data.productId));
 
-      const [movement] = await tx
+      const [created] = await tx
         .insert(schema.stockMovements)
         .values({
           productId: data.productId,
@@ -495,10 +503,13 @@ export const inventoryService = {
 
       if (data.avgCost !== undefined && data.avgCost !== Number(inv.avgCost)) {
         await applyAvgCost(tx, data.productId, { avgCost: data.avgCost, reason: data.reference }, userId);
+        costUpdated = true;
       }
 
-      return movement;
+      return created;
     });
+    if (costUpdated) clearCommercialInsightsCache();
+    return movement;
   },
 
   /** What each product cost the last time it was bought, and from whom. */

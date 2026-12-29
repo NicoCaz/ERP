@@ -19,9 +19,18 @@ export const productSchema = z.object({
 		(v) => (v === '' ? undefined : v),
 		z.coerce.number().min(0, 'El precio no puede ser negativo').optional()
 	),
+	// vacío = no tocar el costo unitario (evita pisarlo con 0 al editar otros campos)
+	costPrice: z.preprocess(
+		(v) => (v === '' ? undefined : v),
+		z.coerce.number().min(0, 'El costo no puede ser negativo').optional()
+	),
 	imageUrl: z.string().url('Debe ser una URL válida').optional().or(z.literal('')),
 	minStock: z.coerce.number().min(0, 'El stock mínimo no puede ser negativo').default(0)
 });
+
+export function shouldUpdateCost(next: number | undefined, current: number): boolean {
+	return next !== undefined && Math.abs(next - current) > 0.001;
+}
 
 /** Lista minorista (la default, o la primera activa) y mayorista (la primera activa no-default). */
 export async function productTiers() {

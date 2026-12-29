@@ -39,8 +39,6 @@ export const actions: Actions = {
 		try {
 			const { direction, quantity = 0, ...rest } = parsed.data;
 			if (direction === 'COST') {
-				if (!(await inventoryService.getByProductId(rest.productId)))
-					return fail(400, { values, error: 'Este producto todavía no tiene stock cargado. Contalo primero en Contar Stock.' });
 				await inventoryService.setAvgCost(rest.productId, { avgCost: rest.avgCost!, reason: rest.reference }, locals.user?.id);
 				redirect(303, '/inventario');
 			}

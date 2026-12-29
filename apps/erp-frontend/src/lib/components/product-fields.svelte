@@ -16,6 +16,7 @@
 		categories,
 		skuCheck,
 		price = $bindable(values.price ?? ""),
+		costPrice = $bindable(values.costPrice ?? ""),
 		updatedAt
 	}: {
 		values: {
@@ -25,6 +26,7 @@
 			unitLabel?: string;
 			price?: Num;
 			wholesalePrice?: Num;
+			costPrice?: Num;
 			minStock?: Num;
 			imageUrl?: string | null;
 		};
@@ -32,6 +34,7 @@
 		categories: { id: string; name: string }[];
 		skuCheck: ReturnType<typeof createSkuChecker>;
 		price?: Num;
+		costPrice?: Num;
 		updatedAt?: { retail: Stamp; wholesale: Stamp };
 	} = $props();
 
@@ -132,6 +135,15 @@
 	</div>
 
 	<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+		<div class="space-y-2">
+			<Label for="costPrice">Costo Unitario ($)</Label>
+			<Input id="costPrice" name="costPrice" type="number" step="0.01" bind:value={costPrice} placeholder="Ej. 600.00" {...invalid(errors, "costPrice")} />
+			<p class="text-[0.8rem] text-muted-foreground mt-1">
+				Costo real por unidad (también sirve para producción propia como el hielo).
+			</p>
+			<FieldError {errors} name="costPrice" />
+		</div>
+
 		<div class="space-y-2">
 			<Label for="minStock">Stock Mínimo</Label>
 			<Input id="minStock" name="minStock" type="number" step="1" value={values.minStock ?? 0} placeholder="0" {...invalid(errors, "minStock")} />
