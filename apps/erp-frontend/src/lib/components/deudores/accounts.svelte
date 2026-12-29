@@ -5,21 +5,41 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Search from '@lucide/svelte/icons/search';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
+	import Printer from '@lucide/svelte/icons/printer';
+	import Receipt from '@lucide/svelte/icons/receipt';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
+	import CajaTicket from '$lib/components/caja/caja-ticket.svelte';
 	import DebtCollection from '$lib/components/caja/debt-collection.svelte';
 	import AccountForm from './account-form.svelte';
 	import type { RequestKey } from '$lib/checkout-guards';
-	import type { Debtor, DebtorDetail, ContainerBalance, DebtorAction } from '$lib/deudores';
+	import { docNumber } from '$lib/day-report';
+	import {
+		debtorEventTitle,
+		type Debtor,
+		type DebtorDetail,
+		type DebtorOrder,
+		type ContainerBalance,
+		type DebtorAction
+	} from '$lib/deudores';
 	import { formatDate, formatDateTime, formatMoney } from '$lib/format-price';
 	import { todayInArgentina } from '$lib/pos-invoicing';
 	import { debtorService, accountGroups, containerStatus, isOverdue, type Register } from '$lib/services/deudores.service';
 
 	let {
-		register, revision = 0, saving = $bindable(false), requestKey = $bindable(null), collectionKey = $bindable(null)
+		register,
+		revision = 0,
+		initialSelected = '',
+		onviewticket,
+		saving = $bindable(false),
+		requestKey = $bindable(null),
+		collectionKey = $bindable(null)
 	}: {
 		register?: Register;
 		revision?: number;
+		initialSelected?: string;
+		onviewticket?: (order: DebtorOrder, autoPrint: boolean, clientId: string) => void;
 		saving?: boolean;
 		requestKey?: RequestKey | null;
 		collectionKey?: RequestKey | null;
@@ -29,7 +49,16 @@
 	let clients = $state<Debtor[]>([]);
 	let selected = $state('');
 	let detail = $state<DebtorDetail | null>(null);
+	let activeTicket = $state<DebtorOrder | null>(null);
 	let filter = $state('');
+
+	let appliedInitial = '';
+	$effect.pre(() => {
+		if (initialSelected && initialSelected !== appliedInitial) {
+			appliedInitial = initialSelected;
+			selected = initialSelected;
+		}
+	});
 	let loading = $state(true);
 	let error = $state('');
 	let confirmation = $state('');
@@ -73,6 +102,7 @@
 
 	async function showAccount(id = '', message = '') {
 		action = null;
+		activeTicket = null;
 		detail = null;
 		selected = id;
 		confirmation = message;
@@ -80,6 +110,18 @@
 		await tick();
 		if (id) heading?.focus();
 		else search?.focus();
+	}
+
+	async function openTicket(order: DebtorOrder, autoPrint: boolean) {
+		if (onviewticket && detail) {
+			onviewticket(order, autoPrint, detail.client.id);
+			return;
+		}
+		activeTicket = order;
+		if (autoPrint) {
+			await tick();
+			window.print();
+		}
 	}
 
 	function containerText(item: ContainerBalance) {
@@ -115,8 +157,63 @@
 	{/if}
 {/snippet}
 
+<svelte:window onkeydown={(e) => {
+	if (activeTicket && e.key === 'Escape') {
+		e.preventDefault();
+		activeTicket = null;
+	}
+}} />
+
 <div class="space-y-4 text-sm">
-	{#if selected || action === 'CREATE'}
+	{#if activeTicket && detail}
+		<div class="mx-auto max-w-sm space-y-3 print:m-0 print:max-w-none print:space-y-0">
+			<div class="flex flex-wrap items-center justify-between gap-2 print:hidden">
+				<Button variant="ghost" size="sm" onclick={() => activeTicket = null}>
+					<ArrowLeft /> Volver a la cuenta
+				</Button>
+				<div class="flex flex-wrap gap-2">
+					<Button size="sm" onclick={() => window.print()}>
+						<Printer /> Imprimir ticket
+					</Button>
+					{#if !register}
+						<Button variant="outline" size="sm" href="/ventas/pedidos/{activeTicket.id}">
+							<ExternalLink /> Ver pedido
+						</Button>
+					{/if}
+				</div>
+			</div>
+			<CajaTicket
+				settings={detail.settings}
+				label={activeTicket.channel === 'DISTRIBUIDORA' ? 'Pedido' : 'Ticket'}
+				doc={activeTicket}
+			>
+				{#if activeTicket.payments.some((p) => p.method === 'ACCOUNT' || Number(p.surcharge) > 0)}
+					<div class="mt-1 flex justify-between text-sm font-bold">
+						<span>TOTAL COBRADO</span>
+						<span>{formatMoney(activeTicket.payments.reduce((s, p) => p.method === 'ACCOUNT' ? s : s + Number(p.amount), 0))}</span>
+					</div>
+				{/if}
+				{#if activeTicket.invoice?.status === 'ISSUED'}
+					<div class="mt-4 border-t border-dashed pt-2 text-center text-[10px] text-gray-500">
+						<p class="font-bold text-gray-700">Factura C {docNumber(activeTicket.invoice)}</p>
+						<p>CAE {activeTicket.invoice.cae}</p>
+						{#if activeTicket.invoice.isMock}
+							<p class="mt-1 font-bold text-amber-600">COMPROBANTE SIMULADO — SIN VALIDEZ FISCAL</p>
+						{/if}
+					</div>
+				{:else if activeTicket.invoice}
+					<p class="mt-4 text-center text-[10px] font-bold text-red-600">
+						Comprobante pendiente — no se pudo emitir
+					</p>
+				{:else}
+					<p class="mt-4 text-center text-[10px] text-gray-400">Documento no fiscal</p>
+				{/if}
+				{#if detail.settings.ticketFooter}
+					<p class="mt-1 text-center text-[10px] text-gray-400">{detail.settings.ticketFooter}</p>
+				{/if}
+			</CajaTicket>
+		</div>
+	{:else if selected || action === 'CREATE'}
 		<Button variant="ghost" disabled={saving} onclick={() => showAccount()}><ArrowLeft /> Volver al listado</Button>
 		{#if confirmation && !action && !collecting}<p role="status" class="rounded-lg bg-emerald-50 p-3 font-medium text-emerald-800">{confirmation}</p>{/if}
 		{#if selected}
@@ -173,21 +270,58 @@
 			<h3 class="font-semibold">Historial de movimientos</h3>
 			<ul class="divide-y rounded-xl border bg-card">
 				{#each detail.history as event (event.id)}
-					<li class="flex flex-wrap justify-between gap-2 p-3">
-						<div class="min-w-0">
-							<p class="font-medium wrap-anywhere">{event.note || 'Movimiento de cuenta'}</p>
-							<p class="text-xs text-muted-foreground">
-								{formatDateTime(event.createdAt)}{event.operator ? ' · ' + event.operator : ''}{event.cajaNumber ? ' · Caja ' + event.cajaNumber : ''}
-							</p>
+					{@const order = event.order}
+					{@const partialCharge = order && Math.abs(Math.abs(event.amount) - Number(order.total)) > 0.01}
+					<li class="space-y-2 p-3">
+						<div class="flex flex-wrap justify-between gap-2">
+							<div class="min-w-0">
+								<p class="flex flex-wrap items-center gap-1.5 font-medium wrap-anywhere">
+									<span>{debtorEventTitle(event)}</span>
+									{#if order?.status === 'CANCELLED'}
+										<span class="rounded bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-800">Anulado</span>
+									{/if}
+								</p>
+								<p class="text-xs text-muted-foreground">
+									{formatDateTime(event.createdAt)}{event.operator ? ' · ' + event.operator : ''}{event.cajaNumber ? ' · Caja ' + event.cajaNumber : ''}{partialCharge ? ' · Total ticket ' + formatMoney(order.total) : ''}
+								</p>
+							</div>
+							<div class="text-right font-semibold tabular-nums">
+								{#if event.amount}
+									<p class={event.amount < 0 ? 'text-emerald-700' : ''}>{event.amount > 0 ? '+' : '−'}{formatMoney(Math.abs(event.amount))}</p>
+								{/if}
+								{#if event.container}
+									<p>{containerText(event.container)} {event.container.quantity > 0 ? '+' : ''}{event.container.quantity}</p>
+								{/if}
+							</div>
 						</div>
-						<div class="text-right font-semibold tabular-nums">
-							{#if event.amount}
-								<p class={event.amount < 0 ? 'text-emerald-700' : ''}>{event.amount > 0 ? '+' : '−'}{formatMoney(Math.abs(event.amount))}</p>
+						{#if order}
+							{#if order.items.length > 0}
+								<ul class="space-y-0.5 border-t border-dashed pt-2 text-xs text-muted-foreground">
+									{#each order.items as item (item.id)}
+										<li class="flex justify-between gap-3">
+											<span class="min-w-0 wrap-anywhere">
+												<span class="font-medium text-foreground">{item.quantity}×</span>
+												{item.description || item.product?.name || 'Producto'}
+											</span>
+											<span class="shrink-0 tabular-nums">{formatMoney(item.subtotal)}</span>
+										</li>
+									{/each}
+								</ul>
 							{/if}
-							{#if event.container}
-								<p>{containerText(event.container)} {event.container.quantity > 0 ? '+' : ''}{event.container.quantity}</p>
-							{/if}
-						</div>
+							<div class="flex flex-wrap items-center gap-2 pt-0.5">
+								<Button variant="outline" size="xs" onclick={() => openTicket(order, false)}>
+									<Receipt /> Ver ticket
+								</Button>
+								<Button variant="outline" size="xs" onclick={() => openTicket(order, true)}>
+									<Printer /> Reimprimir
+								</Button>
+								{#if !register}
+									<Button variant="ghost" size="xs" href="/ventas/pedidos/{order.id}">
+										<ExternalLink /> Ver pedido
+									</Button>
+								{/if}
+							</div>
+						{/if}
 					</li>
 				{:else}
 					<li class="p-5 text-center text-muted-foreground">Sin movimientos.</li>

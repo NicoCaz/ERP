@@ -7,7 +7,16 @@ import { isUniqueConstraintViolation } from '$lib/cash-session-guards';
 import { isUuid } from '$lib/checkout-guards';
 import { CONSUMIDOR_FINAL_CUIT, isEligibleDebtClient } from '$lib/pos-debt';
 import { round2 } from '$lib/utils';
-import type { ContainerBalance, ContainerKind, Debtor, DebtorAction, DebtorDetail, DebtorEvent } from '$lib/deudores';
+import {
+  serializeDebtorOrder,
+  type ContainerBalance,
+  type ContainerKind,
+  type Debtor,
+  type DebtorAction,
+  type DebtorDetail,
+  type DebtorEvent,
+  type DebtorTicketSettings,
+} from '$lib/deudores';
 import { fingerprintOf, ledgerEntryOf, statusNote } from './deudores-rules';
 
 export type Register = { sessionId: string; cajaNumber: number };
@@ -261,16 +270,60 @@ export const debtorService = {
     if (!row) throw ClientNotFoundError();
     const [client] = await withContainers([row]);
 
-    const [money, containers] = await Promise.all([
+    const [money, containers, settingsRow] = await Promise.all([
       db.query.accountTransactions.findMany({
         where: eq(schema.accountTransactions.clientId, clientId),
-        with: { user: { columns: { username: true } }, cashSession: { columns: { cajaNumber: true } } },
+        with: {
+          user: { columns: { username: true } },
+          cashSession: { columns: { cajaNumber: true } },
+          order: {
+            columns: { id: true, orderNumber: true, total: true, channel: true, status: true, createdAt: true },
+            with: {
+              items: {
+                columns: {
+                  id: true,
+                  productId: true,
+                  quantity: true,
+                  listPrice: true,
+                  unitPrice: true,
+                  unitSurcharge: true,
+                  surchargeReason: true,
+                  subtotal: true,
+                  description: true,
+                },
+                with: { product: { columns: { name: true, sku: true, barcode: true } } },
+              },
+              payments: { columns: { id: true, method: true, amount: true, surcharge: true } },
+              invoices: {
+                columns: {
+                  id: true,
+                  status: true,
+                  puntoDeVenta: true,
+                  numero: true,
+                  cae: true,
+                  caeVto: true,
+                  isMock: true,
+                  arcaErrorMsg: true,
+                },
+              },
+            },
+          },
+        },
       }),
       db.query.containerMovements.findMany({
         where: eq(schema.containerMovements.clientId, clientId),
         with: { user: { columns: { username: true } }, cashSession: { columns: { cajaNumber: true } } },
       }),
+      db.query.settings.findFirst({
+        columns: { businessName: true, address: true, phone: true, ticketFooter: true },
+      }),
     ]);
+    const settings: DebtorTicketSettings = {
+      businessName: settingsRow?.businessName ?? 'Sede de Bebidas',
+      address: settingsRow?.address ?? null,
+      phone: settingsRow?.phone ?? null,
+      ticketFooter: settingsRow?.ticketFooter ?? null,
+    };
     const events: Array<DebtorEvent & { at: number }> = [
       ...money.map((t) => ({
         id: t.id,
@@ -281,6 +334,7 @@ export const debtorService = {
         note: t.description ?? '',
         amount: round2(Number(t.amount)),
         container: null,
+        order: t.order ? serializeDebtorOrder(t.order, client.name) : null,
       })),
       ...containers.map((m) => ({
         id: m.id,
@@ -291,10 +345,11 @@ export const debtorService = {
         note: m.note,
         amount: 0,
         container: { kind: m.kind as ContainerKind, label: m.label, quantity: m.quantity },
+        order: null,
       })),
     ];
     events.sort((x, y) => y.at - x.at);
-    return { client, history: events.map(({ at: _at, ...e }) => e) };
+    return { client, settings, history: events.map(({ at: _at, ...e }) => e) };
   },
 
   /**

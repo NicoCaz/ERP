@@ -21,6 +21,7 @@
 	import CajaTicket from '$lib/components/caja/caja-ticket.svelte';
 	import DebtClientPicker from '$lib/components/caja/debt-client.svelte';
 	import Accounts from '$lib/components/deudores/accounts.svelte';
+	import type { DebtorOrder } from '$lib/deudores';
 	import BookUserIcon from '@lucide/svelte/icons/book-user';
 	import type { Register } from '$lib/services/deudores.service';
 	import DebtCollection from '$lib/components/caja/debt-collection.svelte';
@@ -191,6 +192,8 @@
 	let newPrice = $state('');
 	let reason = $state('');
 	let accounts = $state<Register | null>(null);
+	let accountsInitialClient = $state('');
+	let returnToDebtor = $state<{ register: Register; clientId: string } | null>(null);
 	let accountSaving = $state(false);
 	let accountKey = $state<RequestKey | null>(null);
 	let collection = $state<Register | null>(null);
@@ -611,7 +614,26 @@
 		} finally { isSaving = false; }
 	}
 
-	function closeTicketAndReset() { showTicket = false; lastSale = null; focusSearch(); }
+	function openDebtorTicket(order: DebtorOrder, autoPrint: boolean, clientId: string) {
+		returnToDebtor = accounts ? { register: accounts, clientId } : null;
+		accounts = null;
+		lastSale = order;
+		lastCashReceived = 0;
+		showTicket = true;
+		if (autoPrint) setTimeout(() => window.print(), 100);
+	}
+
+	function closeTicketAndReset() {
+		showTicket = false;
+		lastSale = null;
+		if (returnToDebtor) {
+			accountsInitialClient = returnToDebtor.clientId;
+			accounts = returnToDebtor.register;
+			returnToDebtor = null;
+			return;
+		}
+		focusSearch();
+	}
 
 	// --- Keyboard shortcuts ---
 	function handleGlobalKeydown(e: KeyboardEvent) {
@@ -722,10 +744,10 @@
 					Imprimir
 				</button>
 				<button onclick={closeTicketAndReset} class="flex-1 rounded-lg bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">
-					Siguiente (Enter)
+					{returnToDebtor ? 'Volver a deudor (Enter)' : 'Siguiente (Enter)'}
 				</button>
 			</div>
-			<CajaTicket {settings} label="Ticket" doc={lastSale}>
+			<CajaTicket {settings} label={lastSale.channel === 'DISTRIBUIDORA' ? 'Pedido' : 'Ticket'} doc={lastSale}>
 				{#if lastSale.payments.some((p) => p.method === 'ACCOUNT' || Number(p.surcharge) > 0)}
 					<div class="flex justify-between text-sm font-bold mt-1">
 						<span>TOTAL COBRADO</span><span>{formatMoney(lastSale.payments.reduce((s, p) => p.method === 'ACCOUNT' ? s : s + Number(p.amount), 0))}</span>
@@ -761,7 +783,7 @@
 					Imprimir
 				</button>
 				<button onclick={closeTicketAndReset} class="flex-1 rounded-lg bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 transition-colors shadow-xs">
-					Siguiente (Enter)
+					{returnToDebtor ? 'Volver a deudor (Enter)' : 'Siguiente (Enter)'}
 				</button>
 			</div>
 		</div>
@@ -811,7 +833,7 @@
 						<button disabled={consultarPrecio} onclick={() => { portionAmount = ''; portion = sku; }}
 							class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-blue-700 hover:bg-blue-100 disabled:opacity-40">+ {portions[sku]}</button>
 					{/each}
-					<button onclick={() => accounts = { sessionId: session.id, cajaNumber: data.cajaNumber || 1 }}
+					<button onclick={() => { accountsInitialClient = ''; accounts = { sessionId: session.id, cajaNumber: data.cajaNumber || 1 }; }}
 						class="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-white hover:bg-blue-800">
 						<BookUserIcon class="size-4" /> Deudores
 					</button>
@@ -1115,7 +1137,7 @@
 				<Dialog.Description class="mb-4 text-sm text-muted-foreground">
 					Caja {accounts.cajaNumber} · La venta en curso se conserva.
 				</Dialog.Description>
-				<Accounts register={accounts} bind:saving={accountSaving} bind:requestKey={accountKey} bind:collectionKey />
+				<Accounts register={accounts} initialSelected={accountsInitialClient} onviewticket={openDebtorTicket} bind:saving={accountSaving} bind:requestKey={accountKey} bind:collectionKey />
 			</Dialog.Content>
 		</Dialog.Root>
 	{/if}

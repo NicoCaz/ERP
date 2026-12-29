@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Debtor } from '../deudores.ts';
+import { debtorEventTitle, serializeDebtorOrder, type Debtor } from '../deudores.ts';
 import { accountGroups, containerStatus, debtorService } from './deudores.service.ts';
 
 test('dashboard separates overdue collectible debt, credits and bad debt in whole cents', () => {
@@ -57,4 +57,42 @@ test('admin corrections use the admin endpoint without cash and propagate server
 	assert.equal(url, '/api/deudores');
 	assert.equal(options?.method, 'POST');
 	assert.deepEqual(JSON.parse(String(options?.body)), action);
+});
+
+test('debtorEventTitle formats ticket/order numbers cleanly and preserves custom notes', () => {
+	const localOrder = serializeDebtorOrder({
+		id: 'ord-1',
+		orderNumber: 4028,
+		total: '7700.00',
+		channel: 'LOCAL',
+		status: 'CONFIRMED',
+		createdAt: new Date('2026-12-29T18:00:00.000Z'),
+		items: [{
+			id: 'it-1',
+			productId: 'p-1',
+			quantity: 3,
+			listPrice: '2000.00',
+			unitPrice: '2000.00',
+			unitSurcharge: '0',
+			surchargeReason: null,
+			subtotal: '6000.00',
+			description: null,
+			product: { name: 'CIGARRILLOS BOLD', sku: null, barcode: null }
+		}],
+		payments: [{ id: 'pay-1', method: 'ACCOUNT', amount: '7700.00', surcharge: '0' }],
+		invoices: [
+			{ id: 'inv-err', status: 'ERROR', puntoDeVenta: 1, numero: null, cae: null, caeVto: null, isMock: true, arcaErrorMsg: 'timeout' },
+			{ id: 'inv-ok', status: 'ISSUED', puntoDeVenta: 1, numero: 55, cae: '123456', caeVto: new Date('2027-01-08T00:00:00.000Z'), isMock: false, arcaErrorMsg: null }
+		]
+	}, 'victor');
+
+	assert.equal(localOrder.client?.name, 'victor');
+	assert.equal(localOrder.createdAt, '2026-12-29T18:00:00.000Z');
+	assert.equal(localOrder.invoice?.id, 'inv-ok');
+	assert.equal(localOrder.invoice?.caeVto, '2027-01-08T00:00:00.000Z');
+	assert.equal(debtorEventTitle({ note: 'Cargo por pedido', order: localOrder }), 'Ticket #4028');
+	assert.equal(debtorEventTitle({ note: 'Anulación', order: localOrder }), 'Anulación · Ticket #4028');
+	assert.equal(debtorEventTitle({ note: 'Cargo por pedido', order: { ...localOrder, channel: 'DISTRIBUIDORA' } }), 'Pedido #4028');
+	assert.equal(debtorEventTitle({ note: 'Saldo inicial', order: null }), 'Saldo inicial');
+	assert.equal(debtorEventTitle({ note: '', order: null }), 'Movimiento de cuenta');
 });
