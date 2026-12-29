@@ -33,8 +33,9 @@
 	};
 
 	const values = $derived(form?.values ?? data.values);
-	let price = $derived(values.price);
-	let costPrice = $derived(values.costPrice);
+	// Never undefined: ProductFields declares $bindable fallbacks for both fields.
+	let price = $derived(values.price ?? "");
+	let costPrice = $derived(values.costPrice ?? "");
 	const skuCheck = createSkuChecker(() => data.product.id);
 
 	const currentStock = $derived(

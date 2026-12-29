@@ -5,7 +5,7 @@ import { BusinessError, catalogService } from '$lib/server/catalog';
 import { inventoryService } from '$lib/server/inventory';
 import type { PageServerLoad, Actions } from './$types';
 
-import { productSchema, productTiers, saveProductPrices, shouldUpdateCost } from '../product-form';
+import { costFieldValue, productSchema, productTiers, saveProductPrices, shouldUpdateCost } from '../product-form';
 
 const stockSchema = z.object({
 	quantity: z.coerce.number().int('Debe ser un número entero'),
@@ -28,7 +28,6 @@ export const load: PageServerLoad = async ({ params }) => {
 
 	const retail = product.prices.find((p) => p.priceTierId === tiers.retail?.id);
 	const wholesale = product.prices.find((p) => p.priceTierId === tiers.wholesale?.id);
-	const currentCost = Number(inv?.avgCost ?? 0);
 
 	return {
 		product,
@@ -41,7 +40,7 @@ export const load: PageServerLoad = async ({ params }) => {
 			unitLabel: product.unitLabel,
 			price: retail ? Number(retail.price) : 0,
 			wholesalePrice: wholesale ? Number(wholesale.price) : undefined,
-			costPrice: currentCost > 0 ? currentCost : undefined,
+			costPrice: costFieldValue(inv?.avgCost),
 			imageUrl: product.imageUrl ?? '',
 			minStock: product.minStock ?? 0
 		},

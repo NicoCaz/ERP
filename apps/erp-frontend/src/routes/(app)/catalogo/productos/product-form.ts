@@ -32,6 +32,12 @@ export function shouldUpdateCost(next: number | undefined, current: number): boo
 	return next !== undefined && Math.abs(next - current) > 0.001;
 }
 
+/** Never undefined: ProductFields binds costPrice with a $bindable fallback (Svelte 5 throws props_invalid_value on undefined). */
+export function costFieldValue(avgCost: string | number | null | undefined): number | '' {
+	const n = Number(avgCost ?? 0);
+	return n > 0 ? n : '';
+}
+
 /** Lista minorista (la default, o la primera activa) y mayorista (la primera activa no-default). */
 export async function productTiers() {
 	const tiers = await catalogService.getPriceTiers();

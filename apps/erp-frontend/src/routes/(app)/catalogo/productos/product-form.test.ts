@@ -13,7 +13,7 @@ registerHooks({
 		return next(specifier, context);
 	}
 });
-const { productSchema, shouldUpdateCost } = await import('./product-form.ts');
+const { productSchema, shouldUpdateCost, costFieldValue } = await import('./product-form.ts');
 
 const base = { name: 'Fernet 750', categoryId: 'ed7ebf9c-6aff-4188-ae2f-7a631b6aebe7', unitLabel: 'unidad', minStock: '0' };
 
@@ -64,5 +64,12 @@ describe('productSchema costPrice', () => {
 		assert.equal(shouldUpdateCost(r.data?.costPrice, 0), true);
 		assert.equal(shouldUpdateCost(r.data?.costPrice, 650.5), false);
 		assert.equal(shouldUpdateCost(0, 0), false);
+	});
+
+	it('never yields undefined for bound costPrice field (avoids Svelte 5 props_invalid_value)', () => {
+		assert.equal(costFieldValue(0), '');
+		assert.equal(costFieldValue(null), '');
+		assert.equal(costFieldValue(undefined), '');
+		assert.equal(costFieldValue(650.5), 650.5);
 	});
 });
