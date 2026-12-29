@@ -66,20 +66,87 @@ export type ProductTimeLift = {
 	avgHour: string; // 'HH:MM'
 };
 
-export type InvisibleCombo = {
-	productIds: string[];
-	names: string[];
-	/** Product whose buyers show the reported `confidencePct` of adding the companion(s). */
-	anchorName: string;
-	companionNames: string[];
-	orders: number;
-	distinctDays: number;
-	supportPct: number;
-	confidencePct: number; // best directional P(B|A) for pairs, or min-item conditional for triplets
-	lift: number;
-	suggestedName: string;
-	isCounterPrompt: boolean;
-	promptNote?: string;
+export type BusinessPulse = {
+	last7d: { revenue: number; orders: number; retailRevenue: number; wholesaleRevenue: number };
+	prev7d: { revenue: number; orders: number };
+	revenueDeltaPct: number | null;
+	ordersDeltaPct: number | null;
+	retailSharePct: number;
+	wholesaleSharePct: number;
+	month30d: {
+		revenue: number;
+		knownCostRevenue: number;
+		knownGrossProfit: number;
+		knownMarginPct: number | null;
+		operatingExpenses: number; // excludes SUPPLIERS (COGS) to prevent double-counting
+		supplierExpenses: number;
+		estimatedNetOperating: number; // knownGrossProfit - operatingExpenses
+	};
+};
+
+export type ZeroCostProduct = {
+	productId: string;
+	name: string;
+	revenue: number;
+	units: number;
+};
+
+export type LowMarginProduct = {
+	productId: string;
+	name: string;
+	revenue: number;
+	profit: number;
+	marginPct: number;
+	units: number;
+};
+
+export type MarginLeaks = {
+	totalRevenue: number;
+	knownCostRevenue: number;
+	zeroCostRevenue: number;
+	ajusteRevenue: number;
+	knownSharePct: number;
+	zeroCostSharePct: number;
+	ajusteSharePct: number;
+	blindRevenue: number;
+	blindSharePct: number;
+	zeroCostProducts: ZeroCostProduct[]; // top 5 with current Inventory.avgCost <= 0
+	lowMarginProducts: LowMarginProduct[]; // top 5 with known cost and margin < 10%
+};
+
+export type CategoryProfit = {
+	category: string;
+	revenue: number;
+	knownRevenue: number;
+	grossProfit: number;
+	marginPct: number | null;
+};
+
+export type CajaHealthRow = {
+	key: string;
+	label: string;
+	turns: number;
+	exactTurns: number;
+	shortTurns: number;
+	overTurns: number;
+	netDiff: number;
+};
+
+export type CashHealth = {
+	totalTurns: number;
+	exactTurns: number;
+	shortTurns: number;
+	overTurns: number;
+	netDiff: number;
+	cajas: CajaHealthRow[];
+};
+
+export type BusinessHealth = {
+	windowDays: number;
+	pulse: BusinessPulse;
+	leaks: MarginLeaks;
+	categories: CategoryProfit[];
+	cash: CashHealth;
 };
 
 export type CommercialInsights = {
@@ -96,7 +163,7 @@ export type CommercialInsights = {
 	};
 	alerts: OperationalAlert[]; // max 3
 	week: DayProjection[]; // D+1..D+7 (ART)
-	combos: InvisibleCombo[];
+	health: BusinessHealth;
 	patterns: {
 		dow: { dow: number; medianOrders: number; medianRevenue: number; days: number }[];
 		hours: { hour: number; avgOrders: number; avgRevenue: number }[]; // hours 9..23
@@ -110,7 +177,16 @@ export type CommercialInsights = {
 	};
 };
 
-export type ModelItem = { productId: string; name: string; categoryName: string };
+export type ModelItem = {
+	productId: string;
+	name: string;
+	categoryName: string;
+	sku?: string | null;
+	qty?: number;
+	unitPrice?: number;
+	unitCost?: number;
+	subtotal?: number;
+};
 export type ModelOrder = {
 	date: string; // ART 'YYYY-MM-DD'
 	hour: number; // ART
@@ -119,19 +195,26 @@ export type ModelOrder = {
 	isDefaultTier: boolean;
 	items: ModelItem[];
 };
-export type Basket = { date: string; total: number; productIds: string[] };
-export type CatalogProduct = { id: string; name: string; categoryName: string; isActive: boolean };
-export type ComboOffer = { productIds: string[] };
+export type ExpenseEntry = { date: string; category: string; amount: number };
+export type ClosedSessionInput = {
+	channel: string;
+	cajaNumber: number;
+	openingCash: number;
+	closingCash: number;
+	cashSales: number;
+	debtCollected: number;
+	withdrawn: number;
+};
 
 export type InsightsInput = {
 	segment: Segment;
 	todayIso: string; // ART
 	generatedAt: string;
 	orders: ModelOrder[];
-	baskets: Basket[]; // retail only
-	products: CatalogProduct[];
-	comboOffers: ComboOffer[]; // active offers of type COMBO
 	weather: WeatherResult;
+	expenses?: ExpenseEntry[];
+	closedSessions?: ClosedSessionInput[];
+	currentAvgCosts?: Record<string, number>; // productId -> Inventory.avgCost
 };
 
 export const FULL_POS_START = '2026-12-05'; // earlier days were partial POS adoption
@@ -365,89 +448,198 @@ function drinkShift(orders: ModelOrder[], hourly: HourlyWeather): DrinkShiftItem
 	});
 }
 
-const isIce = (name: string) => /\bhielo\b/.test(norm(name));
-const isBundle = (name: string) => /^(combo|promo)\s/.test(norm(name));
-const nameTokens = (name: string) =>
-	norm(name)
-		.split(/[^a-z]+/)
-		.filter((t) => t.length >= 4);
-const setKey = (ids: string[]) => [...ids].sort().join('|');
+export function buildBusinessHealth(params: {
+	todayIso: string;
+	orders: ModelOrder[];
+	expenses: ExpenseEntry[];
+	closedSessions: ClosedSessionInput[];
+	currentAvgCosts: Record<string, number>;
+}): BusinessHealth {
+	const { todayIso, orders, expenses, closedSessions, currentAvgCosts } = params;
+	const windowDays = 30;
+	const since30 = addDays(todayIso, -windowDays);
+	const last7Start = addDays(todayIso, -7);
+	const prev7Start = addDays(todayIso, -14);
 
-export function mineCombos(baskets: Basket[], products: CatalogProduct[], comboOffers: ComboOffer[]): InvisibleCombo[] {
-	const byId = new Map(products.map((p) => [p.id, p]));
-	const itemCount = new Map<string, number>();
-	const sets = new Map<string, { ids: string[]; orders: number; dates: Set<string> }>();
-	let total = 0;
+	// 1. Weekly pulse: 7 complete days [today-7..today-1] vs [today-14..today-8]
+	let l7Rev = 0, l7Ord = 0, l7Ret = 0, l7May = 0;
+	let p7Rev = 0, p7Ord = 0;
+	for (const o of orders) {
+		if (o.date >= last7Start && o.date < todayIso) {
+			l7Rev += o.total;
+			l7Ord++;
+			if (o.isDefaultTier) l7Ret += o.total;
+			else l7May += o.total;
+		} else if (o.date >= prev7Start && o.date < last7Start) {
+			p7Rev += o.total;
+			p7Ord++;
+		}
+	}
 
-	for (const basket of baskets) {
-		if (basket.total <= 10) continue;
-		const distinct = [...new Set(basket.productIds)].filter((id) => {
-			const p = byId.get(id);
-			return p && p.categoryName !== 'Sistema';
-		});
-		if (distinct.length < 2 || distinct.length > 10) continue;
-		total++;
-		const ids = distinct.filter((id) => !isBundle(byId.get(id)!.name)).sort();
-		for (const id of ids) itemCount.set(id, (itemCount.get(id) ?? 0) + 1);
-		const add = (combo: string[]) => {
-			const key = combo.join('|');
-			let s = sets.get(key);
-			if (!s) sets.set(key, (s = { ids: combo, orders: 0, dates: new Set() }));
-			s.orders++;
-			s.dates.add(basket.date);
-		};
-		for (let a = 0; a < ids.length; a++)
-			for (let b = a + 1; b < ids.length; b++) {
-				add([ids[a], ids[b]]);
-				for (let c = b + 1; c < ids.length; c++) add([ids[a], ids[b], ids[c]]);
+	// 2. Last 30 days (including today): revenue, margins, leaks, categories
+	let totalRev = 0, knownRev = 0, zeroRev = 0, ajusteRev = 0, knownProfit = 0;
+	const byZeroProd = new Map<string, ZeroCostProduct>();
+	const byKnownProd = new Map<string, { productId: string; name: string; revenue: number; profit: number; units: number }>();
+	const byCat = new Map<string, { revenue: number; knownRevenue: number; grossProfit: number }>();
+
+	for (const o of orders) {
+		if (o.date < since30 || o.date > todayIso) continue;
+		for (const it of o.items) {
+			const sub = it.subtotal ?? 0;
+			if (sub <= 0) continue;
+			totalRev += sub;
+			const isAjuste = it.sku === 'MONTO-AJUSTE' || it.categoryName === 'Sistema';
+			if (isAjuste) {
+				ajusteRev += sub;
+				continue;
 			}
+			const qty = it.qty ?? 1;
+			const uc = it.unitCost ?? 0;
+			const up = it.unitPrice ?? (qty > 0 ? sub / qty : 0);
+
+			let cat = byCat.get(it.categoryName);
+			if (!cat) byCat.set(it.categoryName, (cat = { revenue: 0, knownRevenue: 0, grossProfit: 0 }));
+			cat.revenue += sub;
+
+			if (uc > 0) {
+				const profit = (up - uc) * qty;
+				knownRev += sub;
+				knownProfit += profit;
+				cat.knownRevenue += sub;
+				cat.grossProfit += profit;
+
+				let kp = byKnownProd.get(it.productId);
+				if (!kp) byKnownProd.set(it.productId, (kp = { productId: it.productId, name: it.name, revenue: 0, profit: 0, units: 0 }));
+				kp.revenue += sub;
+				kp.profit += profit;
+				kp.units += qty;
+			} else {
+				zeroRev += sub;
+			}
+
+			// Actionable zero-cost list checks CURRENT catalog cost so already-fixed items don't nag.
+			if ((currentAvgCosts[it.productId] ?? 0) <= 0) {
+				let zp = byZeroProd.get(it.productId);
+				if (!zp) byZeroProd.set(it.productId, (zp = { productId: it.productId, name: it.name, revenue: 0, units: 0 }));
+				zp.revenue += sub;
+				zp.units += qty;
+			}
+		}
 	}
 
-	const covered = new Set(comboOffers.map((o) => setKey([...new Set(o.productIds)])));
-	// Existing bundles that include ice, either as an offer or as a COMBO/PROMO product.
-	const icedOffers = comboOffers.filter((o) => o.productIds.some((id) => isIce(byId.get(id)?.name ?? '')));
-	const icedProducts = products
-		.filter((p) => p.isActive && isBundle(p.name) && isIce(p.name))
-		.map((p) => new Set(nameTokens(p.name)));
-
-	const combos: (InvisibleCombo & { score: number })[] = [];
-	for (const [key, s] of sets) {
-		const pair = s.ids.length === 2;
-		if (s.orders < (pair ? 8 : 5) || s.dates.size < 3 || covered.has(key)) continue;
-		const counts = s.ids.map((id) => itemCount.get(id)!);
-		const lift = s.orders / total / counts.reduce((acc, c) => acc * (c / total), 1);
-		if (lift < (pair ? 2 : 10)) continue;
-		const names = s.ids.map((id) => byId.get(id)!.name);
-		const anchorIdx = pair
-			? counts.indexOf(Math.min(...counts))
-			: counts.indexOf(Math.max(...counts));
-		const anchorName = names[anchorIdx];
-		const companionNames = names.filter((_, i) => i !== anchorIdx);
-		const isCounterPrompt =
-			!names.some(isIce) &&
-			(icedOffers.some((o) => s.ids.every((id) => o.productIds.includes(id))) ||
-				icedProducts.some((tokens) => names.every((n) => nameTokens(n).some((t) => tokens.has(t)))));
-		combos.push({
-			productIds: s.ids,
-			names,
-			anchorName,
-			companionNames,
-			orders: s.orders,
-			distinctDays: s.dates.size,
-			supportPct: round1((s.orders / total) * 100),
-			// pairs: best direction; triplets: weakest single-item conditional
-			confidencePct: round1((s.orders / counts[anchorIdx]) * 100),
-			lift: round1(lift),
-			suggestedName: `Combo ${names.join(' + ')}`,
-			isCounterPrompt,
-			...(isCounterPrompt ? { promptNote: 'Ofrecer bolsa de hielo en caja' } : {}),
-			score: s.orders * Math.log2(lift)
-		});
+	let operatingExpenses = 0;
+	let supplierExpenses = 0;
+	for (const e of expenses) {
+		if (e.date < since30 || e.date > todayIso) continue;
+		// SUPPLIERS = merchandise purchases (COGS), excluded from operating expenses to avoid double counting.
+		if (e.category === 'SUPPLIERS') supplierExpenses += e.amount;
+		else operatingExpenses += e.amount;
 	}
-	return combos
-		.sort((a, b) => b.score - a.score)
-		.slice(0, 12)
-		.map(({ score: _score, ...combo }) => combo);
+
+	const share = (part: number, whole: number) => (whole > 0 ? round1((part / whole) * 100) : 0);
+	const pctDelta = (cur: number, prev: number) => (prev > 0 ? round1(((cur - prev) / prev) * 100) : null);
+
+	const zeroCostProducts = [...byZeroProd.values()]
+		.sort((a, b) => b.revenue - a.revenue)
+		.slice(0, 5)
+		.map((p) => ({ ...p, revenue: Math.round(p.revenue) }));
+
+	const lowMarginProducts: LowMarginProduct[] = [...byKnownProd.values()]
+		.flatMap((p) => {
+			if (p.revenue <= 0) return [];
+			const marginPct = round1((p.profit / p.revenue) * 100);
+			const meaningful = p.revenue >= 50_000 || (marginPct < 0 && p.units >= 2);
+			if (!meaningful || marginPct >= 10) return [];
+			return [{ productId: p.productId, name: p.name, revenue: Math.round(p.revenue), profit: Math.round(p.profit), marginPct, units: p.units }];
+		})
+		.sort((a, b) => a.marginPct - b.marginPct)
+		.slice(0, 5);
+
+	const categories: CategoryProfit[] = [...byCat]
+		.map(([category, c]) => ({
+			category,
+			revenue: Math.round(c.revenue),
+			knownRevenue: Math.round(c.knownRevenue),
+			grossProfit: Math.round(c.grossProfit),
+			marginPct: c.knownRevenue > 0 ? round1((c.grossProfit / c.knownRevenue) * 100) : null
+		}))
+		.filter((c) => c.knownRevenue > 0)
+		.sort((a, b) => b.grossProfit - a.grossProfit)
+		.slice(0, 6);
+
+	// 3. Cash reconciliation health (exact day-report.js formula: opening + cashSales + debt - withdrawn)
+	const byCaja = new Map<string, CajaHealthRow>();
+	let totalTurns = 0, exactTurns = 0, shortTurns = 0, overTurns = 0, netDiff = 0;
+	for (const s of closedSessions) {
+		const expected = s.openingCash + s.cashSales + s.debtCollected - s.withdrawn;
+		const diff = s.closingCash - expected;
+		const key = s.channel === 'DISTRIBUIDORA' ? 'DISTRIBUIDORA' : `CAJA_${s.cajaNumber}`;
+		const label = s.channel === 'DISTRIBUIDORA' ? 'Distribuidora' : `Caja ${s.cajaNumber}`;
+		let row = byCaja.get(key);
+		if (!row) byCaja.set(key, (row = { key, label, turns: 0, exactTurns: 0, shortTurns: 0, overTurns: 0, netDiff: 0 }));
+		row.turns++;
+		totalTurns++;
+		row.netDiff += diff;
+		netDiff += diff;
+		if (Math.abs(diff) < 1) {
+			row.exactTurns++;
+			exactTurns++;
+		} else if (diff <= -1) {
+			row.shortTurns++;
+			shortTurns++;
+		} else {
+			row.overTurns++;
+			overTurns++;
+		}
+	}
+	const cajas = [...byCaja.values()]
+		.sort((a, b) => a.key.localeCompare(b.key))
+		.map((r) => ({ ...r, netDiff: Math.round(r.netDiff) }));
+
+	const blindRevenue = zeroRev + ajusteRev;
+
+	return {
+		windowDays,
+		pulse: {
+			last7d: { revenue: Math.round(l7Rev), orders: l7Ord, retailRevenue: Math.round(l7Ret), wholesaleRevenue: Math.round(l7May) },
+			prev7d: { revenue: Math.round(p7Rev), orders: p7Ord },
+			revenueDeltaPct: pctDelta(l7Rev, p7Rev),
+			ordersDeltaPct: pctDelta(l7Ord, p7Ord),
+			retailSharePct: share(l7Ret, l7Rev),
+			wholesaleSharePct: share(l7May, l7Rev),
+			month30d: {
+				revenue: Math.round(totalRev),
+				knownCostRevenue: Math.round(knownRev),
+				knownGrossProfit: Math.round(knownProfit),
+				knownMarginPct: knownRev > 0 ? round1((knownProfit / knownRev) * 100) : null,
+				operatingExpenses: Math.round(operatingExpenses),
+				supplierExpenses: Math.round(supplierExpenses),
+				estimatedNetOperating: Math.round(knownProfit - operatingExpenses)
+			}
+		},
+		leaks: {
+			totalRevenue: Math.round(totalRev),
+			knownCostRevenue: Math.round(knownRev),
+			zeroCostRevenue: Math.round(zeroRev),
+			ajusteRevenue: Math.round(ajusteRev),
+			knownSharePct: share(knownRev, totalRev),
+			zeroCostSharePct: share(zeroRev, totalRev),
+			ajusteSharePct: share(ajusteRev, totalRev),
+			blindRevenue: Math.round(blindRevenue),
+			blindSharePct: share(blindRevenue, totalRev),
+			zeroCostProducts,
+			lowMarginProducts
+		},
+		categories,
+		cash: {
+			totalTurns,
+			exactTurns,
+			shortTurns,
+			overTurns,
+			netDiff: Math.round(netDiff),
+			cajas
+		}
+	};
 }
 
 function timeLifts(orders: ModelOrder[], inWindow: (o: ModelOrder) => boolean): ProductTimeLift[] {
@@ -648,7 +840,13 @@ export function buildCommercialInsights(input: InsightsInput): CommercialInsight
 		},
 		alerts: buildAlerts(week, shift),
 		week,
-		combos: mineCombos(input.baskets, input.products, input.comboOffers),
+		health: buildBusinessHealth({
+			todayIso,
+			orders: input.orders,
+			expenses: input.expenses ?? [],
+			closedSessions: input.closedSessions ?? [],
+			currentAvgCosts: input.currentAvgCosts ?? {}
+		}),
 		patterns: {
 			dow: Array.from({ length: 7 }, (_, dow) => {
 				const ds = clean.filter((d) => dowOf(d.date) === dow);

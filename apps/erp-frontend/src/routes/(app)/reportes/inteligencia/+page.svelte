@@ -1,17 +1,17 @@
 <script lang="ts">
 	import * as Card from "$lib/components/ui/card/index.js";
-	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import WeekForecast from "$lib/components/inteligencia/week-forecast.svelte";
 	import HourLine from "$lib/components/inteligencia/hour-line.svelte";
+	import BusinessHealthView from "$lib/components/inteligencia/business-health.svelte";
 	import SnowflakeIcon from "@lucide/svelte/icons/snowflake";
 	import CalendarIcon from "@lucide/svelte/icons/calendar";
 	import CloudRainIcon from "@lucide/svelte/icons/cloud-rain";
 	import PackageIcon from "@lucide/svelte/icons/package";
 	import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
 	import { formatDate } from "$lib/format-price";
-	import type { DrinkShiftItem, InvisibleCombo, ProductTimeLift } from "$lib/commercial-model";
+	import type { DrinkShiftItem, ProductTimeLift } from "$lib/commercial-model";
 
 	let { data } = $props();
 
@@ -33,15 +33,6 @@
 			hourCycle: "h23",
 			timeZone: "America/Argentina/Buenos_Aires"
 		});
-
-	const comboHref = (combo: InvisibleCombo) =>
-		`/catalogo/ofertas/nueva?combo=${combo.productIds.map((id) => `${id}:1`).join(",")}&nombre=${encodeURIComponent(combo.suggestedName)}`;
-
-	function comboSentence(combo: InvisibleCombo): string {
-		const n = outOf10(combo.confidencePct);
-		const companions = combo.companionNames.join(" + ");
-		return `${n} de cada 10 que llevan ${combo.anchorName} también llevan ${companions} · pasó en ${combo.orders} ventas`;
-	}
 
 	function shortTimeList(products: ProductTimeLift[]): string {
 		return products
@@ -71,8 +62,8 @@
 	<title>Inteligencia Comercial</title>
 </svelte:head>
 
-<PageHeader title="Inteligencia Comercial" description="Mar del Plata · qué esperar esta semana y qué conviene preparar" class="mb-0">
-	<nav class="flex rounded-lg border bg-muted/50 p-1" aria-label="Tipo de ventas">
+<PageHeader title="Inteligencia Comercial" description="Mar del Plata · pronóstico semanal y salud del negocio" class="mb-0">
+	<nav class="flex rounded-lg border bg-muted/50 p-1" aria-label="Tipo de ventas para el pronóstico">
 		{#each SEGMENTS as segment (segment.id)}
 			<Button
 				href="/reportes/inteligencia?segmento={segment.id}"
@@ -89,14 +80,14 @@
 
 {#await data.insights}
 	<div class="space-y-6" role="status">
-		<span class="sr-only">Cargando pronóstico y ventas…</span>
+		<span class="sr-only">Cargando pronóstico y salud del negocio…</span>
 		<div class="grid gap-3 md:grid-cols-3">
 			{#each { length: 3 } as _, i (i)}
 				<div class="h-32 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
 			{/each}
 		</div>
 		<div class="h-80 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
-		<div class="h-56 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
+		<div class="h-64 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
 	</div>
 {:then res}
 	{#if !res.ok}
@@ -106,7 +97,7 @@
 			<Button href="/reportes/inteligencia?segmento={data.segment}" variant="outline" data-sveltekit-reload>Reintentar</Button>
 		</Card.Root>
 	{:else}
-		{@const { alerts, week, combos, patterns, weatherInsights, weather, weatherModel, historyRange } = res.data}
+		{@const { alerts, week, health, patterns, weatherInsights, weather, weatherModel, historyRange } = res.data}
 		{@const rainItems = rainTopItems(weatherInsights.drinkShift)}
 		{@const rainMax = Math.max(10, ...rainItems.flatMap((s) => [s.basePct, s.pct]))}
 		<div class="min-w-0 space-y-8">
@@ -149,49 +140,28 @@
 					</div>
 				{/if}
 
-				<!-- GRÁFICO 1: PRÓXIMOS 7 DÍAS -->
 				<Card.Root class="px-4 py-5">
 					<WeekForecast {week} />
 				</Card.Root>
 			</section>
 
-			<!-- BLOQUE 2: PARA CONOCER MEJOR EL NEGOCIO -->
-			<section aria-labelledby="negocio" class="space-y-4">
+			<!-- BLOQUE 2: SALUD DEL NEGOCIO (4 MÉTRICAS ACCIONABLES) -->
+			<section aria-labelledby="salud" class="space-y-4">
 				<div>
-					<h2 id="negocio" class="text-lg font-bold">Para conocer mejor el negocio</h2>
-					<p class="text-sm text-muted-foreground">Qué llevan juntos tus clientes, a qué hora vienen y qué cambia cuando llueve.</p>
+					<h2 id="salud" class="text-lg font-bold">Salud del negocio</h2>
+					<p class="text-sm text-muted-foreground">Cuánto queda limpio, dónde faltan costos o márgenes, qué rubros rinden más y cómo cierran las cajas.</p>
+				</div>
+				<BusinessHealthView {health} />
+			</section>
+
+			<!-- BLOQUE 3: HORARIOS Y LLUVIA -->
+			<section aria-labelledby="patrones" class="space-y-4">
+				<div>
+					<h2 id="patrones" class="text-lg font-bold">Horarios y efecto de la lluvia</h2>
+					<p class="text-sm text-muted-foreground">Cuándo entra más gente al local y cómo cambia lo que llevan los días lluviosos.</p>
 				</div>
 
-				<!-- COMBOS QUE YA LLEVAN JUNTOS -->
-				<Card.Root class="px-4 py-5">
-					<div class="mb-3">
-						<p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Oportunidades de oferta</p>
-						<h3 class="mt-0.5 text-base font-bold">Productos que la gente ya lleva juntos</h3>
-					</div>
-
-					<ul class="divide-y">
-						{#each combos.slice(0, 8) as combo (combo.productIds.join())}
-							<li class="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-								<div class="min-w-0">
-									<p class="text-sm font-semibold break-words">{combo.names.join(" + ")}</p>
-									<p class="text-xs text-muted-foreground">{comboSentence(combo)}</p>
-								</div>
-								<div class="shrink-0">
-									{#if combo.isCounterPrompt}
-										<Badge variant="secondary">{combo.promptNote ?? "Ofrecer en caja"}</Badge>
-									{:else}
-										<Button href={comboHref(combo)} size="sm" data-sveltekit-preload-data="off">Armar oferta</Button>
-									{/if}
-								</div>
-							</li>
-						{:else}
-							<li class="py-4 text-sm text-muted-foreground">Todavía no hay pares con suficientes ventas repetidas.</li>
-						{/each}
-					</ul>
-				</Card.Root>
-
 				<div class="grid gap-4 lg:grid-cols-2">
-					<!-- GRÁFICO 2: HORARIOS -->
 					<Card.Root class="flex flex-col justify-between px-4 py-5">
 						<HourLine hours={patterns.hours} />
 						{#if patterns.vampire.length || patterns.early.length}
@@ -206,7 +176,6 @@
 						{/if}
 					</Card.Root>
 
-					<!-- GRÁFICO 3: QUÉ CAMBIA CUANDO LLUEVE -->
 					<Card.Root class="flex flex-col justify-between px-4 py-5 tabular-nums">
 						<div class="space-y-4">
 							<div>
@@ -259,8 +228,8 @@
 				<div class="mt-2 space-y-1">
 					{#if historyRange.from && historyRange.to}
 						<p>
-							Se usaron {days(historyRange.cleanDays)} normales entre el {formatDate(historyRange.from, "UTC")} y el
-							{formatDate(historyRange.to, "UTC")} (sin feriados ni días de carga parcial).
+							Pronóstico y patrones: {days(historyRange.cleanDays)} normales entre el {formatDate(historyRange.from, "UTC")} y el
+							{formatDate(historyRange.to, "UTC")} (sin feriados ni días de carga parcial). Salud del negocio: todo el negocio en los últimos {health.windowDays} días.
 						</p>
 					{/if}
 					<p>

@@ -3,14 +3,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	backtest,
+	buildBusinessHealth,
 	buildCommercialInsights,
 	cellFactor,
 	cleanTrainingDays,
 	confidenceFor,
-	mineCombos,
 	weekdayFactor,
-	type Basket,
-	type CatalogProduct,
 	type InsightsInput,
 	type ModelOrder,
 	type TrainingDay
@@ -58,9 +56,6 @@ const input = (extra: Partial<InsightsInput> = {}): InsightsInput => ({
 	todayIso: '2026-12-10',
 	generatedAt: 'now',
 	orders: [],
-	baskets: [],
-	products: [],
-	comboOffers: [],
 	weather: { status: 'unavailable', fetchedAt: null, data: null },
 	...extra
 });
@@ -189,38 +184,94 @@ describe('model', () => {
 	});
 });
 
-describe('mineCombos', () => {
-	const product = (id: string, name: string, categoryName = 'Bebidas'): CatalogProduct => ({ id, name, categoryName, isActive: true });
-	const products = [
-		product('f', 'Fernet Branca 750'),
-		product('c', 'Coca Cola 2.25'),
-		product('x', 'Monto Ajuste', 'Sistema'),
-		product('p', 'COMBO Fernet + Coca + Hielo'),
-		product('z', 'Agua'),
-		product('w', 'Soda')
-	];
-	const basket = (i: number, ...productIds: string[]): Basket => ({ date: day('2026-12-01', i % 4), total: 5000, productIds });
-	const baskets = [
-		...Array.from({ length: 8 }, (_, i) => basket(i, 'f', 'f', 'c', 'x', 'p')),
-		...Array.from({ length: 12 }, (_, i) => basket(i, 'z', 'w'))
+describe('buildBusinessHealth', () => {
+	const todayIso = '2026-12-29';
+	const orders: ModelOrder[] = [
+		// Previous 7 complete days (Dec 15..21)
+		{
+			date: '2026-12-18',
+			hour: 15,
+			minute: 0,
+			total: 100_000,
+			isDefaultTier: true,
+			items: [{ productId: 'cerv1', name: 'Palermo 1L', categoryName: 'Cervezas', sku: '100', qty: 20, unitPrice: 5000, unitCost: 0, subtotal: 100_000 }]
+		},
+		// Last 7 complete days (Dec 22..28): retail + wholesale + loss item + ajuste
+		{
+			date: '2026-12-24',
+			hour: 16,
+			minute: 0,
+			total: 150_000,
+			isDefaultTier: true,
+			items: [
+				{ productId: 'whisky1', name: 'Fernet 750', categoryName: 'Aperitivos', sku: '200', qty: 10, unitPrice: 10_000, unitCost: 9200, subtotal: 100_000 },
+				{ productId: 'ajuste', name: 'Monto Ajuste', categoryName: 'Sistema', sku: 'MONTO-AJUSTE', qty: 1, unitPrice: 50_000, unitCost: 0, subtotal: 50_000 }
+			]
+		},
+		{
+			date: '2026-12-26',
+			hour: 12,
+			minute: 0,
+			total: 100_000,
+			isDefaultTier: false,
+			items: [
+				{ productId: 'cerv2', name: 'Stella 1L', categoryName: 'Cervezas', sku: '300', qty: 10, unitPrice: 8000, unitCost: 6000, subtotal: 80_000 },
+				{ productId: 'loss1', name: 'Coca 354ml', categoryName: 'Gaseosas', sku: '400', qty: 10, unitPrice: 2000, unitCost: 2200, subtotal: 20_000 }
+			]
+		},
+		// Partial today (Dec 29) — excluded from 7d pulse, included in 30d totals
+		{
+			date: '2026-12-29',
+			hour: 10,
+			minute: 0,
+			total: 10_000,
+			isDefaultTier: true,
+			items: [{ productId: 'cerv1', name: 'Palermo 1L', categoryName: 'Cervezas', sku: '100', qty: 2, unitPrice: 5000, unitCost: 0, subtotal: 10_000 }]
+		}
 	];
 
-	it('dedupes lines, drops Sistema and COMBO products, flags the ice prompt', () => {
-		const combos = mineCombos(baskets, products, []);
-		assert.deepEqual(combos.map((c) => c.productIds), [['c', 'f']]);
-		const [fernet] = combos;
-		assert.equal(fernet.orders, 8);
-		assert.equal(fernet.lift, 2.5);
-		assert.equal(fernet.confidencePct, 100);
-		assert.equal(fernet.anchorName, 'Coca Cola 2.25');
-		assert.deepEqual(fernet.companionNames, ['Fernet Branca 750']);
-		assert.equal(fernet.isCounterPrompt, true);
-		assert.equal(fernet.promptNote, 'Ofrecer bolsa de hielo en caja');
-	});
+	it('separates SUPPLIERS from operating expenses, flags leaks and reconciles cash sessions', () => {
+		const h = buildBusinessHealth({
+			todayIso,
+			orders,
+			expenses: [
+				{ date: '2026-12-20', category: 'SALARIES', amount: 15_000 },
+				{ date: '2026-12-22', category: 'SUPPLIERS', amount: 80_000 }
+			],
+			closedSessions: [
+				// opening 10k + cash 50k + debt 5k - withdrawn 15k = 50k expected; closing 48k -> -2k
+				{ channel: 'LOCAL', cajaNumber: 1, openingCash: 10_000, closingCash: 48_000, cashSales: 50_000, debtCollected: 5_000, withdrawn: 15_000 },
+				// opening 10k + cash 20k = 30k expected; closing 30k -> exact
+				{ channel: 'LOCAL', cajaNumber: 2, openingCash: 10_000, closingCash: 30_000, cashSales: 20_000, debtCollected: 0, withdrawn: 0 }
+			],
+			currentAvgCosts: { cerv1: 0, whisky1: 9200, cerv2: 6000, loss1: 2200 }
+		});
 
-	it('excludes exact active COMBO sets; other offers do not hide the pair', () => {
-		assert.deepEqual(mineCombos(baskets, products, [{ productIds: ['f', 'c'] }]), []);
-		// QTY_BREAK offers are never passed in, so the pair survives.
-		assert.equal(mineCombos(baskets, products, [{ productIds: ['f', 'c', 'z'] }]).length, 1);
+		assert.equal(h.pulse.last7d.revenue, 250_000);
+		assert.equal(h.pulse.prev7d.revenue, 100_000);
+		assert.equal(h.pulse.revenueDeltaPct, 150);
+		assert.equal(h.pulse.retailSharePct, 60);
+		assert.equal(h.pulse.wholesaleSharePct, 40);
+
+		assert.equal(h.pulse.month30d.operatingExpenses, 15_000);
+		assert.equal(h.pulse.month30d.supplierExpenses, 80_000);
+		assert.equal(h.pulse.month30d.knownCostRevenue, 200_000);
+		assert.equal(h.pulse.month30d.knownGrossProfit, 26_000);
+		assert.equal(h.pulse.month30d.knownMarginPct, 13);
+		assert.equal(h.pulse.month30d.estimatedNetOperating, 11_000);
+
+		assert.equal(h.leaks.zeroCostRevenue, 110_000);
+		assert.equal(h.leaks.ajusteRevenue, 50_000);
+		assert.equal(h.leaks.blindRevenue, 160_000);
+		assert.deepEqual(h.leaks.zeroCostProducts.map((p) => p.productId), ['cerv1']);
+		assert.deepEqual(h.leaks.lowMarginProducts.map((p) => p.productId), ['loss1', 'whisky1']);
+
+		assert.equal(h.categories[0].category, 'Cervezas');
+		assert.equal(h.categories[0].grossProfit, 20_000);
+
+		assert.equal(h.cash.totalTurns, 2);
+		assert.equal(h.cash.exactTurns, 1);
+		assert.equal(h.cash.shortTurns, 1);
+		assert.equal(h.cash.netDiff, -2000);
 	});
 });
