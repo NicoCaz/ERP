@@ -139,7 +139,10 @@ const DOW_NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'vierne
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const dowOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
-const isWeekend = (date: string) => dowOf(date) % 6 === 0;
+const isWeekend = (date: string) => {
+	const d = dowOf(date);
+	return d === 5 || d === 6; // Fri-Sat are the high-volume nights in Sede de Bebidas
+};
 const addDays = (date: string, n: number) =>
 	new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -299,7 +302,7 @@ export function confidenceFor(c: {
 }): Confidence {
 	const januaryBlind = c.targetDate.slice(5, 7) === '01' && c.januaryDays < 14;
 	if (c.cleanDays < 28 || c.dowDays < 3 || c.unseenCell || januaryBlind) return 'baja';
-	if (c.cleanDays >= 90 && c.dowDays >= 8 && c.weatherActive && c.dayIndex < 4) return 'alta';
+	if (c.cleanDays >= 70 && c.dowDays >= 8 && c.weatherActive && c.dayIndex < 4) return 'alta';
 	return 'media';
 }
 
@@ -321,9 +324,9 @@ export function cleanTrainingDays(orders: ModelOrder[], todayIso: string): Train
 export function drinkCategory(categoryName: string, productName: string): string | null {
 	const text = norm(`${categoryName} ${productName}`);
 	if (/\bhielo\b/.test(text)) return 'Hielo';
-	if (/\b(vinos?|malbec|cabernet|torrontes|chardonnay|bonarda|merlot|syrah)\b/.test(text)) {
-		if (/\b(blanco|dulce|rosado|rose|torrontes|chardonnay)\b/.test(text)) return 'Vino blanco/dulce';
-		return /\b(tinto|malbec|cabernet|bonarda|merlot|syrah)\b/.test(text) ? 'Vino tinto' : null;
+	if (/\b(vinos?|malbec|cabernet|torrontes|chardonnay|sauvignon|bonarda|merlot|syrah)\b/.test(text)) {
+		if (/\b(blanco|dulce|rosado|rose|torrontes|chardonnay|sauvignon)\b/.test(text)) return 'Vino blanco/dulce';
+		return 'Vino tinto';
 	}
 	if (/\bcervezas?\b/.test(text)) return 'Cervezas';
 	if (/\b(gaseosas?|coca|sprite|fanta|pepsi)\b/.test(text)) return 'Gaseosas';
@@ -453,11 +456,13 @@ function timeLifts(orders: ModelOrder[], inWindow: (o: ModelOrder) => boolean): 
 			stats.set(id, s);
 		}
 	}
+	if (!windowOrders.length || !orders.length) return [];
+	const baseline = windowOrders.length / orders.length;
+	const minAll = orders.length >= 200 ? 15 : 5;
 	return [...stats]
 		.flatMap(([productId, s]) => {
-			if (s.inside < 5) return [];
-			const share = s.inside / windowOrders.length;
-			const baseline = s.all / orders.length;
+			if (s.all < minAll || s.inside < 5) return [];
+			const share = s.inside / s.all;
 			const lift = share / baseline;
 			if (lift < 1.2) return [];
 			const avg = Math.round(s.minutes / s.inside);

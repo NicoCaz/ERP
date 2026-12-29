@@ -7,6 +7,7 @@ import { argentineDayRangeUtc, todayInArgentina } from '$lib/pos-invoicing';
 import { buildCommercialInsights, type CommercialInsights, type ModelItem, type Segment } from '$lib/commercial-model';
 
 const CACHE_MS = 30 * 60 * 1000;
+const UNAVAILABLE_CACHE_MS = 5 * 60 * 1000;
 const HISTORY_DAYS = 92;
 // ponytail: newest 50k retail baskets; aggregate combos in SQL if the history outgrows this.
 const MAX_BASKETS = 50_000;
@@ -116,17 +117,23 @@ async function load(segment: Segment, todayIso: string): Promise<CommercialInsig
 	});
 }
 
-const cache = new Map<Segment, { day: string; at: number; value: Promise<CommercialInsights> }>();
+const cache = new Map<Segment, { day: string; at: number; ttlMs: number; value: Promise<CommercialInsights> }>();
 
 export function getCommercialInsights(segment: Segment = 'minorista'): Promise<CommercialInsights> {
 	const day = todayInArgentina();
 	const hit = cache.get(segment);
 	// A pending load is younger than the TTL, so concurrent callers share it.
-	if (hit && hit.day === day && Date.now() - hit.at < CACHE_MS) return hit.value;
+	if (hit && hit.day === day && Date.now() - hit.at < hit.ttlMs) return hit.value;
 	const value = load(segment, day);
-	cache.set(segment, { day, at: Date.now(), value });
-	value.catch(() => {
-		if (cache.get(segment)?.value === value) cache.delete(segment);
-	});
+	const entry = { day, at: Date.now(), ttlMs: CACHE_MS, value };
+	cache.set(segment, entry);
+	value.then(
+		(res) => {
+			if (res.weather.status === 'unavailable') entry.ttlMs = UNAVAILABLE_CACHE_MS;
+		},
+		() => {
+			if (cache.get(segment)?.value === value) cache.delete(segment);
+		},
+	);
 	return value;
 }

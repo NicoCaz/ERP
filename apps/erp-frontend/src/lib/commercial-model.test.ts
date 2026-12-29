@@ -183,7 +183,8 @@ describe('model', () => {
 		assert.equal(confidenceFor({ ...base, targetDate: '2027-01-20', januaryDays: 14 }), 'alta');
 		assert.equal(confidenceFor({ ...base, cleanDays: 27 }), 'baja');
 		assert.equal(confidenceFor({ ...base, dowDays: 2 }), 'baja');
-		assert.equal(confidenceFor({ ...base, cleanDays: 89 }), 'media');
+		assert.equal(confidenceFor({ ...base, cleanDays: 69 }), 'media');
+		assert.equal(confidenceFor({ ...base, cleanDays: 70 }), 'alta');
 		assert.equal(confidenceFor({ ...base, dayIndex: 4 }), 'media');
 	});
 });
