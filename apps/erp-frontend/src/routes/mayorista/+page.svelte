@@ -5,6 +5,32 @@
 
 	type WholesaleItem = (typeof data.items)[number];
 
+	// Wholesale terms as sent by the store on 2026-12-29.
+	const conditions = [
+		"Precios con todos los descuentos aplicados para pago en efectivo. Consultá recargos con cualquier otro medio de pago.",
+		"Los pedidos se toman con 48 hs de anticipación.",
+		"Precios retirando desde nuestro local. Entregas a domicilio: 5% de recargo, compra mínima $100.000.",
+		"Horario de atención mayorista y minorista: lunes a sábados de 9:00 a 23:00, domingos de 10:00 a 22:00."
+	];
+	const minimums = [
+		["Vodka", "2 unidades"],
+		["Licores", "2 unidades"],
+		["Gin", "2 unidades"],
+		["Whisky", "2 unidades"],
+		["Ron", "2 unidades"],
+		["Aperitivos", "3 unidades"],
+		["Fernet", "3 unidades"],
+		["Espumantes", "2 unidades"],
+		["Energizantes", "12 unidades"],
+		["Cervezas en botella descartable", "Patagonia 3 unidades, Corona 6 unidades"],
+		["Cervezas en lata 473 cc", "1 pack x 12 unidades"],
+		["Latones", "CCU 6 unidades, Quilmes 8 unidades"],
+		["Cajones", "12 unidades, 2 marcas mezcladas por cajón"],
+		["Vinos", "3 unidades por marca"],
+		["Vinos en caja", "6 unidades"],
+		["Jugos, gaseosas y aguas", "Pack cerrado"]
+	];
+
 	const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 	let search = $state("");
 	let selectedCategory = $state("TODAS");
@@ -132,6 +158,24 @@
 	</header>
 
 	<main class="mx-auto max-w-5xl px-4 py-6">
+		<section class="mb-6 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700 shadow-sm print:border-none print:p-0 print:shadow-none">
+			<h2 class="font-bold text-slate-900">Condiciones de venta</h2>
+			<ul class="mt-2 list-disc space-y-1 pl-5">
+				{#each conditions as condition}
+					<li>{condition}</li>
+				{/each}
+			</ul>
+			<h2 class="mt-4 font-bold text-slate-900">Compra mínima</h2>
+			<dl class="mt-2 grid gap-x-8 sm:grid-cols-2 print:grid-cols-2">
+				{#each minimums as [product, minimum]}
+					<div class="flex justify-between gap-4 border-b border-slate-100 py-1.5">
+						<dt>{product}</dt>
+						<dd class="text-right font-semibold text-slate-900">{minimum}</dd>
+					</div>
+				{/each}
+			</dl>
+		</section>
+
 		<!-- Filters (hidden on print) -->
 		<div class="mb-6 flex flex-col gap-3 print:hidden">
 			<div class="relative">

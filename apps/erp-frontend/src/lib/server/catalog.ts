@@ -319,10 +319,8 @@ export const catalogService = {
 
     const items = rawProducts
       .map((p) => {
-        const wholesalePriceRow =
-          (mayoristaTier ? p.prices.find((pr) => pr.priceTierId === mayoristaTier.id) : null) ??
-          p.prices.find((pr) => !pr.priceTier?.isDefault) ??
-          p.prices.find((pr) => pr.priceTier?.isDefault);
+        // No retail fallback: a product without a wholesale price must not be listed at the retail one.
+        const wholesalePriceRow = p.prices.find((pr) => pr.priceTierId === mayoristaTier?.id);
 
         if (!wholesalePriceRow || Number(wholesalePriceRow.price) <= 0) return null;
 
@@ -338,7 +336,15 @@ export const catalogService = {
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
 
-    const offers = (rawOffers || []).map((o) => ({
+    // Offers are priced for retail: list only those that beat buying the same items at wholesale.
+    const wholesalePrices = new Map(items.map((item) => [item.id, item.price]));
+    const beatsWholesale = (o: (typeof rawOffers)[number]) => {
+      if (o.discountType !== "FIXED" || !(Number(o.totalPrice) > 0)) return false;
+      const total = o.items.reduce((sum, it) => sum + (wholesalePrices.get(it.productId) ?? NaN) * it.quantity, 0);
+      return Number(o.totalPrice) < total - 0.005;
+    };
+
+    const offers = rawOffers.filter(beatsWholesale).map((o) => ({
       id: o.id,
       name: o.name || "Promo",
       type: o.type,
