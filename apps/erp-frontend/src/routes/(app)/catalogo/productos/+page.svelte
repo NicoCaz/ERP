@@ -82,7 +82,8 @@
 		if (e.metaKey || e.ctrlKey || e.shiftKey) return;
 		e.preventDefault();
 		const result = await preloadData(href);
-		if (result.type !== "loaded" || result.status !== 200) return goto(href);
+		// A failed preload (new deploy, network) still comes back as "loaded", with this list's own data.
+		if (result.type !== "loaded" || result.status !== 200 || !result.data.product) return goto(href);
 		staleForm = page.form;
 		pushState(href, { product: result.data as App.PageState["product"] });
 	}
@@ -106,19 +107,19 @@
 	</div>
 </PageHeader>
 
-<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" preserveParams={["sort"]} />
+<SearchForm placeholder="Buscar por SKU o Nombre..." total={data.total} noun="producto" />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>SKU</Table.Head>
+				<Table.Head><SortHeader label="SKU" column="sku" /></Table.Head>
 				<Table.Head><SortHeader label="Nombre" /></Table.Head>
-				<Table.Head>Categoría</Table.Head>
-				<Table.Head class="text-right">Precio Minorista</Table.Head>
-				<Table.Head class="text-right">Precio Mayorista</Table.Head>
-				<Table.Head class="text-right">Stock Actual</Table.Head>
-				<Table.Head>Estado</Table.Head>
+				<Table.Head><SortHeader label="Categoría" column="category" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Precio Minorista" column="retail" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Precio Mayorista" column="wholesale" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Stock Actual" column="stock" /></Table.Head>
+				<Table.Head><SortHeader label="Estado" column="active" /></Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
 		</Table.Header>

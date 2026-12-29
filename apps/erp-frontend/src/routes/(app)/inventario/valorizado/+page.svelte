@@ -1,8 +1,11 @@
 <script lang="ts">
 	import * as Table from "$lib/components/ui/table/index.js";
+	import SortHeader from "$lib/components/sort-header.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import Pagination from "$lib/components/pagination.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
 	import { formatMoney } from "$lib/format-price";
+	import EstimatedBadge from "$lib/components/estimated-badge.svelte";
 
 	let { data } = $props();
 </script>
@@ -13,16 +16,18 @@
 	back="/inventario"
 />
 
+<SearchForm placeholder="Buscar producto, SKU o código..." total={data.total} noun="producto" preserveParams={["limit"]} />
+
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Producto</Table.Head>
-				<Table.Head class="text-right">Stock</Table.Head>
-				<Table.Head class="text-right">Costo Promedio</Table.Head>
-				<Table.Head class="text-right">Valor en Stock</Table.Head>
-				<Table.Head class="text-right">Precio Venta</Table.Head>
-				<Table.Head class="text-right">Valor Venta</Table.Head>
+				<Table.Head><SortHeader label="Producto" column="name" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Stock" column="stock" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Costo Promedio" column="avgCost" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Valor en Stock" defaultDesc /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Precio Venta" column="salePrice" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Valor Venta" column="saleValue" /></Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
@@ -33,7 +38,7 @@
 						<div class="text-xs text-muted-foreground font-mono">{item.productSku}</div>
 					</Table.Cell>
 					<Table.Cell class="text-right font-bold">{item.stock}</Table.Cell>
-					<Table.Cell class="text-right">{formatMoney(item.avgCost)}</Table.Cell>
+					<Table.Cell class="text-right">{formatMoney(item.avgCost)}{#if item.costEstimated}<EstimatedBadge />{/if}</Table.Cell>
 					<Table.Cell class="text-right font-medium">{formatMoney(item.stockValue)}</Table.Cell>
 					<Table.Cell class="text-right">{formatMoney(item.salePrice)}</Table.Cell>
 					<Table.Cell class="text-right font-medium">{formatMoney(item.saleValue)}</Table.Cell>
@@ -58,7 +63,7 @@
 		</Table.Body>
 	</Table.Root>
 	{#if data.total > data.items.length}
-		<p class="p-3 text-xs text-muted-foreground">Los totales incluyen todos los productos, no solo esta página.</p>
+		<p class="p-3 text-xs text-muted-foreground">Los totales incluyen todos los productos{data.q ? " encontrados" : ""}, no solo esta página.</p>
 	{/if}
 </div>
 

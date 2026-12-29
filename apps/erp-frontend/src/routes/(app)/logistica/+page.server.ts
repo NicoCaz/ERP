@@ -1,19 +1,22 @@
-import { fail } from '@sveltejs/kit';
+import { reportHandledError, userMessage } from '$lib/server/report-error';
+import { fail, redirect } from '@sveltejs/kit';
 import { driverService, deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
 import { listParams } from '$lib/list-params';
 import { isIsoDate } from '$lib/pos-invoicing';
+import { forDelivery } from '$lib/delivery';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
-	const { page, limit } = listParams(url);
+	const { q, page, limit, order, desc } = listParams(url);
 
 	const [{ data: routes, total }, drivers, { data: orders }] = await Promise.all([
-		deliveryRouteService.findAll({ page, limit }),
+		// The default column (date) is newest-first unless `?sort=asc`.
+		deliveryRouteService.findAll({ page, limit, search: q || undefined, order, desc: order ? desc : url.searchParams.get('sort') !== 'asc' }),
 		driverService.findAll(),
-		// Unassigned orders are filtered in SQL and not cut by page: with the default limit an
-		// old confirmed order disappeared from this list and could never be assigned.
-		orderService.findAll({ status: 'CONFIRMED', unassignedOnly: true, limit: 10_000 })
+		// Filtered in SQL and not cut by page: with the default limit an old confirmed order
+		// disappeared from this list and could never be assigned. Oldest first.
+		orderService.findAll({ toDeliver: true, desc: false, limit: 10_000 })
 	]);
 
 	return {
@@ -21,7 +24,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		total,
 		limit,
 		drivers,
-		unassignedOrders: orders
+		unassignedOrders: orders.map(forDelivery)
 	};
 };
 
@@ -38,8 +41,9 @@ export const actions: Actions = {
 		try {
 			await driverService.create({ name, phone });
 			return { success: true };
-		} catch (err: any) {
-			return fail(400, { error: err.message || 'Error al crear repartidor.' });
+		} catch (err) {
+			reportHandledError(err);
+			return fail(400, { error: userMessage(err, 'Error al crear repartidor.') });
 		}
 	},
 
@@ -55,8 +59,9 @@ export const actions: Actions = {
 		try {
 			await driverService.update(id, { isActive });
 			return { success: true };
-		} catch (err: any) {
-			return fail(400, { error: err.message || 'Error al cambiar estado del repartidor.' });
+		} catch (err) {
+			reportHandledError(err);
+			return fail(400, { error: userMessage(err, 'Error al cambiar estado del repartidor.') });
 		}
 	},
 
@@ -76,11 +81,13 @@ export const actions: Actions = {
 			return fail(400, { error: 'Fecha inválida.' });
 		}
 
+		let route;
 		try {
-			await deliveryRouteService.create({ date, driverId, vehiclePlate, notes }, orderIds);
-			return { success: true };
-		} catch (err: any) {
-			return fail(400, { error: err.message || 'Error al crear hoja de ruta.' });
+			route = await deliveryRouteService.create({ date, driverId, vehiclePlate, notes }, orderIds);
+		} catch (err) {
+			reportHandledError(err);
+			return fail(400, { error: userMessage(err, 'Error al crear hoja de ruta.') });
 		}
+		redirect(303, `/logistica/hojas/${route.id}`);
 	}
 };

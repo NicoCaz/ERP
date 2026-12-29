@@ -26,6 +26,8 @@ export const load: PageServerLoad = async ({ url }) => {
 		averageTicket: Number(d.averageTicket ?? 0),
 		grossProfit: Number(d.grossProfit ?? 0),
 		marginPercent: Number(d.marginPercent ?? 0),
+		estimatedCost: d.estimatedCost,
+		uncostedRevenue: d.uncostedRevenue,
 		totalMinorista: Number(d.totalMinorista ?? 0),
 		totalMayorista: Number(d.totalMayorista ?? 0),
 		totalCashIn: Number(d.totalCashIn ?? 0),
@@ -60,8 +62,26 @@ export const load: PageServerLoad = async ({ url }) => {
 						closingCash: c.session.closingCash != null ? Number(c.session.closingCash) : null,
 						cashRevenue: Number(c.session.cashRevenue),
 						totalDebtCollected: Number(c.session.totalDebtCollected),
+						totalDebtQr: Number(c.session.totalDebtQr),
 						totalWithdrawn: Number(c.session.totalWithdrawn),
 						expectedCash: c.session.expectedCash != null ? Number(c.session.expectedCash) : null,
+						rawDifference: c.session.rawDifference != null ? Number(c.session.rawDifference) : null,
+						reconciliationAmount: Number(c.session.reconciliationAmount ?? 0),
+						reconciliations: ((c.session.reconciliations ?? []) as Array<{
+							sessionId: string;
+							amount: number;
+							note: string;
+							reconciledAt: Date | string | null;
+							reconciledBy: string | null;
+						}>).map((rec) => ({
+							sessionId: String(rec.sessionId),
+							amount: Number(rec.amount),
+							note: String(rec.note ?? ''),
+							reconciledAt: rec.reconciledAt ?? null,
+							reconciledBy: rec.reconciledBy ?? null,
+						})),
+						openedDateFrom: typeof c.session.openedDateFrom === 'string' ? c.session.openedDateFrom : null,
+						openedDateTo: typeof c.session.openedDateTo === 'string' ? c.session.openedDateTo : null,
 						difference: c.session.difference != null ? Number(c.session.difference) : null,
 					}
 				: null,
@@ -72,6 +92,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				unitsSold: p.unitsSold,
 				revenue: Number(p.revenue),
 				cost: Number(p.cost),
+				costEstimated: Boolean(p.costEstimated),
 				grossProfit: Number(p.grossProfit),
 				marginPercent: Number(p.marginPercent),
 			})),
@@ -83,6 +104,8 @@ export const load: PageServerLoad = async ({ url }) => {
 		totalRevenue: Number(r.totalRevenue),
 		totalProfit: Number(r.grossProfit),
 		marginPercent: Number(r.marginPercent),
+		estimatedCost: r.estimatedCost,
+		uncostedRevenue: r.uncostedRevenue,
 		averageTicket: Number(r.averageTicket),
 		totalSales: r.salesCount,
 		byPaymentMethod: r.byPaymentMethod.map((pm) => ({ method: pm.method, total: Number(pm.total), count: pm.count })),
@@ -91,6 +114,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			units: p.unitsSold,
 			revenue: Number(p.revenue),
 			cost: Number(p.cost),
+			costEstimated: p.costEstimated,
 			margin: Number(p.margin)
 		}))
 	};

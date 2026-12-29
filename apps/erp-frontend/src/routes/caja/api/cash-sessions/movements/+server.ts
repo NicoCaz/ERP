@@ -14,7 +14,8 @@ const movementSchema = z.object({
 	description: z.string().max(500).nullish(),
 	payee: z.string().max(120).nullish(),
 	cajaNumber: z.number().int().min(1).max(4).nullish(),
-	sessionId: z.string().uuid().nullish()
+	sessionId: z.string().uuid().nullish(),
+	submitKey: z.string().uuid().nullish()
 });
 
 export const POST: RequestHandler = async ({ request, locals, cookies }) => {
@@ -35,7 +36,8 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 				description: data.description ?? undefined,
 				payee: data.payee ?? undefined,
 				cajaNumber,
-				sessionId: data.sessionId ?? undefined
+				sessionId: data.sessionId ?? undefined,
+				submitKey: data.submitKey ?? undefined
 			});
 			return { ...created, registeredBy: locals.user?.username ?? null };
 		})

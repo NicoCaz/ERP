@@ -13,7 +13,7 @@ Montos siempre en **pesos ARS**.
 |---|---|
 | Servicio | `src/lib/server/reports.ts` (`reportsService`) |
 | Pantalla | `src/routes/(app)/reportes/` |
-| Dashboard | `src/routes/(app)/+page.server.ts` |
+| Inicio | `src/routes/(app)/+page.server.ts` |
 
 > El spec original planeaba dos fases con una decena de reportes (P&L completo,
 > cuentas por cobrar, aging, rotación de stock, desempeño de repartidores). **Lo
@@ -93,15 +93,20 @@ el servidor y cubren solo la caja local. Ver [feature-pos](feature-pos.md#resúm
 
 ---
 
-## Dashboard
+## Inicio
 
-`/` muestra tres números del día: total vendido, pedidos activos y cobros.
+`/` responde qué hay que hacer hoy. Las reglas están en `src/lib/home.ts`.
 
-> **Bug conocido:** el loader llama a `orderService.findAll({})`, que pagina con
-> **`limit = 50` por default**, y recién después filtra por fecha en JavaScript.
-> Un día con más de 50 pedidos queda subcontado, sin ningún aviso. El arreglo es
-> filtrar por fecha en la consulta (`findAll` ya acepta `from`/`to`), no traer
-> una página y recortarla.
+- **Accesos rápidos:** Vender, Nuevo pedido, Cargar compra, Contar stock, Deudores.
+- **Ventas de hoy:** comparadas con el mismo día de la semana pasada, hasta la misma hora.
+- **Cobrado y fiado:** de las ventas de hoy. Al lado del fiado, el total que deben los clientes.
+- **Pedidos por resolver:** presupuestos, pedidos sin confirmar y pedidos de oficina confirmados que
+  faltan entregar. Una venta de caja queda `CONFIRMED` pero ya se entregó: no cuenta.
+- **Cajas abiertas:** avisa si una lleva más de 36 h. Lo normal es cerrarlas a las 24 h.
+- **Se están acabando:** productos contados cuyo stock alcanza para 3 días o menos. Los que se venden
+  sin stock cargado van aparte, para contarlos.
+
+`/caja` vive en su propio subdominio: `hooks.server.ts` redirige los links que salen de administración.
 
 ---
 

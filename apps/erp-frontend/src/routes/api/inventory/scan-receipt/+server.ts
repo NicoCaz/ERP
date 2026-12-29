@@ -45,7 +45,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const processedItems = extracted.items.map((item) => ({
       rawName: item.rawName,
       packNote: item.packNote,
-      productId: matchProduct(item.rawName, products).productId,
+      productId: matchProduct(item.rawName, products),
       quantity: item.quantity,
       unitCost: item.unitCost,
     }));

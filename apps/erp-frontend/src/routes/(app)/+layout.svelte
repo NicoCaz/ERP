@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import { isUuid } from "$lib/checkout-guards";
 	import AppSidebar from "$lib/components/app-sidebar.svelte";
 	import NavUser from "$lib/components/nav-user.svelte";
 	import * as Sidebar from "$lib/components/ui/sidebar/index.js";
@@ -14,25 +15,25 @@
 
 	const ROUTE_TITLES: Record<string, string> = {
 		"clientes": "Clientes",
-		"catalogo": "Productos & Precios",
+		"catalogo": "Productos y precios",
 		"productos": "Productos",
 		"categorias": "Categorías",
 		"ofertas": "Ofertas",
-		"inventario": "Control de Stock",
-		"ajuste": "Ajuste Manual",
+		"inventario": "Stock",
+		"ajuste": "Roturas y ajustes",
 		"movimientos": "Movimientos",
-		"compras": "Ingreso de Mercadería",
-		"valorizado": "Stock Valorizado",
-		"reposicion": "Reposición",
+		"compras": "Compras",
+		"valorizado": "Stock valorizado",
+		"reposicion": "Qué reponer",
 		"ventas": "Ventas",
 		"pedidos": "Pedidos",
-		"resumen": "Cierre Diario",
+		"resumen": "Cierre diario",
 		"nuevo": "Nuevo",
 		"nueva": "Nueva",
 		"logistica": "Repartos",
 		"hojas": "Hojas de Ruta",
 		"gastos": "Gastos",
-		"empleados": "Pagos a Empleados",
+		"empleados": "Pagos a empleados",
 		"usuarios": "Usuarios",
 		"reportes": "Reportes",
 		"inteligencia": "Inteligencia Comercial",
@@ -45,7 +46,7 @@
 	const breadcrumbs = $derived.by((): Crumb[] => {
 		const pathname = page.url.pathname;
 		if (pathname === "/") {
-			return [{ label: "Dashboard", isCurrent: true }];
+			return [{ label: "Inicio", isCurrent: true }];
 		}
 
 		const parts = pathname.split("/").filter(Boolean);
@@ -57,7 +58,7 @@
 			accumulated += `/${part}`;
 			const isLast = i === parts.length - 1;
 
-			let label = ROUTE_TITLES[part.toLowerCase()];
+			let label = isUuid(part) ? "Detalle" : ROUTE_TITLES[part.toLowerCase()];
 			if (!label) {
 				label = decodeURIComponent(part).replace(/-/g, " ");
 				label = label.charAt(0).toUpperCase() + label.slice(1);
@@ -66,6 +67,7 @@
 			let linkHref = accumulated;
 			if (part === "catalogo") linkHref = "/catalogo/productos";
 			if (part === "ventas") linkHref = "/ventas/pedidos";
+			if (part === "hojas") linkHref = "/logistica";
 
 			crumbs.push({
 				label,
@@ -89,9 +91,10 @@
 					<Breadcrumb.List class="text-sm font-medium">
 						{#each breadcrumbs as crumb, i (i)}
 							{#if i > 0}
-								<Breadcrumb.Separator />
+								<Breadcrumb.Separator class="max-sm:hidden" />
 							{/if}
-							<Breadcrumb.Item>
+							<!-- Phones only fit the current page; the back button covers the rest. -->
+							<Breadcrumb.Item class={i < breadcrumbs.length - 1 ? "max-sm:hidden" : ""}>
 								{#if crumb.isCurrent}
 									<Breadcrumb.Page class="font-semibold text-foreground truncate max-w-44 sm:max-w-none">
 										{crumb.label}

@@ -188,3 +188,25 @@ export function buildQuoteWhatsAppUrl(quote: {
 	].join('\n');
 	return `https://wa.me/${whatsAppPhone(quote.phone) ?? ''}?text=${encodeURIComponent(msg)}`;
 }
+
+export interface QuoteDoc {
+	id: string;
+	status: string;
+	quoteName: string | null;
+	total: string;
+	client: { name: string; businessName: string | null; phone?: string | null };
+	items: { quantity: number; subtotal: string; description: string | null; product: { name: string } }[];
+}
+
+/** An open quote shows the walk-in name; anything else, the registered client. */
+export const orderClientName = (order: Pick<QuoteDoc, 'status' | 'quoteName' | 'client'>): string =>
+	order.status === 'QUOTE' && order.quoteName ? order.quoteName : order.client.businessName || order.client.name;
+
+export const quoteWhatsAppUrl = (order: QuoteDoc): string =>
+	buildQuoteWhatsAppUrl({
+		phone: order.quoteName ? null : order.client.phone,
+		clientName: orderClientName(order),
+		orderCode: order.id.split('-')[0].toUpperCase(),
+		total: order.total,
+		items: order.items.map((i) => ({ name: i.product?.name ?? i.description ?? 'Producto', quantity: i.quantity, subtotal: i.subtotal }))
+	});

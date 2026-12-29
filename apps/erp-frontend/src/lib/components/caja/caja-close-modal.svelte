@@ -143,12 +143,15 @@
 				<p class="mt-1 text-xs text-gray-500">
 					Inicio {formatMoney(closeSummary.openingCash)} + Ventas en efectivo {formatMoney(closeSummary.totalCash)}
 					{#if closeSummary.totalDebtCollected > 0}
-						+ Cobros de deuda {formatMoney(closeSummary.totalDebtCollected)}
+						+ Cobros de deuda en efectivo {formatMoney(closeSummary.totalDebtCollected)}
 					{/if}
 					− Retiros {formatMoney(closeSummary.totalWithdrawn ?? 0)}
 				</p>
 				{#if closeSummary.totalAccount > 0}
 					<p class="mt-2 text-xs font-semibold text-amber-800">Ventas en cuenta corriente {formatMoney(closeSummary.totalAccount)} · fuera del efectivo</p>
+				{/if}
+				{#if closeSummary.totalDebtQr > 0}
+					<p class="mt-2 text-xs font-semibold text-gray-600">Cobros de deuda con QR {formatMoney(closeSummary.totalDebtQr)} · fuera del efectivo</p>
 				{/if}
 			</div>
 
@@ -183,6 +186,7 @@
 						<div class="border-t my-1"></div>
 						{@render row('Ventas en efectivo', formatMoney(closeSummary.totalCash), 'font-bold text-gray-900')}
 						{#if closeSummary.totalDebtCollected > 0}{@render row('Cobros de deuda en efectivo', formatMoney(closeSummary.totalDebtCollected), 'font-bold text-green-700')}{/if}
+						{#if closeSummary.totalDebtQr > 0}{@render row('Cobros de deuda con QR', formatMoney(closeSummary.totalDebtQr))}{/if}
 						{@render row('Cobrado con Tarjeta', formatMoney(closeSummary.totalCard))}
 						{#if closeSummary.totalQr > 0}{@render row('Cobrado con QR / MP', formatMoney(closeSummary.totalQr))}{/if}
 						{#if closeSummary.totalTransfer > 0}{@render row('Transferencias', formatMoney(closeSummary.totalTransfer))}{/if}

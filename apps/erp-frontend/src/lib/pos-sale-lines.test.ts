@@ -21,6 +21,7 @@ describe('posLineError', () => {
 
 	it('accepts a portion per line and rejects malformed portions', () => {
 		assert.equal(posLineError({ variableSku: 'SALAME-SUELTO', quantity: 1, unitPrice: 2350.4 }), null);
+		assert.equal(posLineError({ variableSku: 'ENVASE', quantity: 1, unitPrice: 1000 }), null);
 		assert.match(posLineError({ variableSku: 'JAMON-SUELTO', quantity: 1, unitPrice: 100 })!, /inválido/);
 		assert.match(posLineError({ variableSku: 'QUESO-SUELTO', productId: P, quantity: 1, unitPrice: 100 })!, /productId/);
 		assert.match(posLineError({ variableSku: 'QUESO-SUELTO', quantity: 2, unitPrice: 100 })!, /cantidad 1/);

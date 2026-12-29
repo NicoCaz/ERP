@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ConfirmDialog, { FormConfirmation } from "$lib/components/confirm-dialog.svelte";
 	import { enhance } from "$app/forms";
+	import { SubmitKey } from "$lib/submit-key";
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Input } from "$lib/components/ui/input/index.js";
 	import { Label } from "$lib/components/ui/label/index.js";
@@ -8,12 +9,14 @@
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import BanIcon from "@lucide/svelte/icons/ban";
 	import Pagination from "$lib/components/pagination.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
+	import SortHeader from "$lib/components/sort-header.svelte";
 	import PageHeader from "$lib/components/page-header.svelte";
 	import ActiveBadge from "$lib/components/active-badge.svelte";
 	import FieldError, { invalid } from "$lib/components/field-error.svelte";
 	import { formatDate, formatMoney } from "$lib/format-price";
 
-	// El paginado es server-side: la lista entera no entra en una pagina.
+	// La busqueda, el orden y el paginado son server-side: la lista entera no entra en una pagina.
 	let { data, form } = $props();
 
 	const categoryLabels: Record<string, string> = {
@@ -27,6 +30,7 @@
 	};
 
 	let submitting = $state(false);
+	const submitKey = new SubmitKey();
 
 	const confirmation = new FormConfirmation();
 </script>
@@ -38,16 +42,18 @@
 	</div>
 </PageHeader>
 
+<SearchForm placeholder="Buscar por descripción..." total={data.total} noun="gasto" />
+
 <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
 	<div class="md:col-span-2 rounded-md border bg-card">
 		<Table.Root class="tabular-nums">
 			<Table.Header>
 				<Table.Row>
-					<Table.Head>Fecha</Table.Head>
-					<Table.Head>Categoría</Table.Head>
-					<Table.Head>Descripción</Table.Head>
-					<Table.Head class="text-right">Monto</Table.Head>
-					<Table.Head class="text-center">Estado</Table.Head>
+					<Table.Head><SortHeader label="Fecha" defaultDesc /></Table.Head>
+					<Table.Head><SortHeader label="Categoría" column="category" /></Table.Head>
+					<Table.Head><SortHeader label="Descripción" column="description" /></Table.Head>
+					<Table.Head class="text-right"><SortHeader label="Monto" column="amount" /></Table.Head>
+					<Table.Head class="text-center"><SortHeader label="Estado" column="status" /></Table.Head>
 					<Table.Head class="text-right">Acciones</Table.Head>
 				</Table.Row>
 			</Table.Header>
@@ -89,9 +95,12 @@
 		<form
 			method="POST"
 			action="?/create"
-			use:enhance={() => {
+			use:enhance={({ cancel, formData }) => {
+				if (submitting) return cancel();
+				submitKey.attach(formData);
 				submitting = true;
-				return async ({ update }) => {
+				return async ({ result, update }) => {
+					submitKey.settle(result);
 					await update();
 					submitting = false;
 				};

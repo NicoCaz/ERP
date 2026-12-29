@@ -5,7 +5,7 @@
 import { isValidCashAmount } from './cash-session-guards.ts';
 
 /** Stable non-stock products sold by entered amount, one line per portion. */
-export const VARIABLE_SKUS = ['QUESO-SUELTO', 'SALAME-SUELTO'] as const;
+export const VARIABLE_SKUS = ['QUESO-SUELTO', 'SALAME-SUELTO', 'ENVASE'] as const;
 export type VariableSku = (typeof VARIABLE_SKUS)[number];
 
 export const isVariableSku = (sku: string | null | undefined): sku is VariableSku =>

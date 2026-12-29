@@ -8,6 +8,11 @@
 	import PageHeader from '$lib/components/page-header.svelte';
 	import { mergeEmployeeFilterOptions } from '$lib/cash-employees';
 	import { formatDateTime, formatMoney } from '$lib/format-price';
+	import { page } from '$app/state';
+	import SearchForm from '$lib/components/search-form.svelte';
+	import SortHeader from '$lib/components/sort-header.svelte';
+	import { listParams } from '$lib/list-params';
+	import { matchesQuery, sortRows } from '$lib/table-sort';
 
 	let { data, form } = $props();
 
@@ -15,6 +20,24 @@
 		LOCAL: 'Caja local',
 		DISTRIBUIDORA: 'Caja mayorista'
 	};
+
+	type Payment = (typeof data.payments)[number];
+	const channelLabel = (p: Payment) => CHANNEL_LABEL[p.cashSession.channel] ?? p.cashSession.channel;
+	const SORTS: Record<string, (p: Payment) => unknown> = {
+		date: (p) => p.createdAt,
+		payee: (p) => p.payee,
+		description: (p) => p.description,
+		channel: channelLabel,
+		amount: (p) => p.amount
+	};
+	const lp = $derived(listParams(page.url));
+	const payments = $derived(
+		sortRows(
+			data.payments.filter((p) => matchesQuery(lp.q, p.payee, p.description, channelLabel(p))),
+			Object.hasOwn(SORTS, lp.order) ? SORTS[lp.order] : undefined,
+			lp.sort
+		)
+	);
 
 	let editingId = $state<string | null>(null);
 	let editingName = $state('');
@@ -204,19 +227,26 @@
 	<Button type="submit">Filtrar</Button>
 </form>
 
+<SearchForm
+	placeholder="Buscar por empleado, motivo o caja..."
+	total={payments.length}
+	noun="pago"
+	preserveParams={['from', 'to', 'payee']}
+/>
+
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Fecha</Table.Head>
-				<Table.Head>Empleado</Table.Head>
-				<Table.Head>Motivo</Table.Head>
-				<Table.Head>Caja</Table.Head>
-				<Table.Head class="text-right">Monto</Table.Head>
+				<Table.Head><SortHeader label="Fecha" column="date" /></Table.Head>
+				<Table.Head><SortHeader label="Empleado" column="payee" /></Table.Head>
+				<Table.Head><SortHeader label="Motivo" column="description" /></Table.Head>
+				<Table.Head><SortHeader label="Caja" column="channel" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Monto" column="amount" /></Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each data.payments as pay}
+			{#each payments as pay}
 				<Table.Row>
 					<Table.Cell>{formatDateTime(pay.createdAt)}</Table.Cell>
 					<Table.Cell class="font-medium">{pay.payee ?? '—'}</Table.Cell>

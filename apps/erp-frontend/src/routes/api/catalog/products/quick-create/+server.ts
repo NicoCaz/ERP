@@ -1,3 +1,4 @@
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { catalogService } from '$lib/server/catalog';
 import { db, schema } from '$lib/server/db';
@@ -42,10 +43,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         categoryId: product.categoryId,
       },
     });
-  } catch (err: any) {
-    console.error('Error en quick-create de producto:', err);
+  } catch (err) {
+    reportHandledError(err);
     return json(
-      { error: err?.message || 'Ocurrió un error al crear el producto.' },
+      { error: userMessage(err, 'Ocurrió un error al crear el producto.') },
       { status: 400 }
     );
   }

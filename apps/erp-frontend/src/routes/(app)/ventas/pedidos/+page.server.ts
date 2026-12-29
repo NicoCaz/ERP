@@ -7,7 +7,7 @@ import type { PageServerLoad } from './$types';
 const STATUSES = ['QUOTE', 'PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED'] as const;
 
 export const load: PageServerLoad = async ({ url }) => {
-	const { q, page, limit } = listParams(url);
+	const { q, page, limit, order, desc } = listParams(url);
 	const source = (url.searchParams.get('source') ?? 'ALL') as
 		| 'ALL'
 		| 'LOCAL'
@@ -32,7 +32,10 @@ export const load: PageServerLoad = async ({ url }) => {
 		tier,
 		status,
 		from: from || undefined,
-		to: to || undefined
+		to: to || undefined,
+		order,
+		// The default column (date) is newest-first unless `?sort=asc`.
+		desc: order ? desc : url.searchParams.get('sort') !== 'asc'
 	});
 	return { orders, total, limit, source, tier, status: status ?? 'ALL', from, to };
 };

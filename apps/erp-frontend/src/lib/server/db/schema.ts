@@ -207,6 +207,8 @@ export const accountTransactions = pgTable("AccountTransaction", {
   clientRequestId: text("clientRequestId"),
   /** Clave estable por fila de origen de una importación; única entre clientes. */
   importKey: text("importKey"),
+  /** Medio de un cobro de deuda (CASH o QR); null = efectivo, anterior a esta columna. */
+  paymentMethod: paymentMethodEnum("paymentMethod"),
   ...timestamps,
 });
 
@@ -294,6 +296,11 @@ export const orders = pgTable("Order", {
   notes: text("notes"),
   /** Browser-generated idempotency key: a retried checkout returns the same order. */
   clientRequestId: text("clientRequestId"),
+  /** Only on a QUOTE: how the client will pay and the delivery surcharge its prices include. */
+  quotePaymentMethod: paymentMethodEnum("quotePaymentMethod"),
+  quoteSurchargePct: numeric("quoteSurchargePct", { precision: 4, scale: 2 }),
+  /** A walk-in's label, not a legal name or a customer record. */
+  quoteName: text("quoteName"),
   version: integer("version").notNull().default(0),
   ...timestamps,
 });
@@ -389,7 +396,17 @@ export const cashSessions = pgTable("CashSession", {
   closingCash: numeric("closingCash", { precision: 12, scale: 2 }),
   openedAt: timestamp("openedAt", { withTimezone: false }).notNull().defaultNow(),
   closedAt: timestamp("closedAt", { withTimezone: false }),
+  reconciliationAmount: numeric("reconciliationAmount", { precision: 12, scale: 2 }),
+  reconciliationNote: text("reconciliationNote"),
+  reconciledAt: timestamp("reconciledAt", { withTimezone: false }),
+  reconciledByUserId: uuid("reconciledByUserId").references(() => users.id, { onDelete: "set null" }),
   ...timestamps,
+});
+
+/** Accepted form submits; see `$lib/server/submit-key`. */
+export const submitKeys = pgTable("SubmitKey", {
+  key: uuid("key").primaryKey(),
+  createdAt: timestamp("createdAt", { precision: 3 }).notNull().defaultNow(),
 });
 
 export const cashEmployees = pgTable("CashEmployee", {
@@ -578,12 +595,22 @@ export const deliveryRoutesRelations = relations(deliveryRoutes, ({ one, many })
 }));
 
 export const usersRelations = relations(users, ({ many }) => ({
-  cashSessions: many(cashSessions),
+  cashSessions: many(cashSessions, { relationName: "cashSessionUser" }),
+  reconciledCashSessions: many(cashSessions, { relationName: "cashSessionReconciledBy" }),
   stockMovements: many(stockMovements),
 }));
 
 export const cashSessionsRelations = relations(cashSessions, ({ one, many }) => ({
-  user: one(users, { fields: [cashSessions.userId], references: [users.id] }),
+  user: one(users, {
+    fields: [cashSessions.userId],
+    references: [users.id],
+    relationName: "cashSessionUser",
+  }),
+  reconciledBy: one(users, {
+    fields: [cashSessions.reconciledByUserId],
+    references: [users.id],
+    relationName: "cashSessionReconciledBy",
+  }),
   orders: many(orders),
   movements: many(cashMovements),
   accountTransactions: many(accountTransactions),

@@ -68,4 +68,40 @@ export class Cart<P extends { id: string }, L extends Line<P>> {
 	clear() {
 		this.items = [];
 	}
+
+	/**
+	 * Keeps the cart in localStorage so leaving the page (e.g. to fix a price) does not lose the
+	 * sale. Call from onMount and return its result. `reprice` re-reads each restored product so a
+	 * price changed meanwhile applies. ponytail: two tabs of the same register share the key (last write wins).
+	 */
+	persist(key: string, reprice?: (fresh: P, line: L) => number) {
+		try {
+			const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+			if (Array.isArray(saved) && saved.length && !this.items.length) {
+				this.items = saved;
+				if (reprice) this.#reprice(reprice);
+			}
+		} catch {
+			localStorage.removeItem(key);
+		}
+		return $effect.root(() => {
+			$effect(() => {
+				if (this.items.length) localStorage.setItem(key, JSON.stringify(this.items));
+				else localStorage.removeItem(key);
+			});
+		});
+	}
+
+	async #reprice(price: (fresh: P, line: L) => number) {
+		for (const line of this.items) {
+			const p = line.product as (P & { barcode?: string | null; sku?: string | null; name?: string }) | null;
+			const query = p?.barcode || p?.sku || p?.name;
+			if (!p || !query) continue;
+			const fresh = (await this.#fetch(query).catch(() => [])).find((r) => r.id === p.id);
+			if (fresh) {
+				line.product = fresh;
+				line.unitPrice = price(fresh, line);
+			}
+		}
+	}
 }

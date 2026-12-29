@@ -1,3 +1,4 @@
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { BusinessError, catalogService } from '$lib/server/catalog';
@@ -15,7 +16,10 @@ const stockSchema = z.object({
 
 export const load: PageServerLoad = async ({ params }) => {
 	const { id } = params;
-	const product = await catalogService.getProductById(id).catch(() => redirect(303, '/catalogo/productos'));
+	const product = await catalogService.getProductById(id).catch((err) => {
+		reportHandledError(err);
+		redirect(303, '/catalogo/productos');
+	});
 	const [categories, tiers, currentStock] = await Promise.all([
 		catalogService.getCategories(),
 		productTiers(),
@@ -54,10 +58,11 @@ export const actions: Actions = {
 			await catalogService.updateProduct(params.id, { ...productData, imageUrl: imageUrl || undefined });
 			await saveProductPrices(params.id, price, wholesalePrice);
 		} catch (err) {
+			reportHandledError(err);
 			if (err instanceof BusinessError && err.code === 'DUPLICATE_SKU') {
 				return fail(err.status, { errors: { sku: [err.message] }, values });
 			}
-			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al actualizar el producto' });
+			return fail(400, { values, error: userMessage(err, 'Error al actualizar el producto') });
 		}
 
 		redirect(303, '/catalogo/productos');

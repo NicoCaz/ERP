@@ -1,6 +1,8 @@
+import { reportHandledError } from './report-error';
+import { productSearchText, searchByText } from '$lib/product-search';
 import crypto from "node:crypto";
 import { env } from "./env";
-import { and, asc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, ne, or, sql, type Column, type SQL } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import { db, schema } from './db';
 import { barcodeQueryVariants } from '$lib/barcode-query';
@@ -87,6 +89,19 @@ export function productSearchWhere(query: string) {
   return and(...wordConditions);
 }
 
+/**
+ * Active products for a search box: the word/SKU/barcode match of productSearchWhere, plus what a
+ * person would write ("coca litro y medio", "limón"). Empty when nothing is close.
+ */
+export async function findProductIds(query: string): Promise<string[]> {
+  const isActive = eq(schema.products.isActive, true);
+  const [exact, rows] = await Promise.all([
+    db.select({ id: schema.products.id }).from(schema.products).where(and(isActive, productSearchWhere(query))),
+    db.query.products.findMany({ where: isActive, columns: { id: true, name: true }, with: { category: { columns: { name: true } } } }),
+  ]);
+  return [...new Set([...exact, ...searchByText(rows, query, productSearchText).matches].map((p) => p.id))];
+}
+
 export const catalogService = {
   async getCategories() {
     return db.query.categories.findMany({
@@ -126,8 +141,8 @@ export const catalogService = {
       .where(eq(schema.categories.id, id));
   },
 
-  async getProducts(filters: { search?: string; page?: number; limit?: number; desc?: boolean } = {}) {
-    const { search, page = 1, limit = 50, desc = false } = filters;
+  async getProducts(filters: { search?: string; page?: number; limit?: number; order?: string; desc?: boolean } = {}) {
+    const { search, page = 1, limit = 50, order = '', desc = false } = filters;
     const offset = (page - 1) * limit;
 
     const searchCondition = search ? productSearchWhere(search) : undefined;
@@ -142,22 +157,28 @@ export const catalogService = {
         prices: { with: { priceTier: true } },
         inventory: true,
       },
-      orderBy: (p, o) => (desc ? o.desc(p.name) : o.asc(p.name)),
+      orderBy: (p, o) => {
+        // Relational orderBy re-aliases every Column to the root table, so the correlated
+        // subqueries name their inner tables with raw SQL and only reference the outer `p.id`.
+        const price = (isDefault: boolean) =>
+          sql`(select min(pp."price") from "ProductPrice" pp join "PriceTier" t on t."id" = pp."priceTierId" where pp."productId" = ${p.id} and t."isDefault" = ${isDefault})`;
+        const sorts: Record<string, SQL | Column> = {
+          sku: p.sku,
+          category: sql`(select c."name" from "Category" c where c."id" = ${p.categoryId})`,
+          retail: price(true),
+          wholesale: price(false),
+          stock: sql`coalesce((select i."quantity" from "Inventory" i where i."productId" = ${p.id}), 0)`,
+          active: p.isActive,
+        };
+        const key = Object.hasOwn(sorts, order) ? sorts[order] : p.name;
+        return [sql`${key} ${sql.raw(desc ? 'desc' : 'asc')} nulls last`, o.asc(p.id)];
+      },
       limit,
       offset,
     });
     const total = await db.$count(schema.products, where);
 
     return { data, total, page, limit };
-  },
-
-  /** Light list for product pickers: no relations, no count. */
-  async getProductOptions(): Promise<{ id: string; name: string; sku: string | null; barcode: string | null }[]> {
-    return db
-      .select({ id: schema.products.id, name: schema.products.name, sku: schema.products.sku, barcode: schema.products.barcode })
-      .from(schema.products)
-      .where(eq(schema.products.isActive, true))
-      .orderBy(asc(schema.products.name), asc(schema.products.id));
   },
 
   async lookupBySku(sku: string, excludeId?: string) {
@@ -292,7 +313,7 @@ export const catalogService = {
         },
         orderBy: (p, { asc }) => asc(p.name),
       }),
-      offersService.getOffers().catch(() => []),
+      offersService.getOffers().catch((err) => (reportHandledError(err), [])),
       db.query.settings.findFirst(),
     ]);
 

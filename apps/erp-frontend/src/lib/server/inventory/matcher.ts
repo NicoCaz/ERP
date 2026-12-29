@@ -1,73 +1,47 @@
-/**
- * Matcher para enlazar nombres de productos leídos de comprobantes/fotos
- * con los productos reales existentes en el catálogo del ERP.
- */
+/** Links a product name read from an invoice photo with the catalogue. Pure, runs under `node --test`. */
+import { productSearchText, searchByText, searchTokens } from '../../product-search.ts';
 
 export interface MatchCandidate {
-  id: string;
-  name: string;
-  sku?: string | null;
-  barcode?: string | null;
+	id: string;
+	name: string;
+	sku?: string | null;
+	barcode?: string | null;
 }
 
-export interface MatchResult {
-  productId: string | null;
-  confidence: number;
-}
+const fold = (s: string) => s.toLowerCase().trim();
+const isNumber = (t: string) => /^\d+$/.test(t);
 
-function normalize(str: string): string {
-  return str
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+/** Drops what is about the box, not the product: "6X750ML" -> "750ML", "X 6", "CAJA", "LATA". */
+const withoutPackaging = (raw: string) =>
+	raw
+		.replace(/(?<![\d.,])\d{1,2}\s*x\s*(?=\d)/gi, ' ')
+		.replace(/\bx\s*\d{1,2}\b(?![.,]\d)/gi, ' ')
+		.replace(/\b(?:cajas?|packs?|bultos?|latas?|botellas?|bot|unid(?:ades)?|un)\b/gi, ' ');
 
 /**
- * Encuentra el producto del catálogo que mejor machea con el texto extraído del recibo.
+ * Product id, or null to let the person choose. A wrong match loads a wrong cost, so it needs
+ * most of the words and, when the invoice names a size, that same size.
  */
-export function matchProduct(rawName: string, candidates: MatchCandidate[]): MatchResult {
-  const normRaw = normalize(rawName);
-  if (!normRaw) return { productId: null, confidence: 0 };
+export function matchProduct(rawName: string, candidates: MatchCandidate[]): string | null {
+	const raw = fold(rawName);
+	if (!raw) return null;
+	const exact = candidates.find((c) => [c.name, c.sku, c.barcode].some((code) => code && fold(code) === raw));
+	if (exact) return exact.id;
 
-  const rawTokens = normRaw.split(' ').filter((t) => t.length >= 2);
+	const text = withoutPackaging(rawName);
+	const tokens = searchTokens(text);
+	const words = tokens.filter((t) => !isNumber(t));
+	const sizes = tokens.filter(isNumber);
+	if (words.length === 0) return null;
 
-  let bestId: string | null = null;
-  let bestScore = 0;
-
-  for (const cand of candidates) {
-    const normName = normalize(cand.name);
-    const normSku = cand.sku ? normalize(cand.sku) : '';
-    const normBarcode = cand.barcode ? normalize(cand.barcode) : '';
-
-    // 1. Coincidencia exacta por código o nombre
-    if (normRaw === normName || (normSku && normRaw === normSku) || (normBarcode && normRaw === normBarcode)) {
-      return { productId: cand.id, confidence: 1.0 };
-    }
-
-    let score: number;
-    if (normName.includes(normRaw) || normRaw.includes(normName)) {
-      // 2. Inclusión total de una cadena en otra
-      score = 0.88;
-    } else {
-      // 3. Similitud por tokens (overlap de palabras como marca, sabor, calibre)
-      const candTokens = normName.split(' ').filter((t) => t.length >= 2);
-      if (candTokens.length === 0 || rawTokens.length === 0) continue;
-      const matched = rawTokens.filter((rt) =>
-        candTokens.some((ct) => ct === rt || (ct.length > 3 && (ct.includes(rt) || rt.includes(ct)))),
-      ).length;
-      // Coeficiente de solapamiento
-      score = (matched * 2) / (rawTokens.length + candTokens.length);
-    }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestId = cand.id;
-    }
-  }
-
-  // Umbral de confianza mínimo para auto-asignar (0.50). Sin $lib/utils: scripts/test-product-matcher.ts lo importa sin alias.
-  return { productId: bestScore >= 0.5 ? bestId : null, confidence: Math.round(bestScore * 100) / 100 };
+	const matches = searchByText(candidates, text, productSearchText).matches.filter((c) => {
+		const missing = searchByText([c], text, productSearchText).unknown.filter((t) => !isNumber(t));
+		return missing.length * 2 < words.length;
+	});
+	const sizesOf = (c: MatchCandidate) => searchTokens(c.name).filter(isNumber);
+	const sameSize = matches.find((c) => sizesOf(c).some((s) => sizes.includes(s)));
+	if (sameSize) return sameSize.id;
+	// Brands without sizes in their names can still match; "BRANCA MINI" must not stand in for a missing size.
+	if (sizes.length && matches.some((c) => sizesOf(c).length)) return null;
+	return matches[0]?.id ?? null;
 }

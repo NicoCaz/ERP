@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type Column, type SQL } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError, productSearchWhere } from './catalog';
 import { inventoryService } from './inventory';
@@ -9,6 +9,7 @@ import { round2 } from '$lib/utils';
 import { hasExactCents, sameSale, toCents, type SaleShape } from '$lib/checkout-guards';
 import { cancelBlockReason, canTransition, chargesOnCreate } from '$lib/order-status';
 import { lockOpenSession, NoCashSessionOpenError } from './cash-session';
+import { CONSUMIDOR_FINAL_CUIT, isEligibleDebtClient } from '$lib/pos-debt';
 
 type OrderStatus = (typeof schema.orderStatusEnum.enumValues)[number];
 
@@ -40,6 +41,7 @@ interface CreateOrderPayment {
 
 interface CreateOrderInput {
   clientId: string;
+  quoteName?: string;
   items: CreateOrderItem[];
   payments: CreateOrderPayment[];
   priceTierId?: string;
@@ -50,6 +52,8 @@ interface CreateOrderInput {
   emitInvoice?: boolean;
   /** Quote being confirmed or re-saved: deleted in the same transaction. */
   fromQuoteId?: string;
+  /** Delivery surcharge already inside the unit prices; kept only while it is a quote. */
+  surchargePct?: number;
   /** Idempotency key from the browser: a retry returns the order already created. */
   clientRequestId?: string;
 }
@@ -188,6 +192,7 @@ export const orderService = {
     // A replay returns the first order, once it is proven to be the same sale, and waits for
     // its invoice (the PENDING reservation) instead of emitting a second one.
     const replay = async (existing: NonNullable<Awaited<ReturnType<typeof findOrderByRequestId>>>) => {
+      if (existing.quoteName !== (input.quoteName ?? null)) throw IdempotencyConflictError();
       assertSameSale(persistedSaleShape(existing, { price: 'unitPrice', client: true }), {
         channel: input.channel ?? 'DISTRIBUIDORA',
         clientId: input.clientId,
@@ -230,6 +235,12 @@ export const orderService = {
         where: and(eq(schema.clients.id, input.clientId), eq(schema.clients.isActive, true)),
       });
       if (!client) throw new BusinessError('El pedido requiere un cliente válido y activo', 400, 'ORDER_REQUIRES_CLIENT');
+      if (input.quoteName && client.cuit !== CONSUMIDOR_FINAL_CUIT) {
+        throw new BusinessError('El nombre ocasional requiere Consumidor Final.', 400, 'INVALID_QUOTE_CLIENT');
+      }
+      if (!isEligibleDebtClient(client) && input.payments.some((p) => p.method === 'ACCOUNT')) {
+        throw new BusinessError('Para usar cuenta corriente seleccioná un cliente registrado.', 400, 'ACCOUNT_REQUIRES_CLIENT');
+      }
 
       // B2B siempre usa tier "Mayorista"
       const mayoristaTier = await tx.query.priceTiers.findFirst({
@@ -294,7 +305,7 @@ export const orderService = {
         if (!Number.isFinite(resolved) || round2(resolved) <= 0 || !hasExactCents(resolved)) throw InvalidUnitPriceError();
 
         const unitPrice = round2(resolved);
-        const unitCost = await inventoryService.getAvgCost(tx, item.productId);
+        const unitCost = await inventoryService.getSaleCost(tx, item.productId);
 
         resolvedItems.push({
           productId: item.productId,
@@ -323,7 +334,12 @@ export const orderService = {
           channel: input.channel,
           cashSessionId: input.cashSessionId,
           notes: input.notes,
+          quoteName: input.quoteName,
           clientRequestId: input.clientRequestId,
+          ...(status === 'QUOTE' && {
+            quotePaymentMethod: input.payments[0]?.method,
+            quoteSurchargePct: String(input.surchargePct ?? 0),
+          }),
         })
         .returning();
 
@@ -373,7 +389,9 @@ export const orderService = {
         with: { items: { with: { product: true } }, payments: true },
       });
     }).catch(async (err) => {
-      if (input.clientRequestId && isClientRequestIdConflict(err)) {
+      // A parallel retry waits for the quote and finds it already replaced by the first one.
+      const quoteGone = err instanceof BusinessError && err.code === 'QUOTE_NOT_FOUND';
+      if (input.clientRequestId && (quoteGone || isClientRequestIdConflict(err))) {
         const existing = await findOrderByRequestId(input.clientRequestId);
         if (existing) {
           replayed = true;
@@ -494,17 +512,27 @@ export const orderService = {
       from?: string;
       to?: string;
       /** Only orders not yet assigned to a delivery route (logistics pickers). */
-      unassignedOnly?: boolean;
+      /** Confirmed office orders without a delivery route. A register sale is already handed over. */
+      toDeliver?: boolean;
+      /** Column key (`?order=`); unknown/empty = date. Default direction: newest first. */
+      order?: string;
+      desc?: boolean;
     } = {},
   ) {
-    const { page = 1, limit = 50, search, status, source, tier, from, to, unassignedOnly } = filters;
+    const { page = 1, limit = 50, search, status, source, tier, from, to, toDeliver, order = '', desc: sortDesc = true } = filters;
     const offset = (page - 1) * limit;
 
     const conditions = [];
     if (status) conditions.push(eq(schema.orders.status, status));
     if (from) conditions.push(gte(schema.orders.createdAt, argentineDayRangeUtc(from).from));
     if (to) conditions.push(lt(schema.orders.createdAt, argentineDayRangeUtc(to).to));
-    if (unassignedOnly) conditions.push(isNull(schema.orders.deliveryRouteId));
+    if (toDeliver)
+      conditions.push(
+        eq(schema.orders.status, 'CONFIRMED'),
+        eq(schema.orders.channel, 'DISTRIBUIDORA'),
+        isNull(schema.orders.cashSessionId),
+        isNull(schema.orders.deliveryRouteId),
+      );
 
     // Filtro por Caja / Origen: CAJA_1, CAJA_2, CAJA_3, LOCAL, DISTRIBUIDORA, BO
     if (source === 'CAJA_1' || source === 'CAJA_2' || source === 'CAJA_3') {
@@ -546,12 +574,13 @@ export const orderService = {
     }
 
     if (search) {
-      // Client name (subselect), order number ("123" or "#123") or a piece of the order id.
+      // Quote label, client name, order number ("123" or "#123") or part of the order id.
       const digits = /^#?(\d+)$/.exec(search)?.[1];
       const n = digits ? Number(digits) : 0;
       const orderNumber = n >= 1 && n <= INT4_MAX ? n : undefined;
       conditions.push(
         or(
+          ilike(schema.orders.quoteName, `%${search}%`),
           inArray(
             schema.orders.clientId,
             db
@@ -573,7 +602,22 @@ export const orderService = {
 
     const data = await db.query.orders.findMany({
       where,
-      orderBy: [desc(schema.orders.createdAt), desc(schema.orders.id)],
+      orderBy: (o) => {
+        // Relational orderBy re-aliases every Column to the root table: inner tables use raw SQL.
+        // `source` / `tier` mirror the labels the list shows (getOrderSource / getOrderTier).
+        const sorts: Record<string, SQL | Column> = {
+          number: o.orderNumber,
+          source: sql`case when ${o.channel} = 'LOCAL' then 'Caja ' || coalesce((select s."cajaNumber" from "CashSession" s where s."id" = ${o.cashSessionId}), 1)
+            when ${o.channel} = 'DISTRIBUIDORA' and ${o.cashSessionId} is not null then 'Caja Distribuidora' else 'Backoffice' end`,
+          tier: sql`(select case when t."name" = 'Mayorista' or not t."isDefault" then 'Mayorista' else 'Minorista' end from "PriceTier" t where t."id" = ${o.priceTierId})`,
+          client: sql`coalesce(${o.quoteName}, (select coalesce(nullif(c."businessName", ''), c."name") from "Client" c where c."id" = ${o.clientId}))`,
+          total: o.total,
+          status: o.status,
+        };
+        const dir = sql.raw(sortDesc ? 'desc' : 'asc');
+        const key = Object.hasOwn(sorts, order) ? sorts[order] : o.createdAt;
+        return [sql`${key} ${dir} nulls last`, sql`${o.id} ${dir}`];
+      },
       limit,
       offset,
       with: { client: true, payments: true, priceTier: true, cashSession: { columns: { cajaNumber: true, channel: true } } },
@@ -581,6 +625,51 @@ export const orderService = {
     const total = await db.$count(schema.orders, where);
 
     return { data, total, page, limit };
+  },
+
+  /** Saved quotes for the register, newest first. Only what staff need to read: no contact data or costs. */
+  async findQuotes({ search, page }: { search?: string; page: number }) {
+    const { data, total, limit } = await this.findAll({ status: 'QUOTE', search, page, limit: 20 });
+    const items = data.length
+      ? await db.query.orderItems.findMany({
+          where: inArray(schema.orderItems.orderId, data.map((o) => o.id)),
+          columns: { id: true, orderId: true, quantity: true, unitPrice: true, subtotal: true },
+          with: { product: { columns: { name: true } } },
+        })
+      : [];
+    return {
+      total,
+      limit,
+      quotes: data.map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        createdAt: o.createdAt,
+        clientName: o.quoteName ?? (o.client.businessName || o.client.name),
+        paymentMethod: o.quotePaymentMethod,
+        notes: o.notes,
+        total: o.total,
+        items: items
+          .filter((i) => i.orderId === o.id)
+          .map((i) => ({ id: i.id, name: i.product.name, quantity: i.quantity, unitPrice: i.unitPrice, subtotal: i.subtotal })),
+      })),
+    };
+  },
+
+  /** Quotes, orders to confirm and orders to deliver, oldest first. A register sale is CONFIRMED but already handed over. */
+  async findWaiting() {
+    const { orders } = schema;
+    return db.query.orders.findMany({
+      where: or(
+        inArray(orders.status, ['QUOTE', 'PENDING']),
+        and(eq(orders.status, 'CONFIRMED'), eq(orders.channel, 'DISTRIBUIDORA'), isNull(orders.cashSessionId)),
+      ),
+      orderBy: [asc(orders.createdAt), asc(orders.id)],
+      columns: {
+        id: true, orderNumber: true, quoteName: true, total: true, status: true, createdAt: true,
+        channel: true, cashSessionId: true, deliveryRouteId: true,
+      },
+      with: { client: { columns: { name: true, businessName: true } } },
+    });
   },
 
   async findById(id: string) {

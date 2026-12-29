@@ -11,8 +11,29 @@
 	import ActiveBadge from "$lib/components/active-badge.svelte";
 	import { ROLES, ROLE_LABELS } from "$lib/labels";
 	import { formatDate } from "$lib/format-price";
+	import { page } from "$app/state";
+	import SearchForm from "$lib/components/search-form.svelte";
+	import SortHeader from "$lib/components/sort-header.svelte";
+	import { listParams } from "$lib/list-params";
+	import { matchesQuery, sortRows } from "$lib/table-sort";
 
 	let { data, form } = $props();
+
+	type User = (typeof data.users)[number];
+	const SORTS: Record<string, (u: User) => unknown> = {
+		username: (u) => u.username,
+		role: (u) => ROLE_LABELS[u.role] ?? u.role,
+		active: (u) => u.isActive,
+		created: (u) => u.createdAt
+	};
+	const lp = $derived(listParams(page.url));
+	const users = $derived(
+		sortRows(
+			data.users.filter((u) => matchesQuery(lp.q, u.username, ROLE_LABELS[u.role] ?? u.role)),
+			Object.hasOwn(SORTS, lp.order) ? SORTS[lp.order] : undefined,
+			lp.sort
+		)
+	);
 
 	let dialog = $state<"create" | "password" | null>(null);
 	let passwordUser = $state<{ id: string; username: string } | null>(null);
@@ -38,6 +59,8 @@
 	</Button>
 </PageHeader>
 
+<SearchForm placeholder="Buscar por usuario o rol..." total={users.length} noun="usuario" />
+
 {#if form?.error}
 	<div class="p-3 mb-4 rounded-md bg-destructive/10 text-destructive text-sm font-medium">
 		{form.error}
@@ -48,15 +71,15 @@
 	<Table.Root class="tabular-nums">
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Usuario</Table.Head>
-				<Table.Head>Rol</Table.Head>
-				<Table.Head>Estado</Table.Head>
-				<Table.Head>Fecha Creación</Table.Head>
+				<Table.Head><SortHeader label="Usuario" column="username" /></Table.Head>
+				<Table.Head><SortHeader label="Rol" column="role" /></Table.Head>
+				<Table.Head><SortHeader label="Estado" column="active" /></Table.Head>
+				<Table.Head><SortHeader label="Fecha Creación" column="created" /></Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each data.users as user (user.id)}
+			{#each users as user (user.id)}
 				<Table.Row>
 					<Table.Cell class="font-medium">{user.username}</Table.Cell>
 					<Table.Cell>

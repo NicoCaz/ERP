@@ -10,6 +10,7 @@
 	<header class="flex h-12 items-center justify-between border-b bg-indigo-50 px-4 print:hidden">
 		<span class="text-sm font-bold text-indigo-900">Caja Distribuidora — Sede de Bebidas</span>
 		<div class="flex items-center gap-4">
+			<a href="/caja/presupuestos" class="text-sm font-semibold text-indigo-800 hover:underline">Presupuestos</a>
 			<PriceSignBell count={data.signAlertCount} />
 			{#if data.user}
 				<span class="text-xs text-indigo-800">

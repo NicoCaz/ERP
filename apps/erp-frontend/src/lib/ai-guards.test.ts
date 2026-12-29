@@ -161,7 +161,10 @@ describe('validateToolArgs', () => {
 		get_stock_status: { search: 'coca', lowStockOnly: true, limit: 20 },
 		get_product_price_and_details: { query: 'coca 2.25' },
 		get_client_debtors: { clientName: 'Juan', limit: 15 },
-		get_recent_orders: { status: 'CONFIRMED', limit: 10 },
+		get_recent_orders: { status: 'QUOTE', search: 'Juan', limit: 10 },
+		get_pending_orders: {},
+		get_purchases: { from: '2026-12-01', to: '2026-12-10', search: 'Quilmes' },
+		get_restock_suggestions: { search: 'Quilmes', limit: 20 },
 		get_expenses_summary: { from: '2026-12-01', to: '2026-12-10' },
 		get_business_overview: {}
 	};
@@ -172,6 +175,9 @@ describe('validateToolArgs', () => {
 		get_product_price_and_details: { query: '' },
 		get_client_debtors: { limit: 0 },
 		get_recent_orders: { status: 'DELETED' },
+		get_pending_orders: { all: true },
+		get_purchases: { from: '2026-02-31' },
+		get_restock_suggestions: { limit: 0 },
 		get_expenses_summary: { from: '01/12/2026' },
 		get_business_overview: { sql: 'drop table' }
 	};

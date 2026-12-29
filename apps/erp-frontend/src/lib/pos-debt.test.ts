@@ -86,10 +86,16 @@ describe('matchesDebtCollectionReplay', () => {
 		cashSessionId: 'session-2',
 		cashSession: { channel: 'LOCAL', cajaNumber: 1 }
 	};
-	const target = { clientId: 'client-1', amount: 4000, sessionId: 'session-2', cajaNumber: 1 };
+	const target = { clientId: 'client-1', amount: 4000, sessionId: 'session-2', cajaNumber: 1, method: 'CASH' as const };
 
 	it('matches an identical debt collection retry', () => {
 		assert.equal(matchesDebtCollectionReplay(existing, target), true);
+	});
+
+	it('treats a collection without method as cash and rejects a different method', () => {
+		assert.equal(matchesDebtCollectionReplay({ ...existing, paymentMethod: null }, target), true);
+		assert.equal(matchesDebtCollectionReplay({ ...existing, paymentMethod: 'QR' }, target), false);
+		assert.equal(matchesDebtCollectionReplay({ ...existing, paymentMethod: 'QR' }, { ...target, method: 'QR' }), true);
 	});
 
 	it('rejects mismatched amount, client, session, channel, caja or type', () => {

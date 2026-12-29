@@ -1,3 +1,4 @@
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { clientService } from '$lib/server/clients';
 import { BusinessError, catalogService } from '$lib/server/catalog';
@@ -8,7 +9,10 @@ import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
 	if (!isUuid(params.id)) redirect(303, '/clientes');
-	const client = await clientService.findById(params.id).catch(() => redirect(303, '/clientes'));
+	const client = await clientService.findById(params.id).catch((err) => {
+		reportHandledError(err);
+		redirect(303, '/clientes');
+	});
 	const priceTiers = await catalogService.getPriceTiers();
 	return { client, priceTiers };
 };
@@ -23,7 +27,8 @@ export const actions: Actions = {
 		try {
 			await clientService.update(params.id, parsed.data);
 		} catch (err) {
-			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al actualizar el cliente' });
+			reportHandledError(err);
+			return fail(400, { values, error: userMessage(err, 'Error al actualizar el cliente') });
 		}
 
 		redirect(303, '/clientes');
@@ -40,11 +45,12 @@ export const actions: Actions = {
 		}
 
 		try {
-			await clientService.registerPayment(params.id, amount, description);
+			await clientService.registerPayment(params.id, amount, description, data.get('submitKey'));
 			return { success: true };
 		} catch (err) {
+			reportHandledError(err);
 			if (err instanceof BusinessError) return fail(err.status, { paymentError: err.message });
-			return fail(400, { paymentError: err instanceof Error ? err.message : 'Error al registrar el pago.' });
+			return fail(400, { paymentError: userMessage(err, 'Error al registrar el pago.') });
 		}
 	}
 };

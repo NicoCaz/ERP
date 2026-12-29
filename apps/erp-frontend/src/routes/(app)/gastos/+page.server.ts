@@ -1,3 +1,4 @@
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { expenseService } from '$lib/server/expenses';
@@ -23,8 +24,15 @@ const expenseSchema = z.object({
 });
 
 export const load: PageServerLoad = async ({ url }) => {
-	const { page, limit } = listParams(url);
-	const { data: expenses, total, activeTotal } = await expenseService.findAll({ page, limit });
+	const { q, page, limit, order, desc } = listParams(url);
+	// Default column (date) is newest first unless `?sort=asc`.
+	const { data: expenses, total, activeTotal } = await expenseService.findAll({
+		page,
+		limit,
+		search: q || undefined,
+		order,
+		desc: url.searchParams.has('sort') ? desc : !order
+	});
 	return { expenses, total, activeTotal, limit };
 };
 
@@ -35,10 +43,11 @@ export const actions: Actions = {
 		if (!parsed.success) return fail(400, { errors: parsed.error.flatten().fieldErrors, values });
 
 		try {
-			await expenseService.create(parsed.data);
+			await expenseService.create(parsed.data, values.submitKey);
 		} catch (err) {
+			reportHandledError(err);
 			if (err instanceof BusinessError) return fail(err.status, { values, error: err.message });
-			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al registrar el gasto' });
+			return fail(400, { values, error: userMessage(err, 'Error al registrar el gasto') });
 		}
 
 		// Success (not redirect) so use:enhance resets the form fields.

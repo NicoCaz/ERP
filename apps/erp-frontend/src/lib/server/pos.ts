@@ -17,7 +17,7 @@ import { isVariableSku, posLineError } from '$lib/pos-sale-lines';
 
 interface PosSaleItem {
   productId?: string;
-  /** Portion sold by entered amount (QUESO-SUELTO / SALAME-SUELTO), quantity 1. */
+  /** Portion sold by entered amount (VARIABLE_SKUS), quantity 1. */
   variableSku?: string;
   quantity: number;
   description?: string;
@@ -292,7 +292,7 @@ export const posService = {
           );
         }
 
-        const unitCost = await inventoryService.getAvgCost(tx, resolvedProductId);
+        const unitCost = await inventoryService.getSaleCost(tx, resolvedProductId);
         const line = {
           product: { id: resolvedProductId },
           productId: resolvedProductId,

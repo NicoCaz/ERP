@@ -102,6 +102,18 @@ describe('summarizeCajas overnight shift', () => {
 		assert.equal(zeroSalesDay.session?.difference, 0);
 	});
 
+	it('reports QR debt collections without adding them to expectedCash', () => {
+		const day2 = caja1(
+			summarizeCajas([day2Sale] as any, [
+				{ ...session, sessionCashTotal: 800, sessionDebtCollected: 0, sessionDebtQr: 4000, closingCash: '1700.00' }
+			])
+		);
+		assert.equal(day2.session?.totalDebtQr, 4000);
+		assert.equal(day2.session?.totalDebtCollected, 0);
+		assert.equal(day2.session?.expectedCash, 1700);
+		assert.equal(day2.session?.difference, 0);
+	});
+
 	it('ignores a non-finite sessionDebtCollected', () => {
 		const day2 = caja1(
 			summarizeCajas([day2Sale] as any, [{ ...session, sessionCashTotal: 800, sessionDebtCollected: Number.NaN }])

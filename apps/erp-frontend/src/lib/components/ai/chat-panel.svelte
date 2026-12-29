@@ -8,7 +8,9 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import WrenchIcon from '@lucide/svelte/icons/wrench';
 	import DollarSignIcon from '@lucide/svelte/icons/dollar-sign';
+	import ShoppingCartIcon from '@lucide/svelte/icons/shopping-cart';
 	import AlertTriangleIcon from '@lucide/svelte/icons/triangle-alert';
+	import TruckIcon from '@lucide/svelte/icons/truck';
 	import UsersIcon from '@lucide/svelte/icons/users';
 	import TrendingUpIcon from '@lucide/svelte/icons/trending-up';
 	import Building2Icon from '@lucide/svelte/icons/building-2';
@@ -84,34 +86,40 @@
 
 	const QUICK_ACTIONS = [
 		{
-			title: 'Ventas y cobranzas de hoy',
-			prompt: '¿Cuáles fueron las ventas, cantidad de pedidos y cobranzas de hoy?',
+			title: 'Cómo viene el día',
+			prompt: '¿Cómo vienen las ventas de hoy y cuánto se cobró?',
 			icon: DollarSignIcon,
 			color: 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20'
 		},
 		{
-			title: 'Alertas de stock crítico',
-			prompt: '¿Qué productos tienen stock crítico o agotado?',
-			icon: AlertTriangleIcon,
+			title: 'Qué me conviene comprar',
+			prompt: '¿Qué productos me conviene comprar y cuántas unidades?',
+			icon: ShoppingCartIcon,
 			color: 'text-amber-500 bg-amber-500/10 border-amber-500/20'
 		},
 		{
-			title: 'Clientes deudores (Cta. Cte.)',
-			prompt: '¿Quiénes son los clientes con mayor deuda acumulada en cuenta corriente?',
+			title: 'Qué falta entregar',
+			prompt: '¿Qué pedidos faltan entregar o confirmar y qué presupuestos quedaron abiertos?',
+			icon: TruckIcon,
+			color: 'text-cyan-500 bg-cyan-500/10 border-cyan-500/20'
+		},
+		{
+			title: 'Quién me debe',
+			prompt: '¿Quiénes son los clientes que más me deben?',
 			icon: UsersIcon,
 			color: 'text-blue-500 bg-blue-500/10 border-blue-500/20'
 		},
 		{
-			title: 'Márgenes y productos top',
-			prompt: '¿Cuáles son los productos más vendidos y el margen promedio este mes?',
+			title: 'Lo más vendido del mes',
+			prompt: '¿Cuáles son los productos más vendidos este mes y qué margen dejan?',
 			icon: TrendingUpIcon,
 			color: 'text-purple-500 bg-purple-500/10 border-purple-500/20'
 		},
 		{
-			title: 'Panorama general de KPIs',
-			prompt: 'Haceme un resumen general de la operación del negocio hoy (clientes, stock, ventas).',
+			title: 'Resumen del negocio',
+			prompt: 'Haceme un resumen de cómo está el negocio hoy.',
 			icon: Building2Icon,
-			color: 'text-primary bg-primary/10 border-primary/20'
+			color: 'text-slate-500 bg-slate-500/10 border-slate-500/20'
 		}
 	];
 
@@ -156,6 +164,7 @@
 		}
 
 		error = null;
+		assistant.error = null;
 		const draft = overrideText ?? input;
 		const previous = messages;
 		const controller = new AbortController();
@@ -339,7 +348,7 @@
 					</div>
 					<h3 class="text-base sm:text-lg font-bold text-foreground">¿En qué puedo ayudarte hoy?</h3>
 					<p class="mt-1 text-xs text-muted-foreground sm:text-sm max-w-lg mx-auto">
-						Preguntame sobre ventas, cobranzas, productos con stock bajo, saldo fiado de clientes o márgenes financieros del negocio.
+						Preguntame por ventas, compras, stock, pedidos, presupuestos, deudas o gastos.
 					</p>
 				</div>
 
@@ -348,7 +357,7 @@
 					<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">
 						Consultas frecuentes
 					</span>
-					<div class="grid gap-2 sm:grid-cols-2">
+					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 						{#each QUICK_ACTIONS as action}
 							{@const ActionIcon = action.icon}
 							<button
@@ -395,11 +404,11 @@
 				{/if}
 
 				{#if msg.tool_calls && msg.tool_calls.length > 0}
-					{#each msg.tool_calls as tc}
+					{#each msg.tool_calls as tc (tc.id)}
 						<div class="flex items-center gap-2 pl-9 sm:pl-11 text-xs text-muted-foreground">
 							<div class="flex items-center gap-1.5 rounded-md border border-border/80 bg-muted/60 px-2.5 py-1 font-mono text-[11px]">
 								<WrenchIcon class="size-3 text-primary animate-pulse" />
-								<span class="truncate">Consultando base de datos ({tc.function.name})...</span>
+								<span class="truncate">Consultando el sistema...</span>
 							</div>
 						</div>
 					{/each}
@@ -421,10 +430,10 @@
 			</div>
 		{/if}
 
-		{#if error}
+		{#if error || assistant.error}
 			<div class="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-center gap-2">
 				<AlertTriangleIcon class="size-4 shrink-0" />
-				<span class="break-words">{error}</span>
+				<span class="break-words">{error || assistant.error}</span>
 			</div>
 		{/if}
 	</div>
@@ -444,9 +453,9 @@
 						></span>
 					</div>
 
-					<span class="font-medium text-foreground truncate text-xs">
+					<span class="font-medium text-foreground text-xs leading-tight">
 						{#if assistant.status === 'listening'}
-							{assistant.transcript ? `"${assistant.transcript}"` : 'Te escucho... hablá ahora'}
+							{assistant.transcript ? 'Al terminar, tocá Enviar' : 'Te escucho, hablá tranquilo'}
 						{:else if assistant.status === 'processing'}
 							Interpretando y consultando ERP...
 						{:else}
@@ -460,9 +469,9 @@
 						<button
 							type="button"
 							onclick={assistant.submitNow}
-							class="flex items-center gap-1 rounded-md border border-primary/40 bg-primary/20 px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/30 cursor-pointer"
+							class="flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
 						>
-							<CheckIcon class="size-3" />
+							<SendIcon class="size-4" />
 							<span>Enviar</span>
 						</button>
 					{/if}
@@ -493,15 +502,20 @@
 			onsubmit={(e) => {
 				e.preventDefault();
 				if (assistant.status === 'listening') {
-					assistant.cancelListening();
+					assistant.submitNow();
+				} else {
+					send();
 				}
-				send();
 			}}
 			class="relative flex items-end gap-1.5 sm:gap-2 rounded-xl border bg-background p-1 sm:p-1.5 shadow-xs focus-within:border-primary/80 focus-within:ring-2 focus-within:ring-primary/20 transition-all"
 		>
 			<textarea
 				bind:this={textareaEl}
 				bind:value={input}
+				oninput={() => {
+					// Typing takes over: keep listening would overwrite the correction.
+					if (assistant.status === 'listening') assistant.cancelListening();
+				}}
 				onkeydown={(e) => {
 					if (e.key === 'Enter' && !e.shiftKey) {
 						e.preventDefault();
@@ -509,7 +523,7 @@
 					}
 				}}
 				placeholder={assistant.status === 'listening'
-					? 'Escuchando... (tocá el mic para enviar)'
+					? 'Escuchando...'
 					: 'Hacé una pregunta sobre ventas, stock, clientes... (Enter)'}
 				rows="1"
 				class="field-sizing-content min-h-10 max-h-32 w-full resize-none bg-transparent px-2.5 py-2 text-xs sm:text-sm placeholder:text-muted-foreground/70 focus:outline-none"
@@ -520,7 +534,7 @@
 					type="button"
 					onclick={() => {
 						if (assistant.status === 'idle') {
-							assistant.startListening();
+							assistant.startListening(input);
 						} else if (assistant.status === 'speaking') {
 							assistant.cancelListening();
 						} else if (assistant.status === 'listening') {

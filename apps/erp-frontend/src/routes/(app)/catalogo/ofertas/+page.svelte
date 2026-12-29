@@ -4,12 +4,17 @@
 	import * as Table from "$lib/components/ui/table/index.js";
 	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
-	import { Input } from "$lib/components/ui/input/index.js";
 	import PlusIcon from "@lucide/svelte/icons/plus";
 	import PencilIcon from "@lucide/svelte/icons/pencil";
 	import TrashIcon from "@lucide/svelte/icons/trash-2";
-	import SearchIcon from "@lucide/svelte/icons/search";
 	import PageHeader from "$lib/components/page-header.svelte";
+	import SearchForm from "$lib/components/search-form.svelte";
+	import SortHeader from "$lib/components/sort-header.svelte";
+	import { listParams } from "$lib/list-params";
+	import { matchesQuery, sortRows } from "$lib/table-sort";
+	import { page } from "$app/state";
+	import { goto } from "$app/navigation";
+	import { onMount } from "svelte";
 	import ActiveBadge from "$lib/components/active-badge.svelte";
 	import { formatMoney } from "$lib/format-price";
 	import { offerUnitTargetPrice } from "$lib/pos-offers";
@@ -24,24 +29,31 @@
 	const effectivePrice = (offer: Offer) =>
 		offerUnitTargetPrice(offer, (id) => listPrice(offer.items.find((i) => i.productId === id)?.product));
 
-	// Keep the search across edit round-trips (edit page redirects back here).
-	const SEARCH_KEY = "ofertas-search";
-	let search = $state(typeof sessionStorage === "undefined" ? "" : (sessionStorage.getItem(SEARCH_KEY) ?? ""));
-	$effect(() => sessionStorage.setItem(SEARCH_KEY, search));
+	const productNames = (offer: Offer) => offer.items.map((i) => i.product?.name).join(", ");
+	// "" = default column (Nombre): sorted with the es collator, as before.
+	const SORTS: Record<string, (o: Offer) => unknown> = {
+		"": (o) => o.name,
+		mode: (o) => (o.discountType === "FIXED" ? o.type : o.discountType),
+		products: productNames,
+		price: effectivePrice,
+		active: (o) => o.isActive
+	};
+	const lp = $derived(listParams(page.url));
 
-	const sortedOffers = $derived(
-		[...data.offers].sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" }))
-	);
-
-	const filteredOffers = $derived.by(() => {
-		const q = search.trim().toLowerCase();
-		if (!q) return sortedOffers;
-		return sortedOffers.filter(
-			(offer) =>
-				offer.name.toLowerCase().includes(q) ||
-				offer.items.some((item) => item.product?.name?.toLowerCase().includes(q))
-		);
+	// Keep search + sort across edit round-trips (edit/create redirect back to the bare list).
+	const STATE_KEY = "ofertas-list-state";
+	onMount(() => {
+		const saved = sessionStorage.getItem(STATE_KEY);
+		if (!page.url.search && saved) goto(`${page.url.pathname}${saved}`, { replaceState: true, keepFocus: true });
 	});
+	$effect(() => sessionStorage.setItem(STATE_KEY, page.url.search));
+	const filteredOffers = $derived(
+		sortRows(
+			data.offers.filter((o) => matchesQuery(lp.q, o.name, productNames(o))),
+			Object.hasOwn(SORTS, lp.order) ? SORTS[lp.order] : SORTS[""],
+			lp.sort
+		)
+	);
 
 	const confirmation = new FormConfirmation();
 </script>
@@ -57,33 +69,17 @@
 	</Button>
 </PageHeader>
 
-<div class="flex items-center gap-2 mb-4">
-	<div class="relative flex-1 max-w-sm">
-		<SearchIcon class="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-		<Input
-			type="search"
-			placeholder="Buscar por nombre o producto..."
-			bind:value={search}
-			class="pl-8"
-		/>
-	</div>
-	{#if search}
-		<Button variant="ghost" size="sm" onclick={() => (search = "")}>Limpiar</Button>
-	{/if}
-	<span class="ml-auto text-sm text-muted-foreground">
-		{filteredOffers.length} {filteredOffers.length === 1 ? "oferta" : "ofertas"}
-	</span>
-</div>
+<SearchForm placeholder="Buscar por nombre o producto..." total={filteredOffers.length} noun="oferta" />
 
 <div class="rounded-md border bg-card">
 	<Table.Root class="tabular-nums">
 		<Table.Header>
 			<Table.Row>
-				<Table.Head>Nombre</Table.Head>
-				<Table.Head>Modalidad</Table.Head>
-				<Table.Head>Productos</Table.Head>
-				<Table.Head class="text-right">Precio Actual</Table.Head>
-				<Table.Head>Estado</Table.Head>
+				<Table.Head><SortHeader label="Nombre" /></Table.Head>
+				<Table.Head><SortHeader label="Modalidad" column="mode" /></Table.Head>
+				<Table.Head><SortHeader label="Productos" column="products" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Precio Actual" column="price" /></Table.Head>
+				<Table.Head><SortHeader label="Estado" column="active" /></Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
 		</Table.Header>
@@ -163,7 +159,7 @@
 			{:else}
 				<Table.Row>
 					<Table.Cell colspan={6} class="h-24 text-center">
-						{search ? "No se encontraron ofertas que coincidan con la búsqueda." : "No hay ofertas creadas."}
+						{lp.q ? "No se encontraron ofertas que coincidan con la búsqueda." : "No hay ofertas creadas."}
 					</Table.Cell>
 				</Table.Row>
 			{/each}

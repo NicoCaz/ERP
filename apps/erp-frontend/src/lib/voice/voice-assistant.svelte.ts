@@ -3,46 +3,26 @@
  * Portado y optimizado para móviles y escritorio con Svelte 5 runes.
  */
 
-import { toSpeechText } from '$lib/speech-text';
+import { toSpokenReply } from '$lib/speech-text';
+import { joinSpeech } from './transcript';
 
 export type VoiceAssistantStatus = 'idle' | 'listening' | 'processing' | 'speaking';
 
 const LANGUAGE = 'es-AR';
 const VOICE = 'nova';
-const AUTO_SEND_DELAY_MS = 1000;
+/** The mic turns itself off after this long without a new word. Nothing is sent on its own. */
+const IDLE_MS = 60_000;
+
+const MIC_ERRORS: Record<string, string> = {
+  'not-allowed': 'El navegador no tiene permiso para usar el micrófono. Tocá el candado junto a la dirección y permitilo.',
+  'service-not-allowed': 'El navegador no tiene permiso para usar el micrófono. Tocá el candado junto a la dirección y permitilo.',
+  'audio-capture': 'No se encontró un micrófono.',
+  network: 'Se cortó la conexión y dejé de escuchar. Revisá internet y probá de nuevo.',
+};
 
 export interface VoiceAssistantOptions {
   onSendMessage?: (text: string) => Promise<string | void>;
   onTranscriptChange?: (text: string) => void;
-}
-
-const STOP_WORDS = new Set([
-  'para',
-  'pará',
-  'para para',
-  'pará pará',
-  'stop',
-  'espera',
-  'esperá',
-  'corta',
-  'cortá',
-  'silencio',
-  'callate',
-  'cállate',
-  'basta',
-  'ya está',
-  'listo',
-  'pausa',
-  'pause',
-  'shh',
-]);
-
-function isPureStopCommand(text: string): boolean {
-  const normalized = text
-    .toLowerCase()
-    .trim()
-    .replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, '');
-  return STOP_WORDS.has(normalized);
 }
 
 function getSR(): any {
@@ -66,12 +46,10 @@ export class VoiceAssistant {
   private isSessionActive = false;
   private isRecognitionRunning = false;
   private recognition: any = null;
-  private silenceTimer: any = null;
-  private maxUtteranceTimer: any = null;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private currentAudio: HTMLAudioElement | null = null;
-  private currentUtteranceText = '';
-  private lastHeardText = '';
-  private assistantSpeakingStartedAt = 0;
+  /** Said before the engine last restarted (it stops by itself after a pause on phones). */
+  private saidBefore = '';
 
   constructor(options: VoiceAssistantOptions = {}) {
     this.onSendMessage = options.onSendMessage;
@@ -107,7 +85,8 @@ export class VoiceAssistant {
     }
   };
 
-  speakText = async (text: string) => {
+  speakText = async (reply: string) => {
+    const text = toSpokenReply(reply);
     if (!text || this.isMuted || !this.isSessionActive) {
       if (this.isSessionActive) this.cancelListening();
       return;
@@ -115,7 +94,6 @@ export class VoiceAssistant {
 
     this.stopAudio();
     this.status = 'speaking';
-    this.assistantSpeakingStartedAt = Date.now();
 
     const onPlaybackFinished = () => {
       this.currentAudio = null;
@@ -158,7 +136,7 @@ export class VoiceAssistant {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       if (!this.isSessionActive || this.status !== 'speaking') return;
 
-      const utterance = new SpeechSynthesisUtterance(toSpeechText(text));
+      const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = LANGUAGE;
 
       const voices = window.speechSynthesis.getVoices();
@@ -182,7 +160,7 @@ export class VoiceAssistant {
    * Envía inmediatamente lo transcripto hasta el momento, deteniendo el micrófono
    */
   submitNow = () => {
-    const textToSubmit = (this.currentUtteranceText || this.transcript).trim();
+    const textToSubmit = this.transcript.trim();
     if (!textToSubmit) {
       this.cancelListening();
       return;
@@ -194,12 +172,7 @@ export class VoiceAssistant {
     const cleaned = textToSubmit.trim();
     if (!cleaned || this.status === 'processing') return;
 
-    if (isPureStopCommand(cleaned)) {
-      this.cancelListening();
-      return;
-    }
-
-    this.clearTimers();
+    clearTimeout(this.idleTimer);
 
     // Detenemos el reconocimiento antes de procesar para liberar el micrófono
     if (this.recognition) {
@@ -212,8 +185,6 @@ export class VoiceAssistant {
 
     this.status = 'processing';
     this.transcript = cleaned;
-    this.currentUtteranceText = '';
-    this.lastHeardText = '';
 
     try {
       const reply = await this.onSendMessage?.(cleaned);
@@ -228,33 +199,24 @@ export class VoiceAssistant {
     }
   };
 
-  private clearTimers = () => {
-    if (this.silenceTimer) {
-      clearTimeout(this.silenceTimer);
-      this.silenceTimer = null;
-    }
-    if (this.maxUtteranceTimer) {
-      clearTimeout(this.maxUtteranceTimer);
-      this.maxUtteranceTimer = null;
-    }
+  private restartIdleTimer = () => {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      // What was said stays in the text box, ready to send.
+      const heard = Boolean(this.transcript);
+      this.cancelListening();
+      if (!heard) this.error = 'No te escuché. Tocá el micrófono y probá de nuevo.';
+    }, IDLE_MS);
   };
 
-  /** Envía lo transcripto si en `ms` no llegó nada nuevo. */
-  private submitAfter = (ms: number) =>
-    setTimeout(() => {
-      if (this.currentUtteranceText && this.isSessionActive) {
-        this.submitSpeech(this.currentUtteranceText);
-      }
-    }, ms);
-
-  startListening = async () => {
+  /** `draft` is what the text box already has: dictation continues it. */
+  startListening = async (draft = '') => {
     this.error = null;
     this.stopAudio();
-    this.clearTimers();
     this.isSessionActive = true;
-    this.currentUtteranceText = '';
-    this.lastHeardText = '';
+    this.saidBefore = draft;
     this.transcript = '';
+    this.restartIdleTimer();
 
     const SpeechRecognition = getSR();
 
@@ -277,108 +239,30 @@ export class VoiceAssistant {
       };
 
       recognition.onresult = (event: any) => {
-        let interim = '';
-        let final = '';
-        let hasFinalResult = false;
+        // Late results from a session already sent or cancelled.
+        if (this.recognition !== recognition) return;
+        const phrases = Array.from(event.results as ArrayLike<any>, (res) => res[0].transcript as string);
+        const heard = joinSpeech([this.saidBefore, ...phrases]);
+        if (!heard || heard === this.transcript) return;
 
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          const res = event.results[i];
-          if (res.isFinal) {
-            final += res[0].transcript;
-            hasFinalResult = true;
-          } else {
-            interim += res[0].transcript;
-          }
-        }
-
-        const currentText = (final || interim).trim();
-        if (!currentText || !this.isSessionActive) return;
-
-        // Barge-in: interrumpe el habla de la IA si el usuario habla
-        if (this.status === 'speaking') {
-          const timeSinceSpeechStarted = Date.now() - this.assistantSpeakingStartedAt;
-          if (timeSinceSpeechStarted > 300 && currentText.length >= 2) {
-            this.stopAudio();
-            this.status = 'listening';
-
-            if (isPureStopCommand(currentText)) {
-              this.transcript = '';
-              this.currentUtteranceText = '';
-              this.lastHeardText = '';
-              return;
-            }
-          } else {
-            return;
-          }
-        }
-
-        const isNewText = currentText !== this.lastHeardText;
-        this.lastHeardText = currentText;
-        this.transcript = currentText;
-        this.currentUtteranceText = currentText;
-
-        if (this.onTranscriptChange) {
-          this.onTranscriptChange(currentText);
-        }
-
-        // Si el usuario dijo algo nuevo, reseteamos el timer de silencio
-        if (isNewText) {
-          if (this.silenceTimer) {
-            clearTimeout(this.silenceTimer);
-            this.silenceTimer = null;
-          }
-
-          // Si el motor ya finalizó la frase gramatical, cortamos más rápido (700ms); si es interim, esperamos 1000ms
-          this.silenceTimer = this.submitAfter(hasFinalResult ? 700 : AUTO_SEND_DELAY_MS);
-
-          // Timer máximo de seguridad: si después de 4.5s no se ha cortado, enviar
-          if (!this.maxUtteranceTimer) {
-            this.maxUtteranceTimer = this.submitAfter(4500);
-          }
-        } else {
-          // El texto no cambió (el motor solo emite ruido de fondo o eventos duplicados)
-          // NO reseteamos el timer para permitir que corte con seguridad
-          if (!this.silenceTimer) {
-            this.silenceTimer = this.submitAfter(700);
-          }
-        }
-      };
-
-      // Detección nativa del navegador cuando finaliza el habla
-      recognition.onspeechend = () => {
-        if (this.currentUtteranceText.trim() && this.isSessionActive) {
-          this.clearTimers();
-          this.silenceTimer = this.submitAfter(450);
-        }
-      };
-
-      recognition.onsoundend = () => {
-        if (this.currentUtteranceText.trim() && this.isSessionActive && !this.silenceTimer) {
-          this.silenceTimer = this.submitAfter(500);
-        }
+        this.transcript = heard;
+        this.onTranscriptChange?.(heard);
+        this.restartIdleTimer();
       };
 
       recognition.onerror = (event: any) => {
-        if (event.error === 'not-allowed') {
-          this.error = 'Permiso de micrófono denegado en el navegador.';
-          this.isSessionActive = false;
-          this.status = 'idle';
-        }
+        // 'no-speech' and 'aborted' are normal pauses: onend restarts the engine.
+        const message = MIC_ERRORS[event.error];
+        if (!message || this.recognition !== recognition) return;
+        this.cancelListening();
+        this.error = message;
       };
 
       recognition.onend = () => {
+        if (this.recognition !== recognition) return;
         this.isRecognitionRunning = false;
-        if (this.isSessionActive && this.status === 'listening') {
-          if (this.currentUtteranceText.trim()) {
-            this.submitSpeech(this.currentUtteranceText);
-          } else {
-            setTimeout(() => {
-              this.ensureRecognitionRunning();
-            }, 100);
-          }
-        } else if (!this.isSessionActive) {
-          this.status = 'idle';
-        }
+        this.saidBefore = this.transcript || this.saidBefore;
+        setTimeout(this.ensureRecognitionRunning, 100);
       };
 
       this.recognition = recognition;
@@ -396,7 +280,7 @@ export class VoiceAssistant {
   cancelListening = () => {
     this.isSessionActive = false;
     this.isRecognitionRunning = false;
-    this.clearTimers();
+    clearTimeout(this.idleTimer);
 
     if (this.recognition) {
       try {
@@ -407,7 +291,5 @@ export class VoiceAssistant {
     this.stopAudio();
     this.status = 'idle';
     this.transcript = '';
-    this.currentUtteranceText = '';
-    this.lastHeardText = '';
   };
 }

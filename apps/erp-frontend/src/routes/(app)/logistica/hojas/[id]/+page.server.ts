@@ -1,15 +1,19 @@
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { deliveryRouteService } from '$lib/server/logistics';
 import { orderService } from '$lib/server/orders';
+import { clientService } from '$lib/server/clients';
+import { forDelivery, isWalkIn } from '$lib/delivery';
 import type { PageServerLoad, Actions } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
-	const route = await deliveryRouteService.findById(params.id).catch(() => redirect(303, '/logistica'));
-	// Filtered in SQL and not cut by page: with the default limit an old confirmed order
-	// never showed up as assignable to this route.
-	const { data: eligibleOrders } = await orderService.findAll({ status: 'CONFIRMED', unassignedOnly: true, limit: 10_000 });
+	const route = await deliveryRouteService.findById(params.id).catch((err) => {
+		reportHandledError(err);
+		redirect(303, '/logistica');
+	});
+	const { data: eligibleOrders } = await orderService.findAll({ toDeliver: true, desc: false, limit: 10_000 });
 
-	return { route, eligibleOrders };
+	return { route: { ...route, orders: route.orders.map(forDelivery) }, eligibleOrders: eligibleOrders.map(forDelivery) };
 };
 
 export const actions: Actions = {
@@ -26,8 +30,9 @@ export const actions: Actions = {
 		try {
 			await deliveryRouteService.updateStatus(id, status as any);
 			return { success: true };
-		} catch (err: any) {
-			return fail(400, { error: err.message || 'Error al cambiar estado de la ruta.' });
+		} catch (err) {
+			reportHandledError(err);
+			return fail(400, { error: userMessage(err, 'Error al cambiar estado de la ruta.') });
 		}
 	},
 
@@ -43,9 +48,30 @@ export const actions: Actions = {
 		try {
 			await deliveryRouteService.assignOrders(id, orderIds);
 			return { success: true };
-		} catch (err: any) {
-			return fail(400, { error: err.message || 'Error al asignar pedidos.' });
+		} catch (err) {
+			reportHandledError(err);
+			return fail(400, { error: userMessage(err, 'Error al asignar pedidos.') });
 		}
+	},
+
+	saveContact: async ({ params, request }) => {
+		const data = await request.formData();
+		const clientId = data.get('clientId')?.toString();
+		// Blank fields are left as they were.
+		const address = data.get('address')?.toString().trim() || undefined;
+		const phone = data.get('phone')?.toString().trim() || undefined;
+		if (!address && !phone) return fail(400, { error: 'Escribí la dirección o el teléfono.' });
+
+		const route = await deliveryRouteService.findById(params.id).catch((err) => {
+			reportHandledError(err);
+			redirect(303, '/logistica');
+		});
+		const order = route.orders.find((o) => o.clientId === clientId);
+		if (!order) return fail(400, { error: 'El cliente no está en este reparto.' });
+		if (isWalkIn(order)) return fail(400, { error: 'No se pueden guardar datos de contacto en Consumidor Final.' });
+
+		await clientService.update(order.clientId, { address, phone });
+		return { success: true };
 	},
 
 	removeOrder: async ({ params, request }) => {
@@ -61,8 +87,9 @@ export const actions: Actions = {
 		try {
 			await deliveryRouteService.removeOrder(id, orderId);
 			return { success: true };
-		} catch (err: any) {
-			return fail(400, { error: err.message || 'Error al quitar pedido.' });
+		} catch (err) {
+			reportHandledError(err);
+			return fail(400, { error: userMessage(err, 'Error al quitar pedido.') });
 		}
 	}
 };

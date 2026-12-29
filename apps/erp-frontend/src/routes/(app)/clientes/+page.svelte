@@ -20,16 +20,16 @@
 	</Button>
 </PageHeader>
 
-<SearchForm placeholder="Buscar por nombre o CUIT..." total={data.total} noun="cliente" preserveParams={["sort"]} />
+<SearchForm placeholder="Buscar por nombre o CUIT..." total={data.total} noun="cliente" />
 
 <div class="rounded-md border bg-card">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
 				<Table.Head><SortHeader label="Nombre" /></Table.Head>
-				<Table.Head>CUIT</Table.Head>
-				<Table.Head class="text-right">Saldo Cta. Cte.</Table.Head>
-				<Table.Head>Estado</Table.Head>
+				<Table.Head><SortHeader label="CUIT" column="cuit" /></Table.Head>
+				<Table.Head class="text-right"><SortHeader label="Saldo Cta. Cte." column="balance" /></Table.Head>
+				<Table.Head><SortHeader label="Estado" column="active" /></Table.Head>
 				<Table.Head class="text-right">Acciones</Table.Head>
 			</Table.Row>
 		</Table.Header>

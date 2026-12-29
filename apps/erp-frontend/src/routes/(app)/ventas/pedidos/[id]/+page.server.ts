@@ -1,3 +1,4 @@
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { redirect, fail } from '@sveltejs/kit';
 import { orderService } from '$lib/server/orders';
 import { settingsService } from '$lib/server/settings';
@@ -19,7 +20,7 @@ export const load: PageServerLoad = async ({ params }) => {
 			settings
 		};
 	} catch (e) {
-		console.error("Error loading order:", e);
+		reportHandledError(e);
 		redirect(303, '/ventas/pedidos');
 	}
 };
@@ -41,8 +42,9 @@ export const actions: Actions = {
 			} else {
 				await orderService.updateStatus(id, status as any);
 			}
-		} catch (err: any) {
-			return fail(err instanceof BusinessError ? err.status : 400, { error: err.message || 'Error al actualizar el estado.' });
+		} catch (err) {
+			reportHandledError(err);
+			return fail(err instanceof BusinessError ? err.status : 400, { error: userMessage(err, 'Error al actualizar el estado.') });
 		}
 
 		return { success: true };

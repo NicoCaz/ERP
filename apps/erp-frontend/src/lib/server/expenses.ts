@@ -1,43 +1,58 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, sql, type AnyColumn } from 'drizzle-orm';
 import { db, schema, type Tx } from './db';
 import { BusinessError } from './catalog';
 import { isUuid } from '$lib/checkout-guards';
 import { isValidCashAmount } from '$lib/cash-session-guards';
 import { round2 } from '$lib/utils';
 import { parseCivilDate } from './date';
+import { claimSubmitKey } from './submit-key';
 
 type ExpenseCategory = (typeof schema.expenseCategoryEnum.enumValues)[number];
 
+// `?order=` whitelist; anything else sorts by date. Enums sort in declaration order.
+const EXPENSE_ORDER: Record<string, AnyColumn> = {
+  category: schema.expenses.category,
+  description: schema.expenses.description,
+  amount: schema.expenses.amount,
+  status: schema.expenses.status,
+};
+
 export const expenseService = {
-  async create(data: { category: ExpenseCategory; amount: number; description: string; date?: string }) {
+  async create(data: { category: ExpenseCategory; amount: number; description: string; date?: string }, submitKey?: unknown) {
     if (!isValidCashAmount(data.amount, true)) {
       throw new BusinessError('El monto debe ser mayor a 0, con hasta 2 decimales.', 400, 'INVALID_AMOUNT');
     }
     // Validated before the insert: an invalid calendar date throws a 400.
     const date = data.date ? parseCivilDate(data.date) : new Date();
-    const [expense] = await db
-      .insert(schema.expenses)
-      .values({
-        category: data.category,
-        amount: String(round2(data.amount)),
-        description: data.description,
-        date,
-        status: 'ACTIVE',
-      })
-      .returning();
-    return expense;
+    return db.transaction(async (tx) => {
+      await claimSubmitKey(tx, submitKey);
+      const [expense] = await tx
+        .insert(schema.expenses)
+        .values({
+          category: data.category,
+          amount: String(round2(data.amount)),
+          description: data.description,
+          date,
+          status: 'ACTIVE',
+        })
+        .returning();
+      return expense;
+    });
   },
 
-  async findAll(filters: { page?: number; limit?: number } = {}) {
-    const { page = 1, limit = 50 } = filters;
+  async findAll(filters: { page?: number; limit?: number; search?: string; order?: string; desc?: boolean } = {}) {
+    const { page = 1, limit = 50, search, order = '', desc: descending = false } = filters;
     const offset = (page - 1) * limit;
 
+    const where = search ? ilike(schema.expenses.description, `%${search}%`) : undefined;
+    const by = Object.hasOwn(EXPENSE_ORDER, order) ? EXPENSE_ORDER[order] : schema.expenses.date;
     const data = await db.query.expenses.findMany({
-      orderBy: desc(schema.expenses.date),
+      where,
+      orderBy: [descending ? desc(by) : by, schema.expenses.id],
       limit,
       offset,
     });
-    const total = await db.$count(schema.expenses);
+    const total = await db.$count(schema.expenses, where);
     // Sum over every active expense, not just the current page.
     const [{ activeTotal }] = await db
       .select({ activeTotal: sql<string>`coalesce(sum(${schema.expenses.amount}), 0)` })

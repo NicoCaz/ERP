@@ -8,6 +8,7 @@ import {
   isEligibleDebtClient,
   matchesDebtCollectionReplay,
   validateDebtCollectionAmount,
+  type DebtPaymentMethod,
 } from '$lib/pos-debt';
 import { round2 } from '$lib/utils';
 
@@ -84,6 +85,13 @@ export async function post(
   return row;
 }
 
+const paid = schema.accountTransactions;
+/** Cobros de deuda separados por medio: solo `cash` entra en el efectivo esperado de la caja. */
+export const debtCollectedSums = {
+  cash: sql<string>`coalesce(sum(-${paid.amount}) filter (where ${paid.paymentMethod} is distinct from 'QR'), 0)`,
+  qr: sql<string>`coalesce(sum(-${paid.amount}) filter (where ${paid.paymentMethod} = 'QR'), 0)`,
+};
+
 export const ledgerService = {
   /** Carga una deuda al cliente (al crear un pedido a cuenta corriente). Must run inside a db.transaction. */
   async charge(tx: Tx, clientId: string, amount: number, orderId?: string, meta?: EntryMeta) {
@@ -106,10 +114,10 @@ export const ledgerService = {
 
   findByClientRequestId,
 
-  /** Efectivo cobrado por deudas de cuenta corriente dentro de una sesión de caja. */
-  async getSessionDebtCollected(q: DB | Tx, sessionId: string): Promise<number> {
+  /** Deudas de cuenta corriente cobradas dentro de una sesión de caja, por medio de pago. */
+  async getSessionDebtCollected(q: DB | Tx, sessionId: string): Promise<{ cash: number; qr: number }> {
     const [row] = await q
-      .select({ total: sql<string>`coalesce(sum(-${schema.accountTransactions.amount}), 0)` })
+      .select(debtCollectedSums)
       .from(schema.accountTransactions)
       .where(
         and(
@@ -117,7 +125,7 @@ export const ledgerService = {
           eq(schema.accountTransactions.type, 'PAYMENT'),
         ),
       );
-    return round2(Number(row?.total ?? 0));
+    return { cash: round2(Number(row?.cash ?? 0)), qr: round2(Number(row?.qr ?? 0)) };
   },
 
   /**
@@ -180,10 +188,10 @@ export const ledgerService = {
   },
 
   /**
-   * Registra un cobro de deuda en efectivo vinculado a sesión de caja, operador e idempotencia.
+   * Registra un cobro de deuda (efectivo o QR) vinculado a sesión de caja, operador e idempotencia.
    * Debe correr dentro de una transacción que ya bloqueó la CashSession (orden: CashSession -> Client).
    */
-  async collectCashDebtTx(
+  async collectDebtTx(
     tx: Tx,
     input: {
       clientId: string;
@@ -192,6 +200,7 @@ export const ledgerService = {
       cajaNumber: number;
       userId: string;
       clientRequestId: string;
+      method: DebtPaymentMethod;
     },
   ): Promise<{ balance: number }> {
     const client = await lockClient(tx, input.clientId);
@@ -223,7 +232,8 @@ export const ledgerService = {
         amount: (-check.amountCents / 100).toFixed(2),
         balance: check.nextBalance.toFixed(2),
         createdAt: new Date(),
-        description: `Cobro de deuda en efectivo (Caja ${input.cajaNumber})`,
+        description: `Cobro de deuda ${input.method === 'QR' ? 'con QR' : 'en efectivo'} (Caja ${input.cajaNumber})`,
+        paymentMethod: input.method,
         cashSessionId: input.sessionId,
         userId: input.userId,
         clientRequestId: input.clientRequestId,

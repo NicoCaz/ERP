@@ -21,8 +21,8 @@ const vite = await createServer({
 			name: 'real-check-db',
 			enforce: 'pre',
 			resolveId(id) {
-				if (id === './db' || id === '$lib/server/db') return '\0check-db';
-				if (id === './env' || id === '$lib/server/env') return '\0check-env';
+				if (id === './db' || id === '$lib/server/db' || id === `${root}src/lib/server/db`) return '\0check-db';
+				if (id === './env' || id === '$lib/server/env' || id === `${root}src/lib/server/env`) return '\0check-env';
 			},
 			load(id) {
 				if (id === '\0check-env') return `export const env = { JWT_SECRET: 'check-only' };`;
@@ -132,7 +132,7 @@ assert.equal((await pos({ action: 'CHARGE', clientRequestId: req(), clientId, am
 assert.equal((await call(admin, 'GET', cashier)).status, 403);
 
 // 6. Existing POS cash collection keeps working and is the only cash path.
-const collected = await cashSessionService.collectDebt(cashier.id, { clientId, amount: 500.5, cajaNumber, sessionId: session.id, clientRequestId: req() });
+const collected = await cashSessionService.collectDebt(cashier.id, { clientId, amount: 500.5, cajaNumber, sessionId: session.id, clientRequestId: req(), method: 'CASH' });
 assert.equal(collected.balance, 1000);
 const summary = await cashSessionService.getSessionSummary('LOCAL', cajaNumber);
 assert.equal(summary.totalDebtCollected, 500.5);
@@ -171,7 +171,7 @@ assert.equal((await pos({ ...charge, note: 'Otra nota' })).status, 409);
 assert.equal((await pos({ action: 'CREATE', clientRequestId: createReq, name: `Cliente ${suffix}`, alias: `ali${suffix}`, phone: '111' })).status, 409);
 assert.equal((await pos({ action: 'CREATE', clientRequestId: createReq, name: `Cliente ${suffix}`, alias: `ali${suffix}` })).status, 200);
 const collectReq = req();
-await cashSessionService.collectDebt(cashier.id, { clientId: namesake.body.clientId, amount: 1, cajaNumber, sessionId: session.id, clientRequestId: collectReq });
+await cashSessionService.collectDebt(cashier.id, { clientId: namesake.body.clientId, amount: 1, cajaNumber, sessionId: session.id, clientRequestId: collectReq, method: 'CASH' });
 assert.equal((await pos({ action: 'CHARGE', clientRequestId: collectReq, clientId: namesake.body.clientId, amount: 1, note: 'Reusa clave' })).status, 409);
 const overflow = await adm({ action: 'ADJUST', clientRequestId: req(), clientId: namesake.body.clientId, amount: 9_999_999_999.99, note: 'Desborde' });
 assert.equal(overflow.status, 400);
@@ -216,6 +216,23 @@ const sale = await posService.createSale(cashier.id, {
 const [saleEntry] = await client`SELECT "userId", "cashSessionId", "amount"::text AS amount, "balance"::text AS balance FROM "AccountTransaction" WHERE "orderId" = ${sale.id}`;
 assert.deepEqual(saleEntry, { userId: cashier.id, cashSessionId: session.id, amount: '300.00', balance: '100.00' });
 assert.equal((await cashSessionService.getSessionSummary('LOCAL', cajaNumber)).expectedCash, 601.5, 'credit sale adds no cash');
+
+// 9b. QR collection lowers the debt, stays out of the expected cash and shows apart in every report.
+await client`UPDATE "AccountTransaction" SET "paymentMethod" = NULL WHERE "clientRequestId" = ${collectReq}`; // collected before the column existed
+const { reportsService } = await vite.ssrLoadModule('/src/lib/server/reports.ts');
+const { todayInArgentina } = await vite.ssrLoadModule('/src/lib/pos-invoicing.js');
+const { loadDaySummary } = await vite.ssrLoadModule('/src/lib/server/day-summary.ts');
+const dayTotals = async () => {
+	const report = (await reportsService.getDailySalesBreakdown(todayInArgentina())).cajas.find((c) => c.key === `CAJA_${cajaNumber}`).session;
+	const day = await loadDaySummary(new URL('http://localhost/caja/resumen'), `CAJA_${cajaNumber}`);
+	return [report.totalDebtCollected, report.totalDebtQr, report.expectedCash, day.totalDebtCollected, day.totalDebtQr];
+};
+const before = await dayTotals();
+const qrCollected = await cashSessionService.collectDebt(cashier.id, { clientId, amount: 100, cajaNumber, sessionId: session.id, clientRequestId: req(), method: 'QR' });
+assert.equal(qrCollected.balance, 0);
+const withQr = await cashSessionService.getSessionSummary('LOCAL', cajaNumber);
+assert.deepEqual([withQr.totalDebtCollected, withQr.totalDebtQr, withQr.expectedCash], [501.5, 100, 601.5]);
+assert.deepEqual((await dayTotals()).map((v, i) => Math.round((v - before[i]) * 100) / 100), [0, 100, 0, 0, 100]);
 
 // 10. Closed register refuses new POS actions but replays a finished one.
 await cashSessionService.close(cashier.id, { channel: 'LOCAL', cajaNumber, closingCash: 601.5, sessionId: session.id });

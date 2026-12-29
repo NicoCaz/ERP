@@ -7,11 +7,13 @@ export type CartItem = Omit<PosSaleItem, 'productId'> & {
 	product: PosProduct | null;
 	description: string;
 	unitPrice: number;
+	/** The increase came from the +10% button, not from a manual edit. */
+	tenPercent?: boolean;
 };
 
-export const portions = { 'QUESO-SUELTO': 'Queso', 'SALAME-SUELTO': 'Salame' } as const;
+export const portions = { 'QUESO-SUELTO': 'Queso', 'SALAME-SUELTO': 'Salame', ENVASE: 'Envase' } as const;
 
-export function saleItem({ product, variableSku, unitPrice, ...line }: CartItem): PosSaleItem {
+export function saleItem({ product, variableSku, unitPrice, tenPercent: _tenPercent, ...line }: CartItem): PosSaleItem {
 	if (variableSku) return { variableSku, quantity: 1, unitPrice };
 	return { productId: product?.id, unitPrice, ...line };
 }
@@ -19,6 +21,16 @@ export function saleItem({ product, variableSku, unitPrice, ...line }: CartItem)
 export function unitIncrease(base: number, price: number) {
 	if (!isValidCashAmount(price, true)) return 0;
 	return Math.max(0, toCents(price) - toCents(base)) / 100;
+}
+
+/** Sets a line's catalog price; a +10% line gets its increase recalculated from the new price. */
+export function setLinePrice(item: CartItem, unitPrice: number, tenPercent = !!item.tenPercent) {
+	item.unitPrice = unitPrice;
+	if (!tenPercent && !item.tenPercent) return; // a manual increase stays as the cashier set it
+	const increase = tenPercent ? Math.round(toCents(unitPrice) / 10) / 100 : 0;
+	item.tenPercent = increase > 0;
+	item.unitSurcharge = increase || undefined;
+	item.surchargeReason = increase ? 'Aumento 10%' : undefined;
 }
 
 export function checkoutPayments(total: number, payments: PosPayment[], clientId?: string) {

@@ -5,16 +5,24 @@ import { DebtIdempotencyConflictError, ledgerService } from './ledger';
 import { buildSalaryDescription, normalizeCashEmployeeName } from '$lib/cash-employees';
 import { cashEmployeeService } from './cash-employees';
 import { isUuid } from '$lib/checkout-guards';
-import { hasExpectedCashChanged, isUniqueConstraintViolation, isValidCashAmount, parseCajaNumber } from '$lib/cash-session-guards';
+import {
+  hasExpectedCashChanged,
+  isUniqueConstraintViolation,
+  isValidCashAmount,
+  isValidReconciliationAmount,
+  parseCajaNumber,
+} from '$lib/cash-session-guards';
 import {
   computeSessionExpectedCash,
   matchesDebtCollectionReplay,
   type DebtCollectionReplayTarget,
+  type DebtPaymentMethod,
   type PersistedDebtCollection,
 } from '$lib/pos-debt';
 import { round2 } from '$lib/utils';
 import { computeMovementCashSnapshot } from '$lib/cash-voucher';
 import { argentineDayRangeUtc } from '$lib/pos-invoicing';
+import { claimSubmitKey } from './submit-key';
 
 export type SalesChannel = (typeof schema.salesChannelEnum.enumValues)[number];
 type CashMovementType = (typeof schema.cashMovementTypeEnum.enumValues)[number];
@@ -88,7 +96,7 @@ async function sessionCashTotals(tx: Tx, sessionId: string) {
     .select({ total: sql<string>`coalesce(sum(${schema.cashMovements.amount}), 0)` })
     .from(schema.cashMovements)
     .where(and(eq(schema.cashMovements.cashSessionId, sessionId), eq(schema.cashMovements.status, 'ACTIVE')));
-  const totalDebtCollected = await ledgerService.getSessionDebtCollected(tx, sessionId);
+  const { cash: totalDebtCollected } = await ledgerService.getSessionDebtCollected(tx, sessionId);
   return {
     totalCash: Number(cashPaid?.total ?? 0),
     totalDebtCollected,
@@ -198,6 +206,7 @@ export const cashSessionService = {
       payee?: string;
       cajaNumber?: number;
       sessionId?: string;
+      submitKey?: string;
     },
   ) {
     if (!schema.cashMovementTypeEnum.enumValues.includes(data.type)) {
@@ -219,6 +228,7 @@ export const cashSessionService = {
     }
 
     return db.transaction(async (tx: Tx) => {
+      await claimSubmitKey(tx, data.submitKey);
       // FOR UPDATE: concurrent withdrawals on one register serialize, so each voucher's
       // before/after cash is exact. Session row first keeps the lock order of sales and close.
       const session = await lockOpenSession(tx, data.channel, cajaNumber, 'update');
@@ -285,8 +295,8 @@ export const cashSessionService = {
   },
 
   /**
-   * Cobro posterior de deuda en efectivo dentro de una sesión LOCAL abierta.
-   * No crea ninguna Order ni Payment: solo impacta cuenta corriente y totalDebtCollected/expectedCash.
+   * Cobro posterior de deuda (efectivo o QR) dentro de una sesión LOCAL abierta.
+   * No crea ninguna Order ni Payment: solo impacta cuenta corriente y, si es efectivo, totalDebtCollected/expectedCash.
    */
   async collectDebt(
     userId: string,
@@ -296,6 +306,7 @@ export const cashSessionService = {
       cajaNumber?: number;
       sessionId: string;
       clientRequestId: string;
+      method: DebtPaymentMethod;
     },
   ): Promise<{ balance: number }> {
     if (!isUuid(data.clientId)) throw new BusinessError('Elegí un cliente válido.', 400, 'INVALID_CLIENT_ID');
@@ -316,6 +327,7 @@ export const cashSessionService = {
       amount: data.amount,
       sessionId: data.sessionId,
       cajaNumber,
+      method: data.method,
     };
 
     const preExisting = await ledgerService.findByClientRequestId(db, data.clientRequestId);
@@ -344,13 +356,14 @@ export const cashSessionService = {
           throw CashSessionMismatchError('cobrar la deuda');
         }
 
-        return ledgerService.collectCashDebtTx(tx, {
+        return ledgerService.collectDebtTx(tx, {
           clientId: data.clientId,
           amount: data.amount,
           sessionId: locked.id,
           cajaNumber,
           userId,
           clientRequestId: data.clientRequestId,
+          method: data.method,
         });
       });
     } catch (err) {
@@ -398,6 +411,84 @@ export const cashSessionService = {
         .update(schema.cashMovements)
         .set({ status: 'CANCELLED', updatedAt: new Date() })
         .where(eq(schema.cashMovements.id, movement.id))
+        .returning();
+      return updated;
+    });
+  },
+
+  /**
+   * Records or updates an admin reconciliation adjustment on a closed cash session
+   * without mutating cashier closingCash or cash movements.
+   */
+  async reconcile(userId: string, data: { sessionId: string; amount: number; note: string }) {
+    if (!isUuid(data.sessionId)) {
+      throw new BusinessError('Sesión de caja no encontrada.', 404, 'CASH_SESSION_NOT_FOUND');
+    }
+    if (!isValidReconciliationAmount(data.amount)) {
+      throw new BusinessError('Ingresá un monto de ajuste válido (hasta 2 decimales).', 400, 'INVALID_RECONCILIATION_AMOUNT');
+    }
+    const note = data.note.trim();
+    if (note.length < 3 || note.length > 500) {
+      throw new BusinessError('Indicá el motivo de la conciliación (entre 3 y 500 caracteres).', 400, 'INVALID_RECONCILIATION_NOTE');
+    }
+
+    const normalizedAmount = round2(data.amount);
+    const amountStr = String(normalizedAmount === 0 ? 0 : normalizedAmount);
+
+    return db.transaction(async (tx: Tx) => {
+      const [session] = await tx
+        .select({ id: schema.cashSessions.id, status: schema.cashSessions.status })
+        .from(schema.cashSessions)
+        .where(eq(schema.cashSessions.id, data.sessionId))
+        .for('update');
+      if (!session) throw new BusinessError('Sesión de caja no encontrada.', 404, 'CASH_SESSION_NOT_FOUND');
+      if (session.status !== 'CLOSED') {
+        throw new BusinessError('Solo se pueden conciliar cierres de caja ya cerrados.', 409, 'CASH_SESSION_NOT_CLOSED');
+      }
+
+      const now = new Date();
+      const [updated] = await tx
+        .update(schema.cashSessions)
+        .set({
+          reconciliationAmount: amountStr,
+          reconciliationNote: note,
+          reconciledAt: now,
+          reconciledByUserId: userId,
+          updatedAt: now,
+        })
+        .where(eq(schema.cashSessions.id, session.id))
+        .returning();
+      return updated;
+    });
+  },
+
+  /** Clears a previously recorded admin reconciliation from a closed cash session. */
+  async clearReconciliation(sessionId: string) {
+    if (!isUuid(sessionId)) {
+      throw new BusinessError('Sesión de caja no encontrada.', 404, 'CASH_SESSION_NOT_FOUND');
+    }
+
+    return db.transaction(async (tx: Tx) => {
+      const [session] = await tx
+        .select({ id: schema.cashSessions.id, status: schema.cashSessions.status })
+        .from(schema.cashSessions)
+        .where(eq(schema.cashSessions.id, sessionId))
+        .for('update');
+      if (!session) throw new BusinessError('Sesión de caja no encontrada.', 404, 'CASH_SESSION_NOT_FOUND');
+      if (session.status !== 'CLOSED') {
+        throw new BusinessError('Solo se pueden conciliar cierres de caja ya cerrados.', 409, 'CASH_SESSION_NOT_CLOSED');
+      }
+
+      const [updated] = await tx
+        .update(schema.cashSessions)
+        .set({
+          reconciliationAmount: null,
+          reconciliationNote: null,
+          reconciledAt: null,
+          reconciledByUserId: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.cashSessions.id, session.id))
         .returning();
       return updated;
     });
@@ -469,7 +560,7 @@ export const cashSessionService = {
     const byMethod = Object.fromEntries(paid.map((p) => [p.method, Number(p.total)]));
 
     const cm = schema.containerMovements;
-    const [movements, activeEmployees, totalDebtCollected, containerTotals] = await Promise.all([
+    const [movements, activeEmployees, { cash: totalDebtCollected, qr: totalDebtQr }, containerTotals] = await Promise.all([
       db.query.cashMovements.findMany({
         where: eq(schema.cashMovements.cashSessionId, session.id),
         orderBy: desc(schema.cashMovements.createdAt),
@@ -513,6 +604,7 @@ export const cashSessionService = {
       totalTransfer,
       totalAccount,
       totalDebtCollected,
+      totalDebtQr,
       containerMovements: containerTotals.map((c) => ({ ...c, quantity: Number(c.quantity) })),
       totalWithdrawn,
       movements,

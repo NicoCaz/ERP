@@ -1,3 +1,4 @@
+import { reportHandledError } from '$lib/server/report-error';
 import { error } from '@sveltejs/kit';
 import { posService } from '$lib/server/pos';
 import { run } from '$lib/server/catalog';
@@ -14,7 +15,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	if (!isIsoDate(date)) error(400, 'Fecha invalida. Usa YYYY-MM-DD.');
 
 	const [sales, settings] = await run(() =>
-		Promise.all([posService.findSalesByDay(date), settingsService.getSettings().catch(() => null)])
+		Promise.all([posService.findSalesByDay(date), settingsService.getSettings().catch((err) => (reportHandledError(err), null))])
 	);
 
 	const cajaParam = url.searchParams.get('caja');

@@ -1,3 +1,4 @@
+import { reportHandledError, userMessage } from '$lib/server/report-error';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { catalogService } from '$lib/server/catalog';
@@ -124,7 +125,8 @@ export const actions: Actions = {
 				});
 			}
 		} catch (err) {
-			return fail(400, { values, error: err instanceof Error ? err.message : 'Error al crear la oferta' });
+			reportHandledError(err);
+			return fail(400, { values, error: userMessage(err, 'Error al crear la oferta') });
 		}
 
 		redirect(303, '/catalogo/ofertas');

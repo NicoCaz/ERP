@@ -9,7 +9,7 @@
  * @typedef {{ id?: string; name?: string | null; sku?: string | null }} ReportProduct
  * @typedef {{
  *   quantity: number; description?: string | null; subtotal?: string | number;
- *   unitCost?: string | number; unitPrice?: string | number; productId?: string;
+ *   unitCost?: string | number; costEstimated?: boolean; unitPrice?: string | number; productId?: string;
  *   product?: ReportProduct | null;
  * }} ReportItem
  * @typedef {{ method: string; amount: string | number; surcharge: string | number }} ReportPayment
@@ -217,12 +217,19 @@ export function summarizeDay(sales) {
   };
 }
 
+/** @param {number} n */
+const snapZero = (n) => (Math.abs(n) < 0.01 ? 0 : n);
+
 /**
  * Cierres de caja, uno por sesion, con la misma cuenta que el modal de cierre:
  * esperado = apertura + efectivo cobrado en la sesion + cobros de deuda en efectivo - movimientos activos.
  * Faltantes y sobrantes van por separado: un neto esconde los faltantes.
+ * Si un cierre tiene conciliación de admin, `rawDiff` conserva la diferencia original del cajero
+ * y `diff` refleja el saldo final (`rawDiff + reconciliationAmount`).
  * @param {Array<{ id: string; status: string; openingCash: string | number; closingCash: string | number | null;
  *   closedAt: Date | string | null; user?: { username?: string | null } | null;
+ *   reconciliationAmount?: string | number | null; reconciliationNote?: string | null;
+ *   reconciledAt?: Date | string | null; reconciledBy?: { username?: string | null } | null;
  *   movements: Array<{ amount: string | number; status: string }> }>} sessions
  * @param {Record<string, number>} cashBySession efectivo de ventas por id de sesion
  * @param {Record<string, number>} [debtBySession] cobros de deuda en efectivo por id de sesion
@@ -235,9 +242,29 @@ export function summarizeClosings(sessions, cashBySession, debtBySession = {}) {
     );
     const closed = s.status === 'CLOSED' && s.closingCash != null;
     const counted = closed ? round2(Number(s.closingCash)) : null;
-    let diff = counted === null ? null : round2(counted - expected);
-    if (diff !== null && Math.abs(diff) < 0.01) diff = 0;
-    return { closedAt: s.closedAt, cashier: s.user?.username ?? null, expected, counted, diff };
+    const rawDiff = counted === null ? null : snapZero(round2(counted - expected));
+    const hasReconciliation =
+      closed && s.reconciliationAmount != null && Number.isFinite(Number(s.reconciliationAmount));
+    const reconciliationAmount = hasReconciliation ? snapZero(round2(Number(s.reconciliationAmount))) : null;
+    const diff =
+      rawDiff === null
+        ? null
+        : hasReconciliation
+          ? snapZero(round2(rawDiff + (reconciliationAmount ?? 0)))
+          : rawDiff;
+    return {
+      id: s.id,
+      closedAt: s.closedAt,
+      cashier: s.user?.username ?? null,
+      expected,
+      counted,
+      rawDiff,
+      diff,
+      reconciliationAmount,
+      reconciliationNote: hasReconciliation ? (s.reconciliationNote ?? null) : null,
+      reconciledAt: hasReconciliation ? (s.reconciledAt ?? null) : null,
+      reconciledBy: hasReconciliation ? (s.reconciledBy?.username ?? null) : null,
+    };
   });
   // Abiertas al final.
   rows.sort((a, b) => (a.closedAt ? new Date(a.closedAt).getTime() : Infinity) - (b.closedAt ? new Date(b.closedAt).getTime() : Infinity));
@@ -316,6 +343,9 @@ export function summarizeCajas(sales, sessions = []) {
 
     let totalRevenue = 0;
     let totalCost = 0;
+    // How much of the margin rests on estimated costs, and what was sold with no cost at all.
+    let estimatedCost = 0;
+    let uncostedRevenue = 0;
     /** @type {Record<string, { total: number; count: number }>} */
     const byMethod = {
       CASH: { total: 0, count: 0 },
@@ -330,7 +360,7 @@ export function summarizeCajas(sales, sessions = []) {
     let mayoristaCount = 0;
     let mayoristaTotal = 0;
 
-    /** @type {Map<string, { productId: string; name: string; sku: string | null; unitsSold: number; revenue: number; cost: number }>} */
+    /** @type {Map<string, { productId: string; name: string; sku: string | null; unitsSold: number; revenue: number; cost: number; costEstimated: boolean }>} */
     const productsMap = new Map();
 
     for (const sale of cajaSales) {
@@ -362,6 +392,8 @@ export function summarizeCajas(sales, sessions = []) {
         const unitCost = Number(item.unitCost ?? 0);
         const itemCost = qty * unitCost;
         totalCost += itemCost;
+        if (!(unitCost > 0)) uncostedRevenue += subtotal;
+        else if (item.costEstimated) estimatedCost += itemCost;
 
         const prodId = item.product?.id ?? item.productId ?? item.description ?? 'item';
         const prodName = item.product?.name ?? item.description ?? 'Producto';
@@ -374,10 +406,12 @@ export function summarizeCajas(sales, sessions = []) {
           unitsSold: 0,
           revenue: 0,
           cost: 0,
+          costEstimated: false,
         };
         existing.unitsSold += qty;
         existing.revenue = round2(existing.revenue + subtotal);
         existing.cost = round2(existing.cost + itemCost);
+        if (item.costEstimated && unitCost > 0) existing.costEstimated = true;
         productsMap.set(prodId, existing);
       }
     }
@@ -422,6 +456,7 @@ export function summarizeCajas(sales, sessions = []) {
     const lifetimeIds = new Set();
     let lifetimeCash = 0;
     let lifetimeDebt = 0;
+    let lifetimeDebtQr = 0;
     for (const s of cajaSessions) {
       if (typeof s.sessionCashTotal === 'number' && Number.isFinite(s.sessionCashTotal)) {
         lifetimeIds.add(s.id);
@@ -430,6 +465,7 @@ export function summarizeCajas(sales, sessions = []) {
       if (typeof s.sessionDebtCollected === 'number' && Number.isFinite(s.sessionDebtCollected)) {
         lifetimeDebt += s.sessionDebtCollected;
       }
+      lifetimeDebtQr += Number(s.sessionDebtQr ?? 0);
     }
     let dayCash = 0;
     for (const sale of cajaSales) {
@@ -443,9 +479,35 @@ export function summarizeCajas(sales, sessions = []) {
     const expectedCash = hasSession
       ? round2(openingCash + cashRevenue + totalDebtCollected - totalWithdrawn)
       : null;
-    const difference = (hasSession && allClosed && closingCash !== null && expectedCash !== null)
-      ? round2(closingCash - expectedCash)
+    const rawDifference = (hasSession && allClosed && closingCash !== null && expectedCash !== null)
+      ? snapZero(round2(closingCash - expectedCash))
       : null;
+    const reconciliations = hasSession
+      ? cajaSessions
+          .filter((s) => s.status === 'CLOSED' && s.reconciliationAmount != null && Number.isFinite(Number(s.reconciliationAmount)))
+          .map((s) => ({
+            sessionId: s.id,
+            amount: snapZero(round2(Number(s.reconciliationAmount))),
+            note: s.reconciliationNote ?? '',
+            reconciledAt: s.reconciledAt ?? null,
+            reconciledBy: s.reconciledBy?.username ?? null,
+          }))
+      : [];
+    const reconciliationAmount = reconciliations.length
+      ? snapZero(round2(reconciliations.reduce((acc, r) => acc + r.amount, 0)))
+      : 0;
+    const difference = rawDifference !== null
+      ? snapZero(round2(rawDifference + reconciliationAmount))
+      : null;
+    const openedDates = hasSession
+      ? cajaSessions
+          .map((s) => (s.openedAt ? new Date(s.openedAt) : null))
+          .filter((d) => d !== null && !Number.isNaN(d.getTime()))
+          .map((d) => /** @type {Date} */ (d).toLocaleDateString('sv-SE', { timeZone: AR_TZ }))
+          .sort()
+      : [];
+    const openedDateFrom = openedDates[0] ?? null;
+    const openedDateTo = openedDates[openedDates.length - 1] ?? null;
 
     const products = Array.from(productsMap.values())
       .map((p) => {
@@ -474,6 +536,8 @@ export function summarizeCajas(sales, sessions = []) {
       totalRevenue,
       grossProfit,
       marginPercent,
+      estimatedCost: round2(estimatedCost),
+      uncostedRevenue: round2(uncostedRevenue),
       averageTicket,
       minorista: {
         count: minoristaCount,
@@ -496,8 +560,14 @@ export function summarizeCajas(sales, sessions = []) {
             closingCash: closingCash !== null ? round2(closingCash) : null,
             cashRevenue,
             totalDebtCollected,
+            totalDebtQr: round2(lifetimeDebtQr),
             totalWithdrawn: round2(totalWithdrawn),
             expectedCash,
+            rawDifference,
+            reconciliationAmount,
+            reconciliations,
+            openedDateFrom,
+            openedDateTo,
             difference,
           }
         : null,
@@ -539,6 +609,8 @@ export function summarizeCajas(sales, sessions = []) {
     totalRevenue,
     grossProfit,
     marginPercent,
+    estimatedCost: round2(cajas.reduce((acc, c) => acc + c.estimatedCost, 0)),
+    uncostedRevenue: round2(cajas.reduce((acc, c) => acc + c.uncostedRevenue, 0)),
     salesCount,
     averageTicket,
     totalMinorista,

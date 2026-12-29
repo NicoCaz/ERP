@@ -64,13 +64,12 @@ Las dos setean la misma cookie httpOnly `jwt`. Detalle en
 
 - `Sidebar.Provider` + `AppSidebar` + `Sidebar.Inset` (patrón `sidebar-03` de shadcn-svelte).
 - Header con `Sidebar.Trigger`, nombre del negocio y `NavUser` (usuario, rol y salir).
-- La navegación está en **un solo lugar**: el array `navGroups` de
-  `src/lib/components/app-sidebar.svelte`. Una pantalla nueva se agrega ahí o no existe para el usuario.
+- La navegación está en **un solo lugar**: `SECTIONS` y `MORE` de `src/lib/components/app-sidebar.svelte`.
+  Una pantalla nueva se agrega ahí o no existe para el usuario (`src/lib/menu.test.ts` lo controla).
 
-Grupos actuales: Dashboard · Clientes B2B · Catálogo (productos, categorías,
-ofertas) · Inventario (stock, ajuste, movimientos, compras, valorizado) · Ventas ·
-Logística · Gastos (operativos, pagos a empleados) · Usuarios · Reportes ·
-Configuración.
+Lo de todos los días va directo, sin desplegables: Inicio y Abrir caja · Ventas (ventas y pedidos, repartos,
+clientes, deudores) · Mercadería (productos, ofertas, compras, stock, contar, reponer) · Plata (cierre, gastos,
+empleados, reportes). Lo ocasional va en "Más opciones". Las altas salen del botón de cada listado.
 
 ---
 
