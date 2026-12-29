@@ -1,13 +1,3 @@
-<script lang="ts" module>
-	import type { Confidence } from "$lib/commercial-model";
-
-	export const CONFIDENCE: Record<Confidence, { label: string; class: string }> = {
-		baja: { label: "Confianza baja", class: "border-border bg-muted text-muted-foreground" },
-		media: { label: "Confianza media", class: "border-blue-200 bg-blue-50 text-blue-800" },
-		alta: { label: "Confianza alta", class: "border-emerald-200 bg-emerald-50 text-emerald-800" }
-	};
-</script>
-
 <script lang="ts">
 	import { Badge } from "$lib/components/ui/badge/index.js";
 	import SunIcon from "@lucide/svelte/icons/sun";
@@ -18,21 +8,16 @@
 	import CloudRainIcon from "@lucide/svelte/icons/cloud-rain";
 	import CloudSnowIcon from "@lucide/svelte/icons/cloud-snow";
 	import CloudLightningIcon from "@lucide/svelte/icons/cloud-lightning";
+	import WindIcon from "@lucide/svelte/icons/wind";
 	import type { DayProjection } from "$lib/commercial-model";
 
 	let { week }: { week: DayProjection[] } = $props();
 
-	const DOW = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-	const ROWS = ["Temperatura", "Lluvia y viento", "Tickets esperados", "Consumo esperado"];
-	const num = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
-	const compact = new Intl.NumberFormat("es-AR", { notation: "compact", maximumFractionDigits: 1 });
+	const DOW_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+	const DOW_FULL = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
-	const temps = $derived(week.flatMap((d) => [d.tmin, d.tmax]).filter((t) => t !== null));
-	const tempMin = $derived(Math.min(...temps) - 1);
-	const tempMax = $derived(Math.max(...temps) + 1);
-	const ordersMax = $derived(Math.max(1, ...week.flatMap((d) => [d.projectedOrders?.high ?? 0, d.normalDowOrders ?? 0])));
+	const maxMid = $derived(Math.max(1, ...week.map((d) => d.projectedOrders?.mid ?? 0)));
 
-	/** WMO weather interpretation codes. */
 	function weatherOf(wmo: number) {
 		if (wmo === 0) return { icon: SunIcon, label: "Despejado" };
 		if (wmo <= 2) return { icon: CloudSunIcon, label: "Algo nublado" };
@@ -46,158 +31,128 @@
 		return { icon: CloudLightningIcon, label: "Tormenta" };
 	}
 
-	/**
-	 * Strongest signals for a day. A category can come from both rain and heat: opposite
-	 * directions cancel out, so it is left out instead of shown as a contradiction.
-	 */
-	function signalsOf(day: DayProjection) {
-		const strong = day.categorySignals.filter((s) => Math.abs(s.deltaPct) >= 10 && s.days >= 3);
-		return strong
-			.filter((s, i) => {
-				const same = strong.filter((o) => o.category === s.category);
-				return same.every((o) => o.deltaPct > 0 === s.deltaPct > 0) && strong.findIndex((o) => o.category === s.category) === i;
-			})
-			.sort((a, b) => Math.abs(b.deltaPct) - Math.abs(a.deltaPct))
-			.slice(0, 3);
+	/** Only call out "más" / "menos" when the weather shift is noticeable (>= 8%). */
+	function paceOf(day: DayProjection): "mas" | "menos" | "normal" {
+		if (day.weatherDeltaPct === null) return "normal";
+		if (day.weatherDeltaPct >= 8) return "mas";
+		if (day.weatherDeltaPct <= -8) return "menos";
+		return "normal";
 	}
 
-	const position = (value: number, min: number, max: number) => ((value - min) / (max - min)) * 100;
+	const headline = $derived.by(() => {
+		const normalDays = week.filter((d) => !d.specialLabel && d.projectedOrders);
+		if (!normalDays.length) return "Semana con fechas especiales o sin historial comparable";
+		const boosted = [...normalDays]
+			.filter((d) => paceOf(d) === "mas")
+			.sort((a, b) => (b.weatherDeltaPct ?? 0) - (a.weatherDeltaPct ?? 0))[0];
+		if (boosted) {
+			const tempNote = boosted.tmax !== null ? ` de ${Math.round(boosted.tmax)}°` : "";
+			return `El ${DOW_FULL[boosted.dow]}${tempNote} viene más movido que un ${DOW_FULL[boosted.dow]} común`;
+		}
+		const slowed = [...normalDays]
+			.filter((d) => paceOf(d) === "menos")
+			.sort((a, b) => (a.weatherDeltaPct ?? 0) - (b.weatherDeltaPct ?? 0))[0];
+		if (slowed) {
+			return `El ${DOW_FULL[slowed.dow]} viene más tranquilo que un ${DOW_FULL[slowed.dow]} común`;
+		}
+		const busiest = [...normalDays].sort((a, b) => (b.projectedOrders?.mid ?? 0) - (a.projectedOrders?.mid ?? 0))[0];
+		return `Semana parecida a lo normal; el ${DOW_FULL[busiest.dow]} es el día con más movimiento`;
+	});
 </script>
 
-<!-- Range bar on a scale shared by the week: horizontal in the stacked layout, vertical in the 7-column one. -->
-{#snippet range(low: number, high: number, min: number, max: number, color: string, mid?: number, normal?: number | null)}
-	{@const start = position(low, min, max)}
-	<div class="relative my-2 h-3 rounded-full bg-muted @4xl:mx-auto @4xl:h-24 @4xl:w-4" aria-hidden="true">
-		<div
-			class="absolute inset-y-0 left-(--start) w-(--size) rounded-full @4xl:inset-x-0 @4xl:top-auto @4xl:bottom-(--start) @4xl:h-(--size) @4xl:w-auto {color}"
-			style:--start="{start}%"
-			style:--size="{position(high, min, max) - start}%"
-		></div>
-		{#if mid !== undefined}
-			<div
-				class="absolute -inset-y-0.5 left-(--at) w-0.5 -translate-x-1/2 bg-chart-1 @4xl:-inset-x-0.5 @4xl:top-auto @4xl:bottom-(--at) @4xl:h-0.5 @4xl:w-auto @4xl:translate-x-0 @4xl:translate-y-1/2"
-				style:--at="{position(mid, min, max)}%"
-			></div>
-		{/if}
-		{#if normal != null}
-			<div
-				class="absolute top-1/2 left-(--at) size-2 -translate-1/2 rounded-full bg-foreground ring-2 ring-card @4xl:top-auto @4xl:bottom-(--at) @4xl:left-1/2 @4xl:translate-y-1/2"
-				style:--at="{position(normal, min, max)}%"
-			></div>
-		{/if}
+<div class="space-y-3 tabular-nums">
+	<div>
+		<p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Próximos 7 días en Mar del Plata</p>
+		<h2 class="mt-0.5 text-lg font-bold">{headline}</h2>
 	</div>
-{/snippet}
 
-<!-- Each day spans the same subgrid rows, so the strips stay aligned across the week. -->
-<div class="@container tabular-nums">
-	<div class="grid gap-3 @4xl:grid-cols-[5.5rem_repeat(7,minmax(0,1fr))] @4xl:grid-rows-[repeat(5,auto)] @4xl:gap-x-2 @4xl:gap-y-0">
-		<div class="row-span-5 hidden grid-rows-subgrid text-xs font-medium text-muted-foreground @4xl:grid" aria-hidden="true">
-			<span></span>
-			{#each ROWS as row (row)}
-				<span class="border-t py-3">{row}</span>
-			{/each}
-		</div>
-
+	<ul class="divide-y" aria-label="Pronóstico y movimiento esperado para los próximos 7 días">
 		{#each week as day (day.date)}
-			{@const signals = signalsOf(day)}
-			<article
-				aria-label="{DOW[day.dow]} {day.date.slice(8)}/{day.date.slice(5, 7)}"
-				class="rounded-lg border p-3 @4xl:row-span-5 @4xl:grid @4xl:grid-cols-[minmax(0,1fr)] @4xl:grid-rows-subgrid @4xl:p-0 @4xl:text-center {day.specialLabel ? 'border-amber-300 bg-amber-50/50' : ''}"
+			{@const pace = paceOf(day)}
+			{@const wx = day.wmo !== null ? weatherOf(day.wmo) : null}
+			{@const isWindy = (day.windMax ?? 0) >= 24}
+			{@const isRainy = (day.rainMm ?? 0) >= 2}
+			<li
+				class="grid grid-cols-1 gap-2 py-3 sm:grid-cols-[5.5rem_6.75rem_minmax(0,1fr)_14.5rem] sm:items-center sm:gap-3 {day.specialLabel ? '-mx-3 rounded-lg bg-amber-50/70 px-3' : ''}"
 			>
-				<header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 @4xl:flex-col @4xl:justify-start @4xl:px-0.5 @4xl:py-3">
-					<h3 class="text-sm font-bold">{DOW[day.dow]} {day.date.slice(8)}/{day.date.slice(5, 7)}</h3>
-					{#if day.projectedOrders}
-						<Badge class="px-1.5 {CONFIDENCE[day.confidence].class}">{CONFIDENCE[day.confidence].label}</Badge>
-					{:else}
-						<Badge variant="outline">Sin proyección</Badge>
-					{/if}
-					{#if day.specialLabel}
-						<p class="w-full text-xs font-semibold text-amber-900">{day.specialLabel}</p>
-					{/if}
-				</header>
-
-				<div class="mt-2 border-t pt-2 @4xl:mt-0 @4xl:px-1.5 @4xl:py-3">
-					{#if day.tmin !== null && day.tmax !== null}
-						<p class="flex justify-between text-sm @4xl:justify-center">
-							<span class="text-muted-foreground @4xl:hidden">Temperatura</span>
-							<span><span class="text-muted-foreground">{Math.round(day.tmin)}°</span> – <strong>{Math.round(day.tmax)}°</strong></span>
-						</p>
-						{@render range(day.tmin, day.tmax, tempMin, tempMax, "bg-chart-2")}
-					{:else}
-						<p class="text-xs text-muted-foreground">Sin pronóstico</p>
+				<!-- Día -->
+				<div class="flex items-center justify-between sm:block">
+					<span class="text-sm font-bold">{DOW_SHORT[day.dow]} {day.date.slice(8)}/{day.date.slice(5, 7)}</span>
+					{#if wx && day.tmax !== null}
+						<span class="flex items-center gap-1 text-sm sm:hidden">
+							<wx.icon class="size-4 text-muted-foreground" aria-hidden="true" />
+							<strong>{Math.round(day.tmax)}°</strong>
+							{#if isRainy}
+								<span class="text-xs text-muted-foreground">· {Math.round(day.rainMm!)} mm</span>
+							{:else if isWindy}
+								<span class="text-xs text-muted-foreground">· viento</span>
+							{/if}
+						</span>
 					{/if}
 				</div>
 
-				<div class="border-t py-2 text-xs @4xl:px-1.5 @4xl:py-3">
-					{#if day.wmo !== null}
-						{@const weather = weatherOf(day.wmo)}
-						<div class="flex flex-wrap items-center gap-x-3 gap-y-1 @4xl:flex-col">
-							<span class="flex items-center gap-1.5 font-medium @4xl:flex-col @4xl:gap-1">
-								<weather.icon class="size-5 text-muted-foreground" aria-hidden="true" />
-								{weather.label}
-							</span>
-							<span>
-								<span class="text-muted-foreground">Lluvia</span>
-								{num.format(day.rainMm ?? 0)} mm{#if day.rainProbMax !== null}{" "}({Math.round(day.rainProbMax)}%){/if}
-							</span>
-							{#if day.windMax !== null}
-								<span><span class="text-muted-foreground">Viento</span> {Math.round(day.windMax)} km/h</span>
+				<!-- Clima (desktop) -->
+				<div class="hidden items-center gap-1.5 text-sm sm:flex">
+					{#if wx && day.tmax !== null}
+						<wx.icon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+						<div>
+							<span class="font-bold">{Math.round(day.tmax)}°</span>
+							{#if day.tmin !== null}
+								<span class="text-xs text-muted-foreground">/{Math.round(day.tmin)}°</span>
 							{/if}
-						</div>
-					{:else}
-						<p class="text-muted-foreground">Sin pronóstico</p>
-					{/if}
-				</div>
-
-				<div class="border-t pt-2 text-xs @4xl:px-1.5 @4xl:py-3">
-					{#if day.specialLabel}
-						<p class="font-medium text-amber-900">Fecha especial: el patrón normal no aplica</p>
-					{:else if day.projectedOrders}
-						<p class="flex justify-between text-sm @4xl:justify-center">
-							<span class="text-muted-foreground @4xl:hidden">Tickets esperados</span>
-							<strong>{day.projectedOrders.low} – {day.projectedOrders.high}</strong>
-						</p>
-						{@render range(day.projectedOrders.low, day.projectedOrders.high, 0, ordersMax, "bg-chart-1/35", day.projectedOrders.mid, day.normalDowOrders)}
-						<div class="flex flex-wrap gap-x-3 gap-y-0.5 @4xl:flex-col">
-							<span>Esperado {day.projectedOrders.mid}</span>
-							<span class="text-muted-foreground">Normal {day.normalDowOrders}</span>
-							{#if day.weatherDeltaPct !== null}
-								<span class="text-muted-foreground">Clima {day.weatherDeltaPct > 0 ? "+" : ""}{num.format(day.weatherDeltaPct)}%</span>
-							{/if}
-							{#if day.projectedRevenue}
-								<span class="text-muted-foreground">
-									Ingresos ${compact.format(day.projectedRevenue.low)} – ${compact.format(day.projectedRevenue.high)}
+							{#if isRainy}
+								<span class="block text-[11px] text-muted-foreground">Lluvia {Math.round(day.rainMm!)} mm</span>
+							{:else if isWindy}
+								<span class="flex items-center gap-0.5 text-[11px] text-muted-foreground">
+									<WindIcon class="size-3" aria-hidden="true" />{Math.round(day.windMax!)} km/h
 								</span>
 							{/if}
 						</div>
 					{:else}
-						<p class="text-muted-foreground">Sin días comparables</p>
+						<span class="text-xs text-muted-foreground">Sin clima</span>
 					{/if}
 				</div>
 
-				<div class="text-xs @4xl:border-t @4xl:px-1.5 @4xl:py-3 {signals.length ? 'mt-2 border-t pt-2 @4xl:mt-0' : ''}">
-					{#if signals.length}
-						<ul class="flex flex-wrap gap-x-3 gap-y-1 @4xl:flex-col">
-							{#each signals as signal (signal.category)}
-								<li>
-									<span class="font-medium">{signal.category}</span>
-									<span aria-hidden="true">{signal.deltaPct > 0 ? "↑" : "↓"}</span>
-									{signal.deltaPct > 0 ? "+" : ""}{Math.round(signal.deltaPct)}%
-								</li>
-							{/each}
-						</ul>
-					{:else}
-						<span class="hidden text-muted-foreground @4xl:inline">{day.specialLabel || day.wmo === null ? "—" : "Sin cambios marcados"}</span>
-					{/if}
-				</div>
-			</article>
+				<!-- Una sola barra o aviso de fecha especial -->
+				{#if day.specialLabel}
+					<div class="flex items-center">
+						<Badge variant="outline" class="border-amber-300 bg-amber-100/80 text-amber-950">{day.specialLabel}</Badge>
+					</div>
+					<p class="text-xs font-medium text-amber-900">
+						No se compara con un {DOW_FULL[day.dow]} común.
+					</p>
+				{:else if day.projectedOrders}
+					<div class="h-3.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+						<div
+							class="h-full rounded-full {pace === 'mas' ? 'bg-chart-2' : 'bg-chart-1'}"
+							style:width="{Math.max(8, Math.round((day.projectedOrders.mid / maxMid) * 100))}%"
+						></div>
+					</div>
+					<div class="text-xs leading-snug">
+						<p class="text-sm font-bold text-foreground">
+							Unas {day.projectedOrders.mid} ventas
+							{#if pace === "mas"}
+								<span class="font-semibold text-chart-2">· Más movimiento</span>
+							{:else if pace === "menos"}
+								<span class="font-semibold text-muted-foreground">· Menos movimiento</span>
+							{/if}
+						</p>
+						<p class="text-muted-foreground">
+							{#if pace === "normal"}
+								Parecido a un {DOW_FULL[day.dow]} normal ({day.normalDowOrders})
+							{:else}
+								Un {DOW_FULL[day.dow]} normal son {day.normalDowOrders}
+							{/if}
+							{#if day.confidence === "baja"}
+								· poco seguro
+							{/if}
+						</p>
+					</div>
+				{:else}
+					<div class="hidden sm:block"></div>
+					<p class="text-xs text-muted-foreground">Todavía no hay días comparables.</p>
+				{/if}
+			</li>
 		{/each}
-	</div>
-
-	<ul class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Referencias">
-		<li class="flex items-center gap-1.5"><span class="h-2 w-4 rounded-full bg-chart-2"></span>Mínima a máxima</li>
-		<li class="flex items-center gap-1.5"><span class="h-2 w-4 rounded-full bg-chart-1/35"></span>Rango de tickets</li>
-		<li class="flex items-center gap-1.5"><span class="h-0.5 w-4 bg-chart-1"></span>Esperado</li>
-		<li class="flex items-center gap-1.5"><span class="size-2 rounded-full bg-foreground"></span>Normal para ese día de la semana</li>
 	</ul>
 </div>

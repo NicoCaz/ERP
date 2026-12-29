@@ -69,6 +69,9 @@ export type ProductTimeLift = {
 export type InvisibleCombo = {
 	productIds: string[];
 	names: string[];
+	/** Product whose buyers show the reported `confidencePct` of adding the companion(s). */
+	anchorName: string;
+	companionNames: string[];
 	orders: number;
 	distinctDays: number;
 	supportPct: number;
@@ -415,6 +418,11 @@ export function mineCombos(baskets: Basket[], products: CatalogProduct[], comboO
 		const lift = s.orders / total / counts.reduce((acc, c) => acc * (c / total), 1);
 		if (lift < (pair ? 2 : 10)) continue;
 		const names = s.ids.map((id) => byId.get(id)!.name);
+		const anchorIdx = pair
+			? counts.indexOf(Math.min(...counts))
+			: counts.indexOf(Math.max(...counts));
+		const anchorName = names[anchorIdx];
+		const companionNames = names.filter((_, i) => i !== anchorIdx);
 		const isCounterPrompt =
 			!names.some(isIce) &&
 			(icedOffers.some((o) => s.ids.every((id) => o.productIds.includes(id))) ||
@@ -422,11 +430,13 @@ export function mineCombos(baskets: Basket[], products: CatalogProduct[], comboO
 		combos.push({
 			productIds: s.ids,
 			names,
+			anchorName,
+			companionNames,
 			orders: s.orders,
 			distinctDays: s.dates.size,
 			supportPct: round1((s.orders / total) * 100),
 			// pairs: best direction; triplets: weakest single-item conditional
-			confidencePct: round1((s.orders / (pair ? Math.min(...counts) : Math.max(...counts))) * 100),
+			confidencePct: round1((s.orders / counts[anchorIdx]) * 100),
 			lift: round1(lift),
 			suggestedName: `Combo ${names.join(' + ')}`,
 			isCounterPrompt,

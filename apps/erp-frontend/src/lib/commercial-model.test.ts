@@ -212,6 +212,8 @@ describe('mineCombos', () => {
 		assert.equal(fernet.orders, 8);
 		assert.equal(fernet.lift, 2.5);
 		assert.equal(fernet.confidencePct, 100);
+		assert.equal(fernet.anchorName, 'Coca Cola 2.25');
+		assert.deepEqual(fernet.companionNames, ['Fernet Branca 750']);
 		assert.equal(fernet.isCounterPrompt, true);
 		assert.equal(fernet.promptNote, 'Ofrecer bolsa de hielo en caja');
 	});

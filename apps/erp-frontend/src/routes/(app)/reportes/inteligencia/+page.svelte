@@ -3,35 +3,27 @@
 	import { Badge } from "$lib/components/ui/badge/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
 	import PageHeader from "$lib/components/page-header.svelte";
-	import WeekForecast, { CONFIDENCE } from "$lib/components/inteligencia/week-forecast.svelte";
+	import WeekForecast from "$lib/components/inteligencia/week-forecast.svelte";
 	import HourLine from "$lib/components/inteligencia/hour-line.svelte";
-	import BarList from "$lib/components/inteligencia/bar-list.svelte";
 	import SnowflakeIcon from "@lucide/svelte/icons/snowflake";
 	import CalendarIcon from "@lucide/svelte/icons/calendar";
 	import CloudRainIcon from "@lucide/svelte/icons/cloud-rain";
 	import PackageIcon from "@lucide/svelte/icons/package";
 	import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
-	import MoonIcon from "@lucide/svelte/icons/moon";
-	import SunIcon from "@lucide/svelte/icons/sun";
-	import { formatDate, formatMoney } from "$lib/format-price";
-	import type { DrinkShiftItem, InvisibleCombo, ProductTimeLift, WeatherMatrixCell } from "$lib/commercial-model";
+	import { formatDate } from "$lib/format-price";
+	import type { DrinkShiftItem, InvisibleCombo, ProductTimeLift } from "$lib/commercial-model";
 
 	let { data } = $props();
 
 	const SEGMENTS = [
-		{ id: "minorista", label: "Minorista" },
+		{ id: "minorista", label: "Mostrador" },
 		{ id: "todo", label: "Todo" }
 	] as const;
-	const ALERT_ICONS = { hielo: SnowflakeIcon, feriado: CalendarIcon, clima: CloudRainIcon, stock: PackageIcon };
-	const DOW = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
-	const CONDITIONS = [
-		{ id: "lluvia", title: "Con lluvia", base: "frente a horas sin lluvia" },
-		{ id: "calor", title: "Con calor (25 °C o más)", base: "frente a horas de menos de 19 °C" }
-	] as const;
 
-	const num = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
-	const signed = (n: number) => `${n > 0 ? "+" : ""}${num.format(n)}%`;
+	const ALERT_ICONS = { hielo: SnowflakeIcon, feriado: CalendarIcon, clima: CloudRainIcon, stock: PackageIcon };
+
 	const days = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
+	const outOf10 = (pct: number) => Math.max(1, Math.min(10, Math.round(pct / 10)));
 	const formatArt = (iso: string) =>
 		new Date(iso).toLocaleString("es-AR", {
 			day: "2-digit",
@@ -45,33 +37,42 @@
 	const comboHref = (combo: InvisibleCombo) =>
 		`/catalogo/ofertas/nueva?combo=${combo.productIds.map((id) => `${id}:1`).join(",")}&nombre=${encodeURIComponent(combo.suggestedName)}`;
 
-	const timeBars = (products: ProductTimeLift[]) =>
-		products.map((p) => ({
-			label: p.name,
-			value: p.sharePct,
-			display: `${num.format(p.sharePct)}%`,
-			marker: p.baselinePct,
-			note: `Promedio general ${num.format(p.baselinePct)}% · hora media ${p.avgHour}`
-		}));
+	function comboSentence(combo: InvisibleCombo): string {
+		const n = outOf10(combo.confidencePct);
+		const companions = combo.companionNames.join(" + ");
+		return `${n} de cada 10 que llevan ${combo.anchorName} también llevan ${companions} · pasó en ${combo.orders} ventas`;
+	}
 
-	const shiftBars = (items: DrinkShiftItem[]) =>
-		items.map((s) => ({
-			label: s.category,
-			value: s.deltaPct,
-			display: signed(s.deltaPct),
-			note: `Presente en ${num.format(s.pct)}% de los tickets, frente a ${num.format(s.basePct)}%`
-		}));
+	function shortTimeList(products: ProductTimeLift[]): string {
+		return products
+			.slice(0, 3)
+			.map((p) => `${p.name} (${outOf10(p.sharePct)} de cada 10)`)
+			.join(", ");
+	}
 
-	const cellTint = ({ effectPct }: WeatherMatrixCell) =>
-		effectPct === null || effectPct === 0 ? "bg-muted/40" : effectPct > 0 ? "bg-chart-1/10" : "bg-chart-2/10";
+	function rainTopItems(shift: DrinkShiftItem[]): DrinkShiftItem[] {
+		return shift
+			.filter((s) => s.condition === "lluvia" && s.days >= 3 && Math.abs(s.pct - s.basePct) >= 3)
+			.sort((a, b) => Math.abs(b.pct - b.basePct) - Math.abs(a.pct - a.basePct))
+			.slice(0, 3);
+	}
+
+	function rainHeadline(items: DrinkShiftItem[]): string {
+		const up = items.find((s) => s.pct > s.basePct);
+		const down = items.find((s) => s.pct < s.basePct);
+		if (up && down) return `Cuando llueve, sube ${up.category.toLowerCase()} y baja ${down.category.toLowerCase()}`;
+		if (up) return `Cuando llueve, más clientes llevan ${up.category.toLowerCase()}`;
+		if (down) return `Cuando llueve, menos clientes llevan ${down.category.toLowerCase()}`;
+		return "Qué cambia cuando llueve";
+	}
 </script>
 
 <svelte:head>
 	<title>Inteligencia Comercial</title>
 </svelte:head>
 
-<PageHeader title="Inteligencia Comercial" description="Mar del Plata · pronóstico semanal, patrones y combos" class="mb-0">
-	<nav class="flex rounded-lg border bg-muted/50 p-1" aria-label="Segmento de ventas">
+<PageHeader title="Inteligencia Comercial" description="Mar del Plata · qué esperar esta semana y qué conviene preparar" class="mb-0">
+	<nav class="flex rounded-lg border bg-muted/50 p-1" aria-label="Tipo de ventas">
 		{#each SEGMENTS as segment (segment.id)}
 			<Button
 				href="/reportes/inteligencia?segmento={segment.id}"
@@ -86,40 +87,16 @@
 	</nav>
 </PageHeader>
 
-{#snippet heading(id: string, title: string, description: string)}
-	<div>
-		<h2 {id} class="text-lg font-bold">{title}</h2>
-		<p class="text-sm text-muted-foreground">{description}</p>
-	</div>
-{/snippet}
-
-{#snippet timeCard(title: string, Icon: typeof MoonIcon, products: ProductTimeLift[])}
-	<Card.Root>
-		<Card.Header>
-			<Card.Title class="flex items-center gap-2"><Icon class="size-4 text-muted-foreground" aria-hidden="true" />{title}</Card.Title>
-			<Card.Description>Porcentaje de sus ventas en esa franja. La marca vertical es el promedio general.</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			{#if products.length}
-				<BarList label={title} items={timeBars(products)} max={100} />
-			{:else}
-				<p class="text-sm text-muted-foreground">Ningún producto se destaca en esta franja todavía.</p>
-			{/if}
-		</Card.Content>
-	</Card.Root>
-{/snippet}
-
 {#await data.insights}
 	<div class="space-y-6" role="status">
-		<span class="sr-only">Calculando indicadores…</span>
-		<div class="h-12 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
+		<span class="sr-only">Cargando pronóstico y ventas…</span>
 		<div class="grid gap-3 md:grid-cols-3">
 			{#each { length: 3 } as _, i (i)}
-				<div class="h-36 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
+				<div class="h-32 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
 			{/each}
 		</div>
-		<div class="h-96 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
-		<div class="h-64 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
+		<div class="h-80 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
+		<div class="h-56 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"></div>
 	</div>
 {:then res}
 	{#if !res.ok}
@@ -130,182 +107,175 @@
 		</Card.Root>
 	{:else}
 		{@const { alerts, week, combos, patterns, weatherInsights, weather, weatherModel, historyRange } = res.data}
+		{@const rainItems = rainTopItems(weatherInsights.drinkShift)}
+		{@const rainMax = Math.max(10, ...rainItems.flatMap((s) => [s.basePct, s.pct]))}
 		<div class="min-w-0 space-y-8">
-			<div class="space-y-2">
-				{#if weather.status !== "ok"}
-					<p class="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900">
-						<TriangleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-						{#if weather.status === "stale" && weather.fetchedAt}
-							Pronóstico desactualizado — último dato del {formatArt(weather.fetchedAt)}
-						{:else}
-							Sin pronóstico ahora — mostrando línea base histórica
-						{/if}
-					</p>
-				{/if}
-				<div class="rounded-lg border bg-card p-3 text-xs text-muted-foreground">
-					<p>
-						{#if historyRange.from && historyRange.to}
-							Datos del <strong class="text-foreground">{formatDate(historyRange.from, "UTC")}</strong> al
-							<strong class="text-foreground">{formatDate(historyRange.to, "UTC")}</strong> ·
-							<strong class="text-foreground">{days(historyRange.cleanDays)} {historyRange.cleanDays === 1 ? "limpio" : "limpios"}</strong>
-							de {historyRange.totalDays} (sin fechas especiales ni carga parcial)
-						{:else}
-							Todavía no hay ventas registradas para este segmento
-						{/if}
-						{#if weather.status === "ok" && weather.fetchedAt}
-							· Clima actualizado el {formatArt(weather.fetchedAt)}
-						{/if}
-					</p>
-					{#if !weatherModel.active}
-						<p class="mt-1">Proyección sin ajuste por clima: {weatherModel.reason}</p>
-					{/if}
-				</div>
-			</div>
-
-			<section aria-labelledby="alertas" class="space-y-3">
-				{@render heading("alertas", "Qué hacer esta semana", "Acciones sugeridas según el pronóstico y el calendario.")}
-				<div class="grid gap-3 md:grid-cols-3">
-					{#each alerts as alert, i (i)}
-						{@const Icon = ALERT_ICONS[alert.kind]}
-						<Card.Root class="px-4">
-							<div class="flex items-center justify-between gap-2">
-								<Icon class="size-5 text-muted-foreground" aria-hidden="true" />
-								<Badge class={CONFIDENCE[alert.confidence].class}>{CONFIDENCE[alert.confidence].label}</Badge>
-							</div>
-							<div class="flex-1">
-								<h3 class="font-semibold">{alert.title}</h3>
-								<p class="mt-1 text-muted-foreground">{alert.reason}</p>
-							</div>
-							<Button href={alert.ctaHref} variant="outline" size="sm" class="self-start">{alert.ctaLabel}</Button>
-						</Card.Root>
+			{#if weather.status !== "ok"}
+				<p class="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900">
+					<TriangleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+					{#if weather.status === "stale" && weather.fetchedAt}
+						Pronóstico desactualizado (último dato del {formatArt(weather.fetchedAt)}).
 					{:else}
-						<p class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground md:col-span-3">
-							Sin alertas para los próximos 7 días.
-						</p>
-					{/each}
+						Sin pronóstico del clima ahora — mostramos solo el movimiento habitual por día.
+					{/if}
+				</p>
+			{/if}
+
+			<!-- BLOQUE 1: ESTA SEMANA (para decidir en 10 segundos) -->
+			<section aria-labelledby="esta-semana" class="space-y-4">
+				<div>
+					<h2 id="esta-semana" class="text-lg font-bold">Esta semana en el local</h2>
+					<p class="text-sm text-muted-foreground">Qué conviene tener en cuenta antes de pedir mercadería o producir hielo.</p>
 				</div>
+
+				{#if alerts.length}
+					<div class="grid gap-3 md:grid-cols-3">
+						{#each alerts as alert, i (i)}
+							{@const Icon = ALERT_ICONS[alert.kind]}
+							<Card.Root class="flex flex-col justify-between gap-3 px-4 py-4">
+								<div class="space-y-1.5">
+									<div class="flex items-center gap-2">
+										<Icon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+										<h3 class="text-sm font-bold">{alert.title}</h3>
+									</div>
+									<p class="text-sm text-muted-foreground">{alert.reason}</p>
+									{#if alert.confidence === "baja"}
+										<p class="text-xs text-muted-foreground">Ojo: todavía hay pocos días registrados.</p>
+									{/if}
+								</div>
+								<Button href={alert.ctaHref} variant="outline" size="sm" class="self-start">{alert.ctaLabel}</Button>
+							</Card.Root>
+						{/each}
+					</div>
+				{/if}
+
+				<!-- GRÁFICO 1: PRÓXIMOS 7 DÍAS -->
+				<Card.Root class="px-4 py-5">
+					<WeekForecast {week} />
+				</Card.Root>
 			</section>
 
-			<section aria-labelledby="semana" class="space-y-3">
-				{@render heading("semana", "Próximos 7 días en Mar del Plata", "Clima y tickets esperados frente a un día normal.")}
-				<Card.Root class="px-4"><WeekForecast {week} /></Card.Root>
-			</section>
+			<!-- BLOQUE 2: PARA CONOCER MEJOR EL NEGOCIO -->
+			<section aria-labelledby="negocio" class="space-y-4">
+				<div>
+					<h2 id="negocio" class="text-lg font-bold">Para conocer mejor el negocio</h2>
+					<p class="text-sm text-muted-foreground">Qué llevan juntos tus clientes, a qué hora vienen y qué cambia cuando llueve.</p>
+				</div>
 
-			<section aria-labelledby="combos" class="space-y-3">
-				{@render heading("combos", "Combos invisibles para armar", "Productos que los clientes minoristas ya llevan juntos y todavía no son una oferta.")}
-				<ul class="divide-y rounded-xl border bg-card">
-					{#each combos as combo (combo.productIds.join())}
-						<li class="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
-							<p class="min-w-0 flex-1 text-sm font-medium break-words">{combo.names.join(" + ")}</p>
-							<dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm tabular-nums sm:grid-cols-4 lg:w-104 lg:shrink-0">
-								<div><dt class="text-xs text-muted-foreground">Tickets juntos</dt><dd class="font-semibold">{combo.orders}</dd></div>
-								<div><dt class="text-xs text-muted-foreground">Días distintos</dt><dd class="font-semibold">{combo.distinctDays}</dd></div>
-								<div><dt class="text-xs text-muted-foreground">Afinidad</dt><dd class="font-semibold">{num.format(combo.lift)}x</dd></div>
-								<div><dt class="text-xs text-muted-foreground">Confianza</dt><dd class="font-semibold">{num.format(combo.confidencePct)}%</dd></div>
-							</dl>
-							<div class="lg:w-48 lg:shrink-0">
-								{#if combo.isCounterPrompt}
-									<Badge variant="secondary">Sugerencia en caja</Badge>
-									{#if combo.promptNote}<p class="mt-1 text-xs text-muted-foreground">{combo.promptNote}</p>{/if}
-								{:else}
-									<Button href={comboHref(combo)} size="sm" data-sveltekit-preload-data="off">Crear combo</Button>
+				<!-- COMBOS QUE YA LLEVAN JUNTOS -->
+				<Card.Root class="px-4 py-5">
+					<div class="mb-3">
+						<p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Oportunidades de oferta</p>
+						<h3 class="mt-0.5 text-base font-bold">Productos que la gente ya lleva juntos</h3>
+					</div>
+
+					<ul class="divide-y">
+						{#each combos.slice(0, 8) as combo (combo.productIds.join())}
+							<li class="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+								<div class="min-w-0">
+									<p class="text-sm font-semibold break-words">{combo.names.join(" + ")}</p>
+									<p class="text-xs text-muted-foreground">{comboSentence(combo)}</p>
+								</div>
+								<div class="shrink-0">
+									{#if combo.isCounterPrompt}
+										<Badge variant="secondary">{combo.promptNote ?? "Ofrecer en caja"}</Badge>
+									{:else}
+										<Button href={comboHref(combo)} size="sm" data-sveltekit-preload-data="off">Armar oferta</Button>
+									{/if}
+								</div>
+							</li>
+						{:else}
+							<li class="py-4 text-sm text-muted-foreground">Todavía no hay pares con suficientes ventas repetidas.</li>
+						{/each}
+					</ul>
+				</Card.Root>
+
+				<div class="grid gap-4 lg:grid-cols-2">
+					<!-- GRÁFICO 2: HORARIOS -->
+					<Card.Root class="flex flex-col justify-between px-4 py-5">
+						<HourLine hours={patterns.hours} />
+						{#if patterns.vampire.length || patterns.early.length}
+							<div class="mt-4 space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
+								{#if patterns.vampire.length}
+									<p><strong class="text-foreground">Desde las 19 h sale más:</strong> {shortTimeList(patterns.vampire)}.</p>
+								{/if}
+								{#if patterns.early.length}
+									<p><strong class="text-foreground">Antes de las 15 h sale más:</strong> {shortTimeList(patterns.early)}.</p>
 								{/if}
 							</div>
-						</li>
-					{:else}
-						<li class="p-6 text-center text-sm text-muted-foreground">Todavía no hay combinaciones con suficientes tickets.</li>
-					{/each}
-				</ul>
-				<p class="text-xs text-muted-foreground">
-					Afinidad: cuántas veces más se compran juntos que por azar. Confianza: qué porcentaje de los tickets con uno de los productos incluye también el resto.
-				</p>
-			</section>
+						{/if}
+					</Card.Root>
 
-			<section aria-labelledby="patrones" class="space-y-3">
-				{@render heading("patrones", "Patrones por día y horario", "Calculados solo con días limpios.")}
-				<div class="grid gap-4 lg:grid-cols-2">
-					<Card.Root>
-						<Card.Header>
-							<Card.Title>Tickets por día de la semana</Card.Title>
-							<Card.Description>Mediana de tickets diarios.</Card.Description>
-						</Card.Header>
-						<Card.Content>
-							<BarList
-								label="Mediana de tickets por día de la semana"
-								items={[1, 2, 3, 4, 5, 6, 0].map((dow) => {
-									const d = patterns.dow[dow];
-									return {
-										label: DOW[dow],
-										value: d.days ? d.medianOrders : null,
-										display: d.days ? num.format(d.medianOrders) : "Sin datos",
-										note: d.days ? `${days(d.days)} · facturación mediana ${formatMoney(Math.round(d.medianRevenue)).replace(/,00$/, "")}` : undefined
-									};
-								})}
-							/>
-						</Card.Content>
-					</Card.Root>
-					<Card.Root class="min-w-0">
-						<Card.Header>
-							<Card.Title>Reloj de la sed</Card.Title>
-							<Card.Description>Tickets promedio por hora, de 9 a 23 h.</Card.Description>
-						</Card.Header>
-						<Card.Content><HourLine hours={patterns.hours} /></Card.Content>
-					</Card.Root>
-					{@render timeCard("Productos nocturnos (≥19 h)", MoonIcon, patterns.vampire)}
-					{@render timeCard("Productos diurnos (<15 h)", SunIcon, patterns.early)}
-				</div>
-			</section>
+					<!-- GRÁFICO 3: QUÉ CAMBIA CUANDO LLUEVE -->
+					<Card.Root class="flex flex-col justify-between px-4 py-5 tabular-nums">
+						<div class="space-y-4">
+							<div>
+								<p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Clima y compras</p>
+								<h3 class="mt-0.5 text-base font-bold">{rainHeadline(rainItems)}</h3>
+							</div>
 
-			<section aria-labelledby="clima" class="space-y-3">
-				{@render heading("clima", "Clima histórico y ventas", "Lo observado hasta ahora; no implica causa.")}
-				<div class="grid gap-4 lg:grid-cols-2">
-					<Card.Root>
-						<Card.Header>
-							<Card.Title>Calor × Viento</Card.Title>
-							<Card.Description>Diferencia de tickets frente a lo esperado para ese horario. Calor: 22 °C o más. Viento: 18 km/h o más.</Card.Description>
-						</Card.Header>
-						<Card.Content class="grid grid-cols-2 gap-2 tabular-nums">
-							{#each weatherInsights.matrix as cell (cell.label)}
-								<div class="rounded-lg p-3 {cellTint(cell)}">
-									<p class="text-xs font-medium">{cell.label}</p>
-									{#if cell.effectPct === null}
-										<p class="my-1 text-sm font-medium text-muted-foreground">Pocos datos ({days(cell.days)})</p>
-									{:else}
-										<p class="my-1 text-2xl font-bold">{signed(cell.effectPct)}</p>
-									{/if}
-									<p class="text-xs text-muted-foreground">
-										{#if cell.effectPct !== null}{days(cell.days)} ·{" "}{/if}{num.format(cell.ordersPerHour)} órd/h
-									</p>
+							{#if rainItems.length}
+								<div class="space-y-4">
+									{#each rainItems as item (item.category)}
+										{@const rose = item.pct > item.basePct}
+										<div class="space-y-1.5">
+											<p class="text-sm font-semibold">{item.category}</p>
+											<div class="grid grid-cols-[4.75rem_minmax(0,1fr)_7.5rem] items-center gap-2 text-xs">
+												<span class="text-muted-foreground">Sin lluvia</span>
+												<div class="h-3 overflow-hidden rounded bg-muted" aria-hidden="true">
+													<div class="h-full rounded bg-muted-foreground/45" style:width="{Math.max(4, Math.round((item.basePct / rainMax) * 100))}%"></div>
+												</div>
+												<span class="text-right font-medium text-muted-foreground">{Math.round(item.basePct)} de cada 100</span>
+											</div>
+											<div class="grid grid-cols-[4.75rem_minmax(0,1fr)_7.5rem] items-center gap-2 text-xs">
+												<span class="font-medium">Con lluvia</span>
+												<div class="h-3 overflow-hidden rounded bg-muted" aria-hidden="true">
+													<div class="h-full rounded {rose ? 'bg-chart-1' : 'bg-chart-2'}" style:width="{Math.max(4, Math.round((item.pct / rainMax) * 100))}%"></div>
+												</div>
+												<span class="text-right font-bold">{Math.round(item.pct)} de cada 100</span>
+											</div>
+										</div>
+									{/each}
 								</div>
-							{/each}
-						</Card.Content>
-					</Card.Root>
-					<Card.Root>
-						<Card.Header>
-							<Card.Title>Cambio de consumo con lluvia y calor</Card.Title>
-							<Card.Description>Variación relativa de los tickets que incluyen cada categoría.</Card.Description>
-						</Card.Header>
-						<Card.Content class="space-y-6">
-							{#each CONDITIONS as condition (condition.id)}
-								{@const items = weatherInsights.drinkShift.filter((s) => s.condition === condition.id)}
-								<div>
-									<h3 class="text-sm font-semibold">{condition.title}</h3>
-									{#if items.length}
-										<p class="mb-3 text-xs text-muted-foreground">Observado en {days(items[0].days)}, {condition.base}</p>
-										<BarList label={condition.title} items={shiftBars(items)} diverging />
-									{:else}
-										<p class="text-xs text-muted-foreground">Todavía no hay datos suficientes.</p>
-									{/if}
-								</div>
-							{/each}
-						</Card.Content>
+							{:else}
+								<p class="py-4 text-sm text-muted-foreground">
+									Todavía hubo pocos días de lluvia como para ver una diferencia clara en lo que se vende.
+								</p>
+							{/if}
+						</div>
+
+						{#if rainItems.length}
+							<p class="mt-4 border-t pt-3 text-xs text-muted-foreground">
+								Sobre cada 100 ventas, cuántas incluyen esa categoría. Observado en {days(rainItems[0].days)} con lluvia.
+							</p>
+						{/if}
 					</Card.Root>
 				</div>
 			</section>
 
-			<footer class="border-t pt-4 text-xs text-muted-foreground">
-				<a href="https://open-meteo.com/" target="_blank" rel="noreferrer" class="underline-offset-4 hover:underline">{weather.attribution}</a>
-			</footer>
+			<!-- PIE ÚNICO PLEGABLE (SOLO TEXTO) -->
+			<details class="rounded-lg border bg-card px-4 py-3 text-xs text-muted-foreground">
+				<summary class="cursor-pointer font-medium text-foreground">Cómo se calculan estos números</summary>
+				<div class="mt-2 space-y-1">
+					{#if historyRange.from && historyRange.to}
+						<p>
+							Se usaron {days(historyRange.cleanDays)} normales entre el {formatDate(historyRange.from, "UTC")} y el
+							{formatDate(historyRange.to, "UTC")} (sin feriados ni días de carga parcial).
+						</p>
+					{/if}
+					<p>
+						{weatherModel.active
+							? "El pronóstico ajusta el movimiento esperado según el clima de Mar del Plata porque mejoró el historial reciente."
+							: `Por ahora no se ajusta la cantidad por clima: ${weatherModel.reason}`}
+						{#if weather.status === "ok" && weather.fetchedAt}
+							Última actualización del clima: {formatArt(weather.fetchedAt)}.
+						{/if}
+					</p>
+					<p>
+						<a href="https://open-meteo.com/" target="_blank" rel="noreferrer" class="underline-offset-4 hover:underline">{weather.attribution}</a>
+					</p>
+				</div>
+			</details>
 		</div>
 	{/if}
 {/await}
