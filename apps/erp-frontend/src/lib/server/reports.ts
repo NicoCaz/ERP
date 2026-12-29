@@ -7,7 +7,7 @@ import { summarizeCajas } from '$lib/day-report';
 const PAYMENT_METHODS = schema.paymentMethodEnum.enumValues;
 const SEGMENTS = ['GOBIERNO', 'MAYORISTA', 'EFECTIVO', 'POSNET'] as const;
 // Single source of truth for which orders count as sales (period and day totals).
-const SOLD_STATUSES = ['CONFIRMED', 'DELIVERED'] as const;
+export const SOLD_STATUSES = ['CONFIRMED', 'DELIVERED'] as const;
 export type DailySalesSegment = (typeof SEGMENTS)[number];
 
 export const reportsService = {

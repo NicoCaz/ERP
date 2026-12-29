@@ -65,6 +65,8 @@ Checkboxes: **ya lo pedí** / **ya lo produje**. Fin.
 - Auto-crear orden de compra o auto-batch de producción.
 - Pedirle a papá la ciudad, umbral de °C, o “sensibilidad”.
 - WhatsApp automático al proveedor.
+- El informe visual para administración vive aparte, en `/reportes/inteligencia`,
+  para no recargar el flujo de Inventario.
 
 ## Notas técnicas
 
