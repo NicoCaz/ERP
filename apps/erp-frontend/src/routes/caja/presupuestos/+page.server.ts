@@ -27,7 +27,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				// Picked by hand: the register never receives costs.
 				order: {
 					id, orderNumber, status, createdAt, quoteName, quotePaymentMethod, notes, total,
-					client: { name: client.name, businessName: client.businessName, cuit: client.cuit, phone: client.phone },
+					client: { name: client.name, businessName: client.businessName, cuit: client.cuit, phone: client.phone, address: client.address },
 					items: quote.items.map((i) => ({
 						id: i.id, quantity: i.quantity, listPrice: i.listPrice, unitPrice: i.unitPrice, subtotal: i.subtotal,
 						description: i.description, product: { name: i.product.name }

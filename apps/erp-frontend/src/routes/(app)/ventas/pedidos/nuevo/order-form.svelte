@@ -373,8 +373,8 @@
 					name="notes"
 					class="h-8"
 					bind:value={notes}
-					placeholder="Notas de entrega (opcional)"
-					aria-label="Notas del pedido"
+					placeholder="Dirección o notas de entrega (se imprimen)"
+					aria-label="Dirección o notas de entrega"
 					onkeydown={(e) => e.key === "Enter" && e.preventDefault()}
 					{...invalid(form?.errors, "notes")}
 				/>

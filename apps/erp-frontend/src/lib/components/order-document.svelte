@@ -6,7 +6,8 @@
 		status: string;
 		createdAt: Date | string;
 		quotePaymentMethod: string | null;
-		client: { cuit: string | null };
+		notes: string | null;
+		client: { cuit: string | null; address: string | null; phone: string | null };
 		payments: { id: string; method: string; amount: string }[];
 		invoices: {
 			status: string; isMock: boolean; cuit: string; puntoDeVenta: number; numero: number | null;
@@ -21,6 +22,7 @@
 	import { formatDate, formatDateTime, formatMoney } from '$lib/format-price';
 	import { PAYMENT_LABELS } from '$lib/labels';
 	import { docNumber } from '$lib/day-report.js';
+	import { isWalkIn } from '$lib/delivery';
 	import {
 		buildInvoiceFilename,
 		buildRepeatOrderWhatsAppUrl,
@@ -169,6 +171,12 @@
 				{/if}
 				{#if !order.quoteName && order.client.cuit}
 					<p class="mt-0.5 text-xs font-mono text-neutral-600">CUIT: {order.client.cuit}</p>
+				{/if}
+				{#if order.client.address && !isWalkIn(order)}
+					<p class="mt-0.5 text-xs text-neutral-600">Dirección: {order.client.address}</p>
+				{/if}
+				{#if order.notes}
+					<p class="mt-0.5 whitespace-pre-line break-words text-xs text-neutral-600">Entrega: {order.notes}</p>
 				{/if}
 			</div>
 

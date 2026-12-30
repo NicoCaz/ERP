@@ -119,17 +119,6 @@
 	</p>
 {/if}
 
-{#if order.notes}
-	<div
-		class="max-w-3xl mx-auto mb-4 rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700 print:hidden"
-	>
-		<span class="font-semibold uppercase text-[11px] tracking-wider text-neutral-500 block mb-0.5">
-			Notas internas (no se imprimen)
-		</span>
-		<p class="whitespace-pre-line">{order.notes}</p>
-	</div>
-{/if}
-
 <OrderDocument bind:this={doc} {order} {settings} />
 
 

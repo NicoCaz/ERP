@@ -83,7 +83,7 @@
 							</tbody>
 						</table>
 						{#if quote.paymentMethod}<p>Pago previsto: {PAYMENT_LABELS[quote.paymentMethod]}</p>{/if}
-						{#if quote.notes}<p class="whitespace-pre-line">Notas: {quote.notes}</p>{/if}
+						{#if quote.notes}<p class="whitespace-pre-line">Entrega: {quote.notes}</p>{/if}
 						<div class="flex flex-wrap gap-2">
 							<Button size="sm" href="/caja/presupuestos?ver={quote.id}">Imprimir o enviar</Button>
 							<Button size="sm" variant="outline" href="/caja/presupuestos?editar={quote.id}">Modificar</Button>
@@ -96,9 +96,6 @@
 		</div>
 		<Pagination total={data.history.total} limit={data.history.limit} />
 	{:else if data.detail}
-		{#if data.detail.order.notes}
-			<p class="mx-auto mb-4 max-w-3xl whitespace-pre-line rounded-md border bg-card px-4 py-3 text-sm print:hidden">Notas (no se imprimen): {data.detail.order.notes}</p>
-		{/if}
 		<OrderDocument bind:this={doc} order={data.detail.order} settings={data.detail.settings} />
 	{:else if data.options}
 		<!-- Without the key, "Nuevo presupuesto" from an open quote would keep its cart. -->

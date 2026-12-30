@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapsUrl, paymentTotals, vehicleLoad } from './delivery.ts';
+import { isWalkIn, mapsUrl, paymentTotals, vehicleLoad } from './delivery.ts';
 
 const item = (productId: string, name: string, quantity: number) => ({ productId, quantity, product: { name } });
 const orders = [
@@ -8,6 +8,15 @@ const orders = [
 	{ status: 'CONFIRMED', items: [item('q', 'QUILMES 1L', 12)], payments: [{ method: 'ACCOUNT', amount: '500.00' }] },
 	{ status: 'CONFIRMED', items: [item('q', 'QUILMES 1L', 1)], payments: [{ method: 'CASH', amount: '2000.20' }, { method: 'TRANSFER', amount: '300' }] }
 ];
+
+describe('isWalkIn', () => {
+	const client = { cuit: '20123456789', address: 'Street 1', phone: null };
+	it('hides the shared client address only for occasional clients', () => {
+		assert.equal(isWalkIn({ quoteName: null, client }), false);
+		assert.equal(isWalkIn({ quoteName: 'Juan', client }), true);
+		assert.equal(isWalkIn({ quoteName: null, client: { ...client, cuit: '00000000000' } }), true);
+	});
+});
 
 describe('vehicleLoad', () => {
 	it('adds the units of each product across the orders, by name', () => {
