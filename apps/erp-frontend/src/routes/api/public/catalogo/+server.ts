@@ -1,5 +1,5 @@
 import { json } from "@sveltejs/kit";
-import { eq } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import { db, schema } from "$lib/server/db";
 import { offersService } from "$lib/server/offers";
 import { reportEvent } from "$lib/server/observability";
@@ -13,15 +13,23 @@ const corsHeaders = {
 	"Cache-Control": "public, max-age=180, stale-while-revalidate=600"
 };
 
+// The public list shows only what the shop really sells.
+const RECENT_SALES_MONTHS = 2;
+// Law 26.687 bans tobacco advertising, so these never reach the public site.
+const HIDDEN_CATEGORIES = ["Cigarrillos y accesorios"];
+
 export const OPTIONS: RequestHandler = async () => {
 	return new Response(null, { headers: corsHeaders });
 };
 
 export const GET: RequestHandler = async ({ locals, route }) => {
 	try {
-		// Tiers and products are essential: their failure is a 503, never a cached empty catalog.
+		const soldSince = new Date();
+		soldSince.setMonth(soldSince.getMonth() - RECENT_SALES_MONTHS);
+
+		// Tiers, products and recent sales are essential: their failure is a 503, never a cached empty catalog.
 		// Offers and settings degrade to defaults.
-		const [defaultTier, mayoristaTier, rawProducts, rawOffers, settings] = await Promise.all([
+		const [defaultTier, mayoristaTier, rawProducts, recentSales, rawOffers, settings] = await Promise.all([
 			db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.isDefault, true) }),
 			db.query.priceTiers.findFirst({ where: eq(schema.priceTiers.name, "Mayorista") }),
 			db.query.products.findMany({
@@ -33,11 +41,22 @@ export const GET: RequestHandler = async ({ locals, route }) => {
 				},
 				orderBy: (p, { asc }) => asc(p.name)
 			}),
+			db
+				.selectDistinct({ productId: schema.orderItems.productId })
+				.from(schema.orderItems)
+				.innerJoin(schema.orders, eq(schema.orders.id, schema.orderItems.orderId))
+				.where(and(inArray(schema.orders.status, ["CONFIRMED", "DELIVERED"]), gte(schema.orders.createdAt, soldSince))),
 			offersService.getOffers().catch(() => []),
 			db.query.settings.findFirst().catch(() => null)
 		]);
 
-		const products = (rawProducts || []).map((p) => {
+		const soldIds = new Set(recentSales.map((r) => r.productId));
+		const visibleProducts = rawProducts.filter(
+			(p) => soldIds.has(p.id) && !HIDDEN_CATEGORIES.includes(p.category?.name ?? "")
+		);
+		const visibleIds = new Set(visibleProducts.map((p) => p.id));
+
+		const products = visibleProducts.map((p) => {
 			const pricesList = p.prices || [];
 			// Retail (default tier) only: a product with just a wholesale price has no public price.
 			const retailPriceRow = defaultTier
@@ -66,7 +85,8 @@ export const GET: RequestHandler = async ({ locals, route }) => {
 			};
 		});
 
-		const offers = (rawOffers || []).map((o) => ({
+		const visibleOffers = rawOffers.filter((o) => o.items.every((it) => visibleIds.has(it.productId)));
+		const offers = visibleOffers.map((o) => ({
 			id: o.id,
 			name: o.name || "Promo",
 			type: o.type,
@@ -75,6 +95,7 @@ export const GET: RequestHandler = async ({ locals, route }) => {
 			discountPercent: o.discountPercent ? Number(o.discountPercent) : null,
 			payQuantity: o.payQuantity,
 			items: (o.items || []).map((it) => ({
+				productId: it.productId,
 				productName: it.product?.name || "Producto",
 				quantity: it.quantity || 1
 			}))
